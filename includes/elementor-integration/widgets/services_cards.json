@@ -1,0 +1,383 @@
+{
+  "id": "services_cards",
+  "name": "Services Cards - Image + Content",
+  "category": "content",
+  "description": "Professional service cards with images, titles, descriptions, and CTAs. Perfect for service pages and local SEO.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "classic",
+      "background_color": "#F7F9FC",
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "20",
+        "bottom": "80",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 100,
+          "content_width": "full"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:section_heading}}",
+              "header_size": "h2",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 36
+              },
+              "typography_font_weight": "700",
+              "title_color": "#1a202c",
+              "_margin": {
+                "unit": "px",
+                "bottom": "20"
+              },
+              "_animation": "fadeInUp"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:section_description}}",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "text_color": "#718096",
+              "_margin": {
+                "unit": "px",
+                "bottom": "60"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 100
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "items_structure": {
+    "elType": "column",
+    "settings": {
+      "_column_size": "{{COLUMN_SIZE}}",
+      "_column_size_tablet": 50,
+      "_column_size_mobile": 100,
+      "content_width": "full"
+    },
+    "elements": [
+      {
+        "elType": "widget",
+        "widgetType": "image",
+        "settings": {
+          "image": {
+            "url": "{{PLACEHOLDER:image_url}}",
+            "alt": "{{PLACEHOLDER:image_alt}}"
+          },
+          "image_size": "medium_large",
+          "_border_radius": {
+            "unit": "px",
+            "top": "8",
+            "right": "8",
+            "bottom": "0",
+            "left": "0"
+          },
+          "_animation": "fadeInUp",
+          "_animation_delay": "{{ANIMATION_DELAY}}"
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "heading",
+        "settings": {
+          "title": "{{PLACEHOLDER:title}}",
+          "header_size": "h3",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 22
+          },
+          "typography_font_size_tablet": {
+            "unit": "px",
+            "size": 20
+          },
+          "typography_font_size_mobile": {
+            "unit": "px",
+            "size": 18
+          },
+          "typography_font_weight": "600",
+          "title_color": "#2d3748",
+          "_padding": {
+            "unit": "px",
+            "top": "20",
+            "right": "20",
+            "bottom": "10",
+            "left": "20"
+          },
+          "_padding_tablet": {
+            "unit": "px",
+            "top": "15",
+            "right": "15",
+            "bottom": "8",
+            "left": "15"
+          },
+          "_padding_mobile": {
+            "unit": "px",
+            "top": "15",
+            "right": "15",
+            "bottom": "8",
+            "left": "15"
+          }
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "text-editor",
+        "settings": {
+          "editor": "{{PLACEHOLDER:description}}",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 14
+          },
+          "typography_font_size_tablet": {
+            "unit": "px",
+            "size": 13
+          },
+          "typography_font_size_mobile": {
+            "unit": "px",
+            "size": 13
+          },
+          "typography_line_height": {
+            "unit": "em",
+            "size": 1.6
+          },
+          "text_color": "#718096",
+          "_padding": {
+            "unit": "px",
+            "top": "0",
+            "right": "20",
+            "bottom": "20",
+            "left": "20"
+          },
+          "_padding_tablet": {
+            "unit": "px",
+            "top": "0",
+            "right": "15",
+            "bottom": "15",
+            "left": "15"
+          },
+          "_padding_mobile": {
+            "unit": "px",
+            "top": "0",
+            "right": "15",
+            "bottom": "15",
+            "left": "15"
+          }
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "button",
+        "settings": {
+          "text": "{{PLACEHOLDER:button_text}}",
+          "link": {
+            "url": "{{PLACEHOLDER:button_url}}",
+            "is_external": false,
+            "nofollow": false
+          },
+          "align": "left",
+          "size": "md",
+          "button_type": "default",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 14
+          },
+          "typography_font_weight": "600",
+          "button_text_color": "#667eea",
+          "background_color": "transparent",
+          "border_border": "solid",
+          "border_width": {
+            "unit": "px",
+            "top": "2",
+            "right": "2",
+            "bottom": "2",
+            "left": "2"
+          },
+          "border_color": "#667eea",
+          "_border_radius": {
+            "unit": "px",
+            "top": "5",
+            "right": "5",
+            "bottom": "5",
+            "left": "5"
+          },
+          "_padding": {
+            "unit": "px",
+            "top": "10",
+            "right": "20",
+            "bottom": "10",
+            "left": "20"
+          },
+          "_margin": {
+            "unit": "px",
+            "left": "20",
+            "bottom": "20"
+          },
+          "hover_color": "#FFFFFF",
+          "button_background_hover_color": "#667eea"
+        }
+      }
+    ],
+    "column_background": {
+      "background_background": "classic",
+      "background_color": "#FFFFFF",
+      "border_border": "solid",
+      "border_width": {
+        "unit": "px",
+        "top": "1",
+        "right": "1",
+        "bottom": "1",
+        "left": "1"
+      },
+      "border_color": "#e6e9ec",
+      "border_radius": {
+        "unit": "px",
+        "top": "8",
+        "right": "8",
+        "bottom": "8",
+        "left": "8"
+      },
+      "box_shadow_box_shadow_type": "yes",
+      "box_shadow_box_shadow": {
+        "horizontal": 0,
+        "vertical": 4,
+        "blur": 20,
+        "spread": 0,
+        "color": "rgba(0,0,0,0.08)"
+      }
+    }
+  },
+  "placeholders": {
+    "section_heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "Main section heading (H2)",
+      "example": "Our Services",
+      "seo_note": "Include target keyword (e.g., 'Dental Services in Boston')"
+    },
+    "section_description": {
+      "type": "string",
+      "max_length": 150,
+      "required": false,
+      "description": "Brief description of services offered",
+      "example": "Comprehensive solutions tailored to your needs, delivered by experienced professionals."
+    },
+    "items": {
+      "type": "array",
+      "min_items": 3,
+      "max_items": 6,
+      "required": true,
+      "description": "Array of service cards",
+      "each": {
+        "image_url": {
+          "type": "url",
+          "required": false,
+          "description": "Service image URL",
+          "default": "",
+          "seo_note": "Use descriptive file names (e.g., dental-cleaning-service.jpg)"
+        },
+        "image_alt": {
+          "type": "string",
+          "max_length": 100,
+          "required": true,
+          "description": "Image alt text for accessibility and SEO",
+          "example": "Professional dental cleaning service in Boston",
+          "seo_note": "Include location and service keywords"
+        },
+        "title": {
+          "type": "string",
+          "max_length": 50,
+          "required": true,
+          "description": "Service name (H3)",
+          "example": "Teeth Cleaning & Whitening",
+          "seo_note": "Use exact service keywords"
+        },
+        "description": {
+          "type": "string",
+          "max_length": 150,
+          "required": true,
+          "description": "Service description with benefits",
+          "example": "Professional deep cleaning removes plaque and tartar, leaving your teeth sparkling white and your gums healthy."
+        },
+        "button_text": {
+          "type": "string",
+          "max_length": 20,
+          "required": true,
+          "description": "CTA button text",
+          "example": "Learn More",
+          "options": [
+            "Learn More",
+            "Get Started",
+            "Book Now",
+            "View Details",
+            "Request Quote"
+          ]
+        },
+        "button_url": {
+          "type": "url",
+          "required": true,
+          "description": "URL for service detail page or booking",
+          "example": "/services/teeth-cleaning",
+          "seo_note": "Use descriptive URLs with keywords"
+        }
+      }
+    }
+  },
+  "seo_features": [
+    "Schema-ready service cards",
+    "Alt text for all images",
+    "Proper heading hierarchy (H2 > H3)",
+    "Internal linking via CTAs",
+    "Keyword-optimized titles and descriptions",
+    "Mobile-responsive layout"
+  ],
+  "schema_markup": {
+    "type": "Service",
+    "note": "Can be extended with LocalBusiness schema for local SEO"
+  },
+  "responsive_breakpoints": {
+    "desktop": {
+      "columns": 3,
+      "note": "3 columns for 3-6 services"
+    },
+    "tablet": {
+      "columns": 2
+    },
+    "mobile": {
+      "columns": 1
+    }
+  },
+  "local_seo_optimization": {
+    "include_location": "Add city/region to section_heading and service titles",
+    "service_area": "Can add 'Serving [Location]' in descriptions",
+    "nap_consistency": "Link to contact page with consistent Name, Address, Phone"
+  },
+  "repeater_key": "items_structure",
+  "repeater_source": "items"
+}

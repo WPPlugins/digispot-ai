@@ -1,0 +1,24 @@
+.digispot-page-schema-metabox .digispot-schema-modes label {
+	display: block;
+	margin-bottom: 10px;
+}
+
+.digispot-page-schema-metabox .description {
+	color: var(--ds-color-text-muted, #646970);
+}
+
+.digispot-page-schema-metabox textarea[name="digispot_schema_json"] {
+	box-sizing: border-box;
+}
+
+#digispot-schema-preview-content {
+	background: #f6f7f7;
+	border: 1px solid #dcdcde;
+	border-radius: 4px;
+	padding: 10px;
+	font-size: 11px;
+	max-height: 200px;
+	overflow: auto;
+	white-space: pre-wrap;
+	word-break: break-word;
+}

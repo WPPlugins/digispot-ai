@@ -1,0 +1,256 @@
+/**
+ * DigiSpot AI Inline Controls Styles
+ *
+ * Styles for inline AI controls within Elementor widget panels
+ */
+
+/* Inline AI Section */
+.elementor-control-digispot_ai_heading_section,
+.elementor-control-digispot_ai_text_section,
+.elementor-control-digispot_ai_image_section,
+.elementor-control-digispot_ai_button_section {
+    border-top: 2px solid var(--ds-color-primary);
+    margin-top: 15px;
+}
+
+/* AI Section Title */
+.elementor-control-digispot_ai_heading_section .elementor-panel-heading-title,
+.elementor-control-digispot_ai_text_section .elementor-panel-heading-title,
+.elementor-control-digispot_ai_image_section .elementor-panel-heading-title,
+.elementor-control-digispot_ai_button_section .elementor-panel-heading-title {
+    background: var(--ds-color-primary);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    font-weight: 600;
+}
+
+/* Description */
+.digispot-ai-inline-info {
+    margin-bottom: 15px;
+}
+
+.digispot-ai-inline-description {
+    background: #f0f5ff;
+    border-left: 3px solid var(--ds-color-primary);
+    padding: 12px;
+    border-radius: 4px;
+}
+
+.digispot-ai-inline-description p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ds-color-text-muted);
+    line-height: 1.5;
+}
+
+/* AI Buttons */
+.elementor-control-digispot_ai_rewrite_heading button,
+.elementor-control-digispot_ai_rephrase button,
+.elementor-control-digispot_ai_expand button,
+.elementor-control-digispot_ai_summarize button,
+.elementor-control-digispot_ai_generate_alt button,
+.elementor-control-digispot_ai_optimize_cta button {
+    width: 100%;
+    background: var(--ds-color-primary);
+    color: #fff;
+    border: none;
+    padding: 10px 16px;
+    border-radius: 4px;
+    font-weight: 500;
+    transition: all 0.3s ease;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+}
+
+.elementor-control-digispot_ai_rewrite_heading button:hover,
+.elementor-control-digispot_ai_rephrase button:hover,
+.elementor-control-digispot_ai_expand button:hover,
+.elementor-control-digispot_ai_summarize button:hover,
+.elementor-control-digispot_ai_generate_alt button:hover,
+.elementor-control-digispot_ai_optimize_cta button:hover {
+    background: var(--ds-color-primary-hover);
+    transform: translateY(-1px);
+    box-shadow: 0 4px 12px rgba(102, 126, 234, 0.3);
+}
+
+.elementor-control-digispot_ai_rewrite_heading button i,
+.elementor-control-digispot_ai_rephrase button i,
+.elementor-control-digispot_ai_expand button i,
+.elementor-control-digispot_ai_summarize button i,
+.elementor-control-digispot_ai_generate_alt button i,
+.elementor-control-digispot_ai_optimize_cta button i {
+    font-size: 14px;
+}
+
+/* Multiple button layout */
+.elementor-control-digispot_ai_rephrase,
+.elementor-control-digispot_ai_expand,
+.elementor-control-digispot_ai_summarize {
+    margin-bottom: 8px;
+}
+
+/* Loading Overlay */
+#digispot-ai-inline-loading {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 999999;
+}
+
+.digispot-ai-spinner {
+    width: 50px;
+    height: 50px;
+    border: 4px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+#digispot-ai-inline-loading p {
+    color: #fff;
+    margin-top: 20px;
+    font-size: 16px;
+}
+
+/* Preview Dialog */
+#digispot-ai-inline-preview .dialog-widget-content {
+    max-width: 700px;
+    width: 90%;
+}
+
+.digispot-ai-inline-preview-section {
+    margin-bottom: 20px;
+    padding: 16px;
+    background: var(--ds-color-surface-subtle);
+    border-radius: 6px;
+    border: 1px solid var(--ds-color-border);
+}
+
+.digispot-ai-inline-preview-section h4 {
+    margin: 0 0 12px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ds-color-text);
+}
+
+.digispot-ai-inline-preview-content {
+    font-size: 14px;
+    color: var(--ds-color-text-muted);
+    line-height: 1.6;
+    word-wrap: break-word;
+}
+
+.digispot-ai-inline-preview-generated {
+    background: #f0fff4;
+    border-color: #68d391;
+}
+
+.digispot-ai-inline-preview-generated h4 {
+    color: #22543d;
+}
+
+/* Suggestions Dialog */
+#digispot-ai-inline-suggestions .dialog-widget-content {
+    max-width: 700px;
+    width: 90%;
+}
+
+.digispot-ai-inline-suggestions-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    max-height: 400px;
+    overflow-y: auto;
+}
+
+.digispot-ai-inline-suggestions-list li {
+    padding: 16px;
+    margin-bottom: 12px;
+    background: var(--ds-color-surface-subtle);
+    border: 2px solid var(--ds-color-border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 14px;
+    color: var(--ds-color-text);
+}
+
+.digispot-ai-inline-suggestions-list li:hover {
+    background: var(--ds-color-surface-subtle);
+    border-color: var(--ds-color-primary);
+    transform: translateX(4px);
+}
+
+.digispot-ai-inline-suggestions-list li:before {
+    content: "✨ ";
+    margin-right: 8px;
+}
+
+/* Style and Tone Controls */
+.elementor-control-digispot_ai_heading_style,
+.elementor-control-digispot_ai_text_style,
+.elementor-control-digispot_ai_text_tone,
+.elementor-control-digispot_ai_cta_goal {
+    margin-top: 15px;
+    padding-top: 15px;
+    border-top: 1px solid var(--ds-color-border);
+}
+
+/* Context Input */
+.elementor-control-digispot_ai_alt_context textarea {
+    min-height: 60px;
+    font-size: 12px;
+}
+
+/* Variations Control */
+.elementor-control-digispot_ai_heading_variations input {
+    text-align: center;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    #digispot-ai-inline-preview .dialog-widget-content,
+    #digispot-ai-inline-suggestions .dialog-widget-content {
+        width: 95%;
+        max-width: none;
+    }
+
+    .digispot-ai-inline-preview-section {
+        padding: 12px;
+    }
+
+    .digispot-ai-inline-suggestions-list li {
+        padding: 12px;
+    }
+}
+
+/* Integration with Elementor panel */
+.elementor-panel-scheme-color .elementor-control-digispot_ai_heading_section,
+.elementor-panel-scheme-color .elementor-control-digispot_ai_text_section,
+.elementor-panel-scheme-color .elementor-control-digispot_ai_image_section,
+.elementor-panel-scheme-color .elementor-control-digispot_ai_button_section {
+    border-color: var(--ds-color-primary);
+}
+
+/* Collapsed state */
+.elementor-control-digispot_ai_heading_section.elementor-control-hidden,
+.elementor-control-digispot_ai_text_section.elementor-control-hidden,
+.elementor-control-digispot_ai_image_section.elementor-control-hidden,
+.elementor-control-digispot_ai_button_section.elementor-control-hidden {
+    display: none;
+}

@@ -1,0 +1,212 @@
+{
+  "id": "hero_image_text",
+  "name": "Hero Section - Image + Text",
+  "category": "hero",
+  "description": "Full-width hero section with heading, text, button, and image",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "_column_gap": "default",
+      "gap": "default",
+      "height": "min-height",
+      "custom_height": {
+        "unit": "px",
+        "size": 600
+      },
+      "background_background": "classic",
+      "background_color": "#F7F7F7",
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "20",
+        "bottom": "80",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "_content_position": "middle"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:heading}}",
+              "header_size": "h1",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 48
+              },
+              "typography_font_size_tablet": {
+                "unit": "px",
+                "size": 38
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 32
+              },
+              "typography_font_weight": "700",
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.2
+              },
+              "title_color": "#333333",
+              "_animation": "fadeInUp"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:body_text}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 18
+              },
+              "typography_font_size_tablet": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 15
+              },
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.6
+              },
+              "text_color": "#666666",
+              "_margin": {
+                "unit": "px",
+                "top": "20",
+                "bottom": "30"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 200
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:button_url}}",
+                "is_external": false,
+                "nofollow": false
+              },
+              "size": "lg",
+              "button_type": "primary",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_weight": "600",
+              "button_background_color": "#007BFF",
+              "button_text_color": "#FFFFFF",
+              "hover_color": "#0056b3",
+              "_border_radius": {
+                "unit": "px",
+                "top": "5",
+                "right": "5",
+                "bottom": "5",
+                "left": "5"
+              },
+              "_padding": {
+                "unit": "px",
+                "top": "15",
+                "right": "30",
+                "bottom": "15",
+                "left": "30"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 400
+            }
+          }
+        ]
+      },
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "_content_position": "middle"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "image",
+            "settings": {
+              "image": {
+                "url": "{{PLACEHOLDER:image_url}}"
+              },
+              "image_size": "large",
+              "_border_radius": {
+                "unit": "px",
+                "top": "10",
+                "right": "10",
+                "bottom": "10",
+                "left": "10"
+              },
+              "_box_shadow_box_shadow_type": "yes",
+              "_box_shadow_box_shadow": {
+                "horizontal": 0,
+                "vertical": 10,
+                "blur": 30,
+                "spread": 0,
+                "color": "rgba(0,0,0,0.1)"
+              },
+              "_animation": "fadeInRight"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "placeholders": {
+    "heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "Main headline for the hero section",
+      "example": "Transform Your Smile with Expert Dental Care"
+    },
+    "body_text": {
+      "type": "string",
+      "max_length": 200,
+      "required": true,
+      "description": "Supporting text below the headline",
+      "example": "At Boston Smile Dental, we combine cutting-edge technology with compassionate care to give you the smile you've always wanted. Schedule your consultation today."
+    },
+    "button_text": {
+      "type": "string",
+      "max_length": 20,
+      "required": true,
+      "description": "Call-to-action button text",
+      "example": "Schedule Appointment"
+    },
+    "button_url": {
+      "type": "url",
+      "required": true,
+      "description": "URL the button should link to",
+      "example": "/contact"
+    },
+    "image_url": {
+      "type": "url",
+      "required": false,
+      "description": "Hero image URL",
+      "default": ""
+    }
+  }
+}

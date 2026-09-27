@@ -1,0 +1,86 @@
+[
+    {
+        "id": 8,
+        "type": "page",
+        "title": "Our Pastries",
+        "url": "http://localhost:8000/our-pastries/",
+        "slug": "our-pastries",
+        "modified": "2025-04-10T15:20:00Z",
+        "score": 65,
+        "issues": 3,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    },
+    {
+        "id": 7,
+        "type": "page",
+        "title": "Home",
+        "url": "http://localhost:8000/",
+        "slug": "home",
+        "modified": "2025-04-08T09:15:00Z",
+        "score": 85,
+        "issues": 1,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    },
+    {
+        "id": 6,
+        "type": "page",
+        "title": "Our Cookies",
+        "url": "http://localhost:8000/our-cookies/",
+        "slug": "our-cookies",
+        "modified": "2025-04-05T11:45:00Z",
+        "score": 78,
+        "issues": 2,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    },
+    {
+        "id": 5,
+        "type": "page",
+        "title": "Our Cakes",
+        "url": "http://localhost:8000/our-cakes/",
+        "slug": "our-cakes",
+        "modified": "2025-04-12T14:30:00Z",
+        "score": 58,
+        "issues": 4,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    },
+    {
+        "id": 4,
+        "type": "page",
+        "title": "Our Breads",
+        "url": "http://localhost:8000/our-breads/",
+        "slug": "our-breads",
+        "modified": "2025-03-28T10:00:00Z",
+        "score": 78,
+        "issues": 2,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    },
+    {
+        "id": 2,
+        "type": "page",
+        "title": "Sample Page",
+        "url": "http://localhost:8000/sample-page/",
+        "slug": "sample-page",
+        "modified": "2025-04-02T16:20:00Z",
+        "score": 58,
+        "issues": 4,
+        "crawlStatus": {
+            "lastCrawl": "2025-04-10T15:20:00Z",
+            "status": "Success"
+        }
+    }
+]

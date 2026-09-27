@@ -1,0 +1,60 @@
+/*
+ * Digispot AI — Design Tokens (single source of truth)
+ *
+ * Hand-authored. Consumed by BOTH the React SPA (via tailwind.config.js referencing
+ * these vars) and every PHP-rendered panel (enqueued as the `digispot-tokens` handle,
+ * declared as a style dependency).
+ *
+ * GUARDRAIL: this file defines CSS custom properties and @font-face ONLY.
+ * Do NOT add element selectors (body, asterisk, h1-h6, etc.) here — the SPA scopes its
+ * base typography to #digispot-ai-app so wp-admin stays untouched; element rules here
+ * would leak Inter into all of wp-admin. Variables are inert until referenced, so :root
+ * is safe.
+ *
+ * Values extracted 1:1 from the original tailwind.config.js — no visual redesign.
+ */
+
+:root {
+  /* Brand — WordPress-admin-native blue, the canonical primary */
+  --ds-color-primary:       #2271b1; /* WP admin primary blue (was brand.500) */
+  --ds-color-primary-hover: #1d5d92; /* brand.600 */
+  --ds-color-primary-50:    #eff5ff;
+  --ds-color-primary-100:   #dbe8fe;
+  --ds-color-primary-200:   #bfd6fe;
+  --ds-color-primary-300:   #93bbfd;
+  --ds-color-primary-400:   #6096fa;
+  --ds-color-primary-500:   #2271b1;
+  --ds-color-primary-600:   #1d5d92;
+  --ds-color-primary-700:   #1a4f7a;
+  --ds-color-primary-800:   #1b4264;
+  --ds-color-primary-900:   #1b3a55;
+
+  /* Semantic — WordPress core palette */
+  --ds-color-danger:         #d63638; /* WP core red */
+  --ds-color-text:           #1e1e1e;
+  --ds-color-text-muted:     #50575e;
+  --ds-color-border:         #dcdcde; /* WP core border */
+  --ds-color-surface:        #ffffff;
+  --ds-color-surface-subtle: #f6f7f7;
+
+  /* Type */
+  --ds-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+                  'Helvetica Neue', Arial, sans-serif;
+  --ds-font-mono: 'Courier New', Courier, monospace;
+
+  /* Shape */
+  --ds-radius-card:       10px;
+  --ds-shadow-card:       0 1px 2px 0 rgba(16, 24, 40, 0.04), 0 1px 3px 0 rgba(16, 24, 40, 0.06);
+  --ds-shadow-card-hover: 0 2px 6px -1px rgba(16, 24, 40, 0.10), 0 1px 4px -1px rgba(16, 24, 40, 0.06);
+}
+
+/* Self-hosted Inter (OFL) — no remote fetch, no render block, GDPR-safe.
+   Variable font covering weights 100–900; font-display:swap renders the system
+   fallback instantly and swaps to Inter on load (no FOIT). */
+@font-face {
+  font-family: 'Inter';
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('../fonts/Inter.woff2') format('woff2');
+}

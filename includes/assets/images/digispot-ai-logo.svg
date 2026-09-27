@@ -1,0 +1,8 @@
+<svg version="1.1" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 346 346" preserveAspectRatio="xMidYMid meet">
+  <!-- Digispot AI brand mark: rounded blue square with a white D.
+       Hand-authored vector; the previous file was an auto-traced bitmap
+       (VTracer) whose ragged edges and dark sliver artifacts rendered
+       aliased/pixelated at UI sizes. -->
+  <rect x="0" y="0" width="346" height="346" rx="76" fill="#4E68F0"/>
+  <path fill="#FFFFFF" fill-rule="evenodd" d="M105 75 H175 C229 75 273 119 273 173 C273 227 229 271 175 271 H105 Z M150 120 V226 H172 C201 226 228 205 228 173 C228 141 201 120 172 120 Z"/>
+</svg>

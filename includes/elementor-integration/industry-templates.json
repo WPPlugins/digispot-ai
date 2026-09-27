@@ -1,0 +1,422 @@
+{
+  "version": "1.0",
+  "description": "Industry-specific page structure templates optimized for SEO and conversions",
+  "industries": {
+    "local_services": {
+      "name": "Local Services",
+      "description": "Dental, Legal, Home Services, Medical Practices, Salons, etc.",
+      "seo_focus": "Local SEO, Google Business Profile, location-based keywords",
+      "templates": {
+        "homepage": {
+          "name": "Local Services Homepage",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "main_value_prop",
+              "seo_priority": "high",
+              "prompt_context": "Hero section highlighting local service business value proposition. Include location in heading.",
+              "example_heading": "Expert Dental Care in Downtown Boston",
+              "keywords_to_include": ["location", "primary_service", "unique_value"]
+            },
+            {
+              "widget_type": "services_cards",
+              "context": "primary_services",
+              "seo_priority": "high",
+              "prompt_context": "3-4 main services offered. Each should be location-specific and SEO-optimized.",
+              "example_services": ["Teeth Cleaning & Whitening", "Dental Implants", "Emergency Dental Care", "Cosmetic Dentistry"],
+              "schema_markup": "Service",
+              "keywords_to_include": ["service_name + location"]
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "why_choose_us",
+              "seo_priority": "medium",
+              "prompt_context": "Why customers should choose this local business over competitors. Emphasize experience, local expertise, credentials.",
+              "trust_factors": ["years_in_business", "certifications", "awards", "team_expertise"]
+            },
+            {
+              "widget_type": "testimonials_carousel",
+              "context": "local_social_proof",
+              "seo_priority": "high",
+              "prompt_context": "Local customer testimonials with specific results. Include reviewer locations when possible.",
+              "schema_markup": "Review",
+              "local_seo_boost": "Include city/neighborhood names in testimonials"
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "common_questions",
+              "seo_priority": "high",
+              "prompt_context": "FAQ addressing common objections and questions. Include location-specific questions.",
+              "example_questions": [
+                "What are your hours of operation?",
+                "Do you accept insurance?",
+                "Where are you located?",
+                "Do you offer emergency services?",
+                "What payment options do you accept?"
+              ],
+              "schema_markup": "FAQPage"
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "book_appointment",
+              "seo_priority": "medium",
+              "prompt_context": "Strong CTA to book appointment or consultation. Include phone number.",
+              "conversion_focus": "Schedule appointment, call now, request quote"
+            }
+          ],
+          "local_seo_checklist": [
+            "Location in H1/title",
+            "NAP (Name, Address, Phone) consistency",
+            "Service area keywords",
+            "Schema markup (LocalBusiness)",
+            "Google Maps embed",
+            "Hours of operation",
+            "Emergency services mention"
+          ]
+        },
+        "service_page": {
+          "name": "Individual Service Page",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "service_overview",
+              "seo_priority": "high",
+              "prompt_context": "Hero for specific service. Format: '[Service Name] in [Location]'",
+              "example_heading": "Professional Teeth Whitening in Boston, MA"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "service_benefits",
+              "seo_priority": "high",
+              "prompt_context": "Detailed benefits of this specific service. Include process overview."
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "service_features",
+              "seo_priority": "medium",
+              "prompt_context": "4-6 key features or benefits of this service."
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "service_faqs",
+              "seo_priority": "high",
+              "prompt_context": "Service-specific FAQs. Include pricing, duration, preparation, recovery questions."
+            },
+            {
+              "widget_type": "testimonials_carousel",
+              "context": "service_testimonials",
+              "seo_priority": "medium",
+              "prompt_context": "Testimonials specifically about this service."
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "service_booking",
+              "seo_priority": "medium",
+              "prompt_context": "CTA to book this specific service."
+            }
+          ]
+        }
+      }
+    },
+    "saas_technology": {
+      "name": "SaaS & Technology",
+      "description": "Software products, SaaS platforms, Tech startups, Apps",
+      "seo_focus": "Feature keywords, use case optimization, comparison keywords",
+      "templates": {
+        "homepage": {
+          "name": "SaaS Product Homepage",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "product_value_prop",
+              "seo_priority": "high",
+              "prompt_context": "Clear value proposition focusing on problem solved and key benefit. Include product category.",
+              "example_heading": "Project Management Software That Teams Actually Love",
+              "keywords_to_include": ["product_category", "primary_benefit", "target_audience"]
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "key_features",
+              "seo_priority": "high",
+              "prompt_context": "6 core features that differentiate the product. Focus on benefits, not technical specs.",
+              "feature_types": ["automation", "collaboration", "analytics", "integrations", "security", "scalability"]
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "how_it_works",
+              "seo_priority": "medium",
+              "prompt_context": "Simple 3-4 step explanation of how the product works. Keep it non-technical.",
+              "layout": "alternating"
+            },
+            {
+              "widget_type": "testimonials_carousel",
+              "context": "customer_success",
+              "seo_priority": "high",
+              "prompt_context": "B2B testimonials with company names and specific results/metrics.",
+              "metrics_to_include": ["time_saved", "revenue_increase", "efficiency_gain", "roi"]
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "integrations",
+              "seo_priority": "medium",
+              "prompt_context": "Popular integrations and platforms supported.",
+              "seo_benefit": "Targets '{product} + {integration}' searches"
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "product_faqs",
+              "seo_priority": "high",
+              "prompt_context": "Common questions about pricing, features, security, implementation.",
+              "example_questions": [
+                "How much does it cost?",
+                "Is there a free trial?",
+                "What integrations do you support?",
+                "Is my data secure?",
+                "Can I cancel anytime?"
+              ]
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "free_trial",
+              "seo_priority": "high",
+              "prompt_context": "Strong CTA for free trial or demo. Remove friction.",
+              "conversion_focus": "Start free trial, book demo, get started free"
+            }
+          ],
+          "saas_seo_checklist": [
+            "Feature keywords in H2s",
+            "Use case optimization",
+            "Comparison keywords (vs competitors)",
+            "Integration keywords",
+            "ROI/benefit focus",
+            "Trust badges (security, uptime)",
+            "Social proof (customer logos)"
+          ]
+        },
+        "features_page": {
+          "name": "Product Features Page",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "features_overview",
+              "seo_priority": "high",
+              "prompt_context": "Overview of all features. Format: 'Powerful [Product Category] Features'",
+              "example_heading": "Everything You Need to Manage Projects Effectively"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "feature_1",
+              "seo_priority": "high",
+              "prompt_context": "First major feature with detailed explanation and screenshot.",
+              "layout": "text_left"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "feature_2",
+              "seo_priority": "high",
+              "prompt_context": "Second major feature.",
+              "layout": "text_right"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "feature_3",
+              "seo_priority": "high",
+              "prompt_context": "Third major feature.",
+              "layout": "text_left"
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "additional_features",
+              "seo_priority": "medium",
+              "prompt_context": "6 additional features in grid format."
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "try_features",
+              "seo_priority": "medium",
+              "prompt_context": "CTA to try the features mentioned above."
+            }
+          ]
+        },
+        "pricing_page": {
+          "name": "SaaS Pricing Page",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "pricing_intro",
+              "seo_priority": "high",
+              "prompt_context": "Clear pricing headline. Remove friction.",
+              "example_heading": "Simple, Transparent Pricing That Scales With You"
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "pricing_tiers",
+              "note": "Use custom pricing table widget in production",
+              "seo_priority": "high",
+              "prompt_context": "3 pricing tiers (Starter, Professional, Enterprise) with features."
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "pricing_faqs",
+              "seo_priority": "high",
+              "prompt_context": "Pricing-specific FAQs removing objections."
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "start_trial",
+              "seo_priority": "medium",
+              "prompt_context": "CTA emphasizing no credit card required."
+            }
+          ]
+        }
+      }
+    },
+    "healthcare_medical": {
+      "name": "Healthcare & Medical",
+      "description": "Hospitals, Clinics, Specialized Medical Practices, Telehealth",
+      "seo_focus": "Medical conditions, treatments, HIPAA compliance, trust signals",
+      "compliance_notes": "HIPAA compliant, medical claims must be accurate, include disclaimers",
+      "templates": {
+        "homepage": {
+          "name": "Medical Practice Homepage",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "practice_overview",
+              "seo_priority": "high",
+              "prompt_context": "Compassionate, trust-building hero. Include specialty and location.",
+              "example_heading": "Comprehensive Cardiology Care in Houston, TX",
+              "trust_factors": ["board_certified", "years_experience", "patient_centered"]
+            },
+            {
+              "widget_type": "services_cards",
+              "context": "medical_services",
+              "seo_priority": "high",
+              "prompt_context": "Medical services offered. Use clinical terms patients search for.",
+              "example_services": ["Heart Disease Treatment", "Preventive Cardiology", "Cardiac Rehabilitation", "Echocardiography"],
+              "schema_markup": "MedicalProcedure"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "why_choose_practice",
+              "seo_priority": "medium",
+              "prompt_context": "Credentials, technology, patient-centered care approach.",
+              "trust_factors": ["board_certification", "hospital_affiliations", "advanced_technology", "compassionate_care"]
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "patient_benefits",
+              "seo_priority": "medium",
+              "prompt_context": "Patient-focused benefits (convenient hours, telehealth, insurance accepted, etc.)"
+            },
+            {
+              "widget_type": "testimonials_carousel",
+              "context": "patient_testimonials",
+              "seo_priority": "high",
+              "prompt_context": "Patient success stories. Focus on outcomes and experience, not specific medical advice.",
+              "compliance_note": "HIPAA-compliant testimonials with permission"
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "patient_faqs",
+              "seo_priority": "high",
+              "prompt_context": "Common patient questions about conditions, treatments, appointments, insurance.",
+              "example_questions": [
+                "What should I bring to my first appointment?",
+                "Do you accept my insurance?",
+                "What conditions do you treat?",
+                "Do you offer telehealth appointments?",
+                "How do I prepare for my procedure?"
+              ],
+              "compliance_note": "Include disclaimer: 'Information is educational, not medical advice'"
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "schedule_appointment",
+              "seo_priority": "medium",
+              "prompt_context": "Friendly CTA to schedule appointment or consultation. Include phone number.",
+              "conversion_focus": "Schedule appointment, new patient registration"
+            }
+          ],
+          "healthcare_seo_checklist": [
+            "Medical condition keywords",
+            "Treatment/procedure keywords",
+            "Location-based keywords",
+            "Insurance information",
+            "Credentials prominently displayed",
+            "Schema markup (Physician, MedicalOrganization)",
+            "Accessibility compliance (ADA)",
+            "Trust signals (certifications, affiliations)",
+            "HIPAA compliance statement"
+          ]
+        },
+        "condition_page": {
+          "name": "Medical Condition Page",
+          "sections": [
+            {
+              "widget_type": "hero_image_text",
+              "context": "condition_overview",
+              "seo_priority": "high",
+              "prompt_context": "Educational page about specific medical condition. Format: '[Condition] Treatment in [Location]'",
+              "example_heading": "Heart Disease Treatment in Houston - Expert Cardiology Care"
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "what_is_condition",
+              "seo_priority": "high",
+              "prompt_context": "Patient-friendly explanation of the condition. Avoid excessive medical jargon.",
+              "content_requirements": ["symptoms", "causes", "risk_factors"]
+            },
+            {
+              "widget_type": "text_image_split",
+              "context": "treatment_options",
+              "seo_priority": "high",
+              "prompt_context": "Available treatment options for this condition.",
+              "layout": "text_right"
+            },
+            {
+              "widget_type": "features_grid",
+              "context": "treatment_benefits",
+              "seo_priority": "medium",
+              "prompt_context": "Benefits of treatment, what to expect, success rates."
+            },
+            {
+              "widget_type": "faq_accordion",
+              "context": "condition_faqs",
+              "seo_priority": "high",
+              "prompt_context": "Condition-specific questions patients commonly ask.",
+              "compliance_note": "Educational only, not medical advice disclaimer"
+            },
+            {
+              "widget_type": "cta_banner",
+              "context": "schedule_consultation",
+              "seo_priority": "medium",
+              "prompt_context": "CTA for consultation about this specific condition."
+            }
+          ]
+        }
+      }
+    }
+  },
+  "seo_best_practices": {
+    "keyword_density": "0.5-1.5% for primary keyword",
+    "internal_linking": "Link to related services/pages",
+    "image_optimization": "Descriptive alt text with keywords",
+    "mobile_optimization": "100% responsive",
+    "page_speed": "Optimize images, minimize CSS/JS",
+    "schema_markup": "LocalBusiness, Service, FAQPage, Review",
+    "meta_tags": "Unique title and description per page"
+  },
+  "conversion_optimization": {
+    "cta_placement": "Above fold, after testimonials, end of page",
+    "trust_signals": "Credentials, testimonials, reviews, certifications",
+    "social_proof": "Customer count, reviews, case studies",
+    "friction_removal": "Clear pricing, easy contact, simple forms",
+    "urgency_creation": "Limited slots, special offers, seasonal promotions"
+  },
+  "usage_instructions": {
+    "how_to_use": "AI will select appropriate template based on user's industry selection and page type",
+    "customization": "Each template is a starting point - AI fills with industry-specific content",
+    "expansion": "Add more industries by following the structure above"
+  }
+}

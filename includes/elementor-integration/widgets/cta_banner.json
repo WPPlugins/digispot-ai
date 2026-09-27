@@ -1,0 +1,300 @@
+{
+  "id": "cta_banner",
+  "name": "Call-to-Action Banner",
+  "category": "cta",
+  "description": "High-converting CTA banner with heading, description, and prominent button. Optimized for conversions and SEO.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "no",
+      "background_background": "gradient",
+      "background_color": "#007BFF",
+      "background_color_b": "#0056b3",
+      "background_gradient_angle": {
+        "unit": "deg",
+        "size": 135
+      },
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "40",
+        "bottom": "80",
+        "left": "40"
+      },
+      "border_radius": {
+        "unit": "px",
+        "top": "10",
+        "right": "10",
+        "bottom": "10",
+        "left": "10"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 70,
+          "_column_size_tablet": 60,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "_content_position": "middle"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:heading}}",
+              "header_size": "h2",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 32
+              },
+              "typography_font_size_tablet": {
+                "unit": "px",
+                "size": 28
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 24
+              },
+              "typography_font_weight": "700",
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.3
+              },
+              "title_color": "#FFFFFF",
+              "_margin": {
+                "unit": "px",
+                "bottom": "15"
+              },
+              "_animation": "fadeInLeft"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:subheading}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_size_tablet": {
+                "unit": "px",
+                "size": 15
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 14
+              },
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.6
+              },
+              "text_color": "rgba(255,255,255,0.95)",
+              "_animation": "fadeInLeft",
+              "_animation_delay": 100
+            }
+          }
+        ]
+      },
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 30,
+          "_column_size_tablet": 40,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "_content_position": "middle",
+          "_content_vertical_alignment": "center"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:button_url}}",
+                "is_external": false,
+                "nofollow": false
+              },
+              "align": "center",
+              "size": "lg",
+              "button_type": "default",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 18
+              },
+              "typography_font_weight": "700",
+              "button_background_color": "#FFFFFF",
+              "button_text_color": "#007BFF",
+              "hover_color": "#007BFF",
+              "button_background_hover_color": "#F8F9FA",
+              "_border_radius": {
+                "unit": "px",
+                "top": "50",
+                "right": "50",
+                "bottom": "50",
+                "left": "50"
+              },
+              "_padding": {
+                "unit": "px",
+                "top": "18",
+                "right": "40",
+                "bottom": "18",
+                "left": "40"
+              },
+              "box_shadow_box_shadow_type": "yes",
+              "box_shadow_box_shadow": {
+                "horizontal": 0,
+                "vertical": 4,
+                "blur": 15,
+                "spread": 0,
+                "color": "rgba(0,0,0,0.2)"
+              },
+              "_animation": "fadeInRight",
+              "_animation_delay": 200
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "placeholders": {
+    "heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "Main CTA heading (H2) - should be action-oriented",
+      "example": "Ready to Transform Your Business?",
+      "alternatives": [
+        "Get Started Today",
+        "Schedule Your Free Consultation",
+        "Join Thousands of Happy Customers",
+        "Take the Next Step",
+        "Don't Miss This Opportunity"
+      ],
+      "copywriting_tips": [
+        "Use action verbs",
+        "Create urgency",
+        "Highlight benefit",
+        "Ask a question"
+      ]
+    },
+    "subheading": {
+      "type": "string",
+      "max_length": 120,
+      "required": true,
+      "description": "Supporting text that reinforces the offer or removes objections",
+      "example": "Join over 10,000 businesses who trust us to deliver results. No credit card required.",
+      "copywriting_tips": [
+        "Address objections",
+        "Add social proof",
+        "Mention guarantee/risk-free",
+        "Specify what happens next"
+      ]
+    },
+    "button_text": {
+      "type": "string",
+      "max_length": 25,
+      "required": true,
+      "description": "Action-oriented button text",
+      "example": "Get Started Free",
+      "high_converting_options": [
+        "Get Started Free",
+        "Claim Your Spot",
+        "Schedule Free Consultation",
+        "Start Your Free Trial",
+        "Book Appointment Now",
+        "Get Instant Access",
+        "Download Free Guide",
+        "Request Quote"
+      ],
+      "seo_note": "Use keyword-rich CTAs when possible"
+    },
+    "button_url": {
+      "type": "url",
+      "required": true,
+      "description": "URL the button links to (contact, signup, booking page)",
+      "example": "/contact",
+      "common_destinations": [
+        "/contact",
+        "/get-started",
+        "/book-appointment",
+        "/free-consultation",
+        "/pricing",
+        "/demo"
+      ]
+    }
+  },
+  "conversion_best_practices": {
+    "visual_hierarchy": [
+      "Bold, contrasting colors",
+      "White space around CTA",
+      "Large, prominent button",
+      "Clear value proposition"
+    ],
+    "copywriting": {
+      "headline": [
+        "Benefit-focused",
+        "Creates curiosity",
+        "Addresses pain point",
+        "Uses power words"
+      ],
+      "subheadline": [
+        "Removes friction",
+        "Adds credibility",
+        "Clarifies offer",
+        "Reduces risk"
+      ],
+      "button": [
+        "Action-oriented",
+        "First-person when possible (Get MY free trial)",
+        "Specific outcome",
+        "Creates urgency"
+      ]
+    },
+    "placement": [
+      "Above the fold when possible",
+      "After testimonials section",
+      "Bottom of long-form pages",
+      "Multiple CTAs on long pages"
+    ]
+  },
+  "seo_features": [
+    "H2 heading with keywords",
+    "Descriptive button text",
+    "Internal linking opportunity",
+    "Clear page goal signal"
+  ],
+  "a_b_testing_ideas": {
+    "headlines": [
+      "Question vs statement",
+      "Benefit vs feature",
+      "First person vs second person",
+      "Urgency vs curiosity"
+    ],
+    "buttons": [
+      "Color variations",
+      "Text variations",
+      "Size variations",
+      "Icon vs no icon"
+    ]
+  },
+  "mobile_optimization": {
+    "responsive_settings": {
+      "mobile": {
+        "layout": "Stack vertically (CTA above button)",
+        "button_width": "Full width",
+        "padding_reduction": "20%",
+        "font_size_heading": "24px",
+        "font_size_button": "16px"
+      }
+    }
+  }
+}

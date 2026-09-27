@@ -1,0 +1,169 @@
+{
+  "id": "cta_box",
+  "name": "CTA Box",
+  "category": "cta",
+  "description": "Contained call-to-action card. Lighter than the full-width CTA banner, for mid-page use.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "classic",
+      "background_color": "#FFFFFF",
+      "padding": {
+        "unit": "px",
+        "top": "40",
+        "right": "20",
+        "bottom": "40",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 100,
+          "content_width": "full",
+          "background_background": "gradient",
+          "background_color": "#667eea",
+          "background_color_b": "#764ba2",
+          "background_gradient_angle": {
+            "unit": "deg",
+            "size": 135
+          },
+          "border_radius": {
+            "unit": "px",
+            "top": "16",
+            "right": "16",
+            "bottom": "16",
+            "left": "16"
+          },
+          "padding": {
+            "unit": "px",
+            "top": "52",
+            "right": "40",
+            "bottom": "52",
+            "left": "40"
+          }
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:heading}}",
+              "header_size": "h2",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 30
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 22
+              },
+              "typography_font_weight": "700",
+              "title_color": "#FFFFFF",
+              "_margin": {
+                "unit": "px",
+                "bottom": "14"
+              }
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:description}}",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 17
+              },
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.7
+              },
+              "text_color": "rgba(255,255,255,0.92)",
+              "_margin": {
+                "unit": "px",
+                "bottom": "30"
+              }
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:button_url}}",
+                "is_external": "",
+                "nofollow": ""
+              },
+              "align": "center",
+              "size": "lg",
+              "background_color": "#FFFFFF",
+              "button_text_color": "#5a67d8",
+              "border_radius": {
+                "unit": "px",
+                "top": "8",
+                "right": "8",
+                "bottom": "8",
+                "left": "8"
+              },
+              "text_padding": {
+                "unit": "px",
+                "top": "16",
+                "right": "36",
+                "bottom": "16",
+                "left": "36"
+              },
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_weight": "600"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "conversion_best_practices": [
+    "One action per box",
+    "Benefit-led heading",
+    "Remove risk in the description"
+  ],
+  "placeholders": {
+    "heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "CTA heading (H2), action-oriented",
+      "example": "Ready to Book Your Consultation?"
+    },
+    "description": {
+      "type": "string",
+      "max_length": 150,
+      "required": true,
+      "description": "Supporting line that removes objections",
+      "example": "Free 20-minute call, no obligation and no card required."
+    },
+    "button_text": {
+      "type": "string",
+      "max_length": 20,
+      "required": true,
+      "description": "Button label",
+      "example": "Book Free Call"
+    },
+    "button_url": {
+      "type": "url",
+      "required": true,
+      "description": "Button destination",
+      "example": "/contact"
+    }
+  }
+}

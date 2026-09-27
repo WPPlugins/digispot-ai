@@ -1,0 +1,96 @@
+{
+  "id": "google_maps",
+  "name": "Google Maps Embed",
+  "category": "business",
+  "description": "Location map with optional heading. Address is taken from the site's Local SEO profile, never invented.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "classic",
+      "background_color": "#FFFFFF",
+      "padding": {
+        "unit": "px",
+        "top": "60",
+        "right": "20",
+        "bottom": "60",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 100,
+          "content_width": "full"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:section_heading}}",
+              "header_size": "h2",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 30
+              },
+              "typography_font_size_mobile": {
+                "unit": "px",
+                "size": 22
+              },
+              "typography_font_weight": "700",
+              "title_color": "#1a202c",
+              "_margin": {
+                "unit": "px",
+                "bottom": "28"
+              }
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "google_maps",
+            "settings": {
+              "address": "{{PLACEHOLDER:address}}",
+              "zoom": {
+                "unit": "px",
+                "size": 15
+              },
+              "height": {
+                "unit": "px",
+                "size": 450
+              },
+              "prevent_scroll": "yes",
+              "css_filters_css_filter": "custom",
+              "css_filters_saturate": {
+                "unit": "px",
+                "size": 90
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "local_seo_optimization": {
+    "nap_consistency": "Address must match the Local SEO profile and Google Business Profile exactly",
+    "schema": "Pairs with LocalBusiness schema emitted by the page schema manager"
+  },
+  "placeholders": {
+    "section_heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": false,
+      "description": "Section heading (H2)",
+      "example": "Find Our Clinic"
+    },
+    "address": {
+      "type": "string",
+      "required": true,
+      "description": "Full street address. Supplied by the plugin from the Local SEO profile, not written by the AI.",
+      "example": "12 MG Road, Bengaluru, Karnataka 560001"
+    }
+  }
+}

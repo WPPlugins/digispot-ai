@@ -1,0 +1,294 @@
+{
+  "id": "testimonials_carousel",
+  "name": "Testimonials Carousel",
+  "category": "testimonials",
+  "description": "Rotating testimonials with star ratings, author info, and optional images. Optimized for trust signals and social proof SEO.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "gradient",
+      "background_color": "#667eea",
+      "background_color_b": "#764ba2",
+      "background_gradient_angle": {
+        "unit": "deg",
+        "size": 135
+      },
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "20",
+        "bottom": "80",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 100,
+          "content_width": "full"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:section_heading}}",
+              "header_size": "h2",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 36
+              },
+              "typography_font_weight": "700",
+              "title_color": "#FFFFFF",
+              "_margin": {
+                "unit": "px",
+                "bottom": "20"
+              },
+              "_animation": "fadeInUp"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:section_subheading}}",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "text_color": "rgba(255,255,255,0.9)",
+              "_margin": {
+                "unit": "px",
+                "bottom": "60"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 100
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "placeholders": {
+    "section_heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "Testimonials section heading (H2)",
+      "example": "What Our Clients Say",
+      "alternatives": [
+        "Client Success Stories",
+        "Trusted by Thousands",
+        "Real Results, Real People"
+      ]
+    },
+    "section_subheading": {
+      "type": "string",
+      "max_length": 120,
+      "required": false,
+      "description": "Optional subheading",
+      "example": "Join thousands of satisfied customers who have transformed their experience with our services."
+    },
+    "testimonials": {
+      "type": "array",
+      "min_items": 3,
+      "max_items": 8,
+      "required": true,
+      "description": "Array of testimonial items",
+      "each": {
+        "quote": {
+          "type": "string",
+          "max_length": 250,
+          "required": true,
+          "description": "Client testimonial text",
+          "example": "Working with this team has been transformative for our business. Their expertise and dedication resulted in a 200% increase in leads within just 3 months.",
+          "seo_note": "Natural language, include results/benefits, keyword mentions welcome"
+        },
+        "author_name": {
+          "type": "string",
+          "max_length": 50,
+          "required": true,
+          "description": "Client's full name",
+          "example": "Sarah Johnson",
+          "schema_property": "author.name"
+        },
+        "author_title": {
+          "type": "string",
+          "max_length": 60,
+          "required": true,
+          "description": "Client's title and company",
+          "example": "CEO, Tech Innovations Inc.",
+          "schema_property": "author.jobTitle"
+        },
+        "author_image": {
+          "type": "url",
+          "required": false,
+          "description": "Client photo URL",
+          "default": "",
+          "seo_note": "Use descriptive file names, add alt text"
+        },
+        "rating": {
+          "type": "integer",
+          "min": 1,
+          "max": 5,
+          "required": true,
+          "description": "Star rating (1-5)",
+          "example": 5,
+          "schema_property": "reviewRating.ratingValue",
+          "seo_note": "Shows in rich snippets"
+        }
+      }
+    }
+  },
+  "seo_features": [
+    "Review schema markup (aggregateRating)",
+    "Star ratings visible in search results",
+    "Social proof signals for E-A-T",
+    "Proper semantic HTML",
+    "Alt text for author images"
+  ],
+  "schema_markup": {
+    "@type": "Review",
+    "aggregateRating": {
+      "@type": "AggregateRating",
+      "ratingValue": "{{AVERAGE_RATING}}",
+      "reviewCount": "{{TESTIMONIALS_COUNT}}"
+    },
+    "note": "Can generate rich snippets in search results"
+  },
+  "conversion_optimization": {
+    "trust_signals": [
+      "Real names and titles",
+      "Star ratings",
+      "Specific results mentioned",
+      "Professional photos"
+    ],
+    "credibility_factors": [
+      "Include company names when possible",
+      "Mix of different industries/roles",
+      "Specific outcomes/metrics",
+      "Recent testimonials preferred"
+    ]
+  },
+  "best_practices": {
+    "testimonial_quality": [
+      "Include specific results/numbers when possible",
+      "Vary testimonial lengths",
+      "Mix emotional and logical appeals",
+      "Address common objections"
+    ],
+    "authenticity": [
+      "Use real names and photos when possible",
+      "Include verifiable details",
+      "Link to case studies if available",
+      "Show diversity in testimonials"
+    ]
+  },
+  "testimonial_card": {
+    "elType": "column",
+    "settings": {
+      "_column_size": "{{COLUMN_SIZE}}",
+      "_inline_size": null,
+      "background_background": "classic",
+      "background_color": "rgba(255,255,255,0.12)",
+      "border_radius": {
+        "unit": "px",
+        "top": "14",
+        "right": "14",
+        "bottom": "14",
+        "left": "14"
+      },
+      "padding": {
+        "unit": "px",
+        "top": "32",
+        "right": "28",
+        "bottom": "32",
+        "left": "28"
+      },
+      "animation": "fadeInUp",
+      "animation_delay": "{{ANIMATION_DELAY}}"
+    },
+    "elements": [
+      {
+        "elType": "widget",
+        "widgetType": "star-rating",
+        "settings": {
+          "rating_scale": 5,
+          "rating": "{{PLACEHOLDER:rating}}",
+          "star_style": "star_fontawesome",
+          "icon_color": "#FFD700",
+          "align": "center",
+          "_margin": {
+            "unit": "px",
+            "bottom": "16"
+          }
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "text-editor",
+        "settings": {
+          "editor": "{{PLACEHOLDER:quote}}",
+          "align": "center",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 17
+          },
+          "typography_font_style": "italic",
+          "typography_line_height": {
+            "unit": "em",
+            "size": 1.7
+          },
+          "text_color": "#FFFFFF",
+          "_margin": {
+            "unit": "px",
+            "bottom": "24"
+          }
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "heading",
+        "settings": {
+          "title": "{{PLACEHOLDER:author_name}}",
+          "header_size": "h3",
+          "align": "center",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 18
+          },
+          "typography_font_weight": "600",
+          "title_color": "#FFFFFF",
+          "_margin": {
+            "unit": "px",
+            "bottom": "4"
+          }
+        }
+      },
+      {
+        "elType": "widget",
+        "widgetType": "text-editor",
+        "settings": {
+          "editor": "{{PLACEHOLDER:author_title}}",
+          "align": "center",
+          "typography_typography": "custom",
+          "typography_font_size": {
+            "unit": "px",
+            "size": 14
+          },
+          "text_color": "rgba(255,255,255,0.85)"
+        }
+      }
+    ]
+  },
+  "repeater_key": "testimonial_card",
+  "repeater_source": "testimonials"
+}

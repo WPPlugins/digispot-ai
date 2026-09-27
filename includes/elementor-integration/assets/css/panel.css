@@ -1,0 +1,360 @@
+/**
+ * DigiSpot AI Panel Styles
+ *
+ * Matches Elementor's design language
+ */
+
+#digispot-ai-panel {
+    background: #fff;
+    height: 100%;
+    overflow-y: auto;
+}
+
+/* Header */
+.digispot-ai-panel-header {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 20px;
+    border-bottom: 1px solid var(--ds-color-border);
+    background: var(--ds-color-primary);
+    color: #fff;
+}
+
+.digispot-ai-logo svg {
+    width: 32px;
+    height: 32px;
+    color: #fff;
+}
+
+.digispot-ai-panel-header h3 {
+    margin: 0;
+    font-size: 18px;
+    font-weight: 600;
+    color: #fff;
+}
+
+/* Body */
+.digispot-ai-panel-body {
+    padding: 20px;
+}
+
+/* No API Key State */
+.digispot-ai-no-key {
+    text-align: center;
+    padding: 40px 20px;
+    background: var(--ds-color-surface-subtle);
+    border-radius: 8px;
+    border: 2px dashed var(--ds-color-border);
+}
+
+.digispot-ai-no-key i {
+    font-size: 48px;
+    color: var(--ds-color-text-muted);
+    margin-bottom: 16px;
+    display: block;
+}
+
+.digispot-ai-no-key p {
+    color: var(--ds-color-text-muted);
+    margin-bottom: 20px;
+    font-size: 14px;
+}
+
+.digispot-ai-no-key .elementor-button {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+}
+
+/* AI Actions List */
+.digispot-ai-actions {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin-bottom: 24px;
+}
+
+.digispot-ai-action {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 16px;
+    background: var(--ds-color-surface-subtle);
+    border: 1px solid var(--ds-color-border);
+    border-radius: 8px;
+    transition: all 0.2s ease;
+    cursor: pointer;
+}
+
+.digispot-ai-action:hover {
+    background: #fff;
+    border-color: var(--ds-color-primary);
+    box-shadow: 0 2px 8px rgba(34, 113, 177, 0.15);
+}
+
+.digispot-ai-action .action-icon {
+    flex-shrink: 0;
+    width: 40px;
+    height: 40px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: var(--ds-color-primary);
+    color: #fff;
+    border-radius: 6px;
+    font-size: 18px;
+}
+
+.digispot-ai-action .action-content {
+    flex: 1;
+}
+
+.digispot-ai-action h4 {
+    margin: 0 0 4px 0;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--ds-color-text);
+}
+
+.digispot-ai-action p {
+    margin: 0;
+    font-size: 12px;
+    color: var(--ds-color-text-muted);
+}
+
+.digispot-ai-action .digispot-ai-trigger {
+    flex-shrink: 0;
+    padding: 8px 16px;
+    font-size: 12px;
+    min-width: auto;
+}
+
+.digispot-ai-action .digispot-ai-trigger i {
+    margin-right: 4px;
+}
+
+/* Current Context */
+.digispot-ai-current-context {
+    background: var(--ds-color-surface-subtle);
+    border-radius: 8px;
+    padding: 16px;
+    margin-bottom: 24px;
+}
+
+.digispot-ai-current-context h4 {
+    margin: 0 0 12px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ds-color-text);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.digispot-ai-current-context h4 i {
+    color: var(--ds-color-primary);
+}
+
+#digispot-ai-context-info {
+    font-size: 12px;
+    color: var(--ds-color-text-muted);
+}
+
+#digispot-ai-context-info p.no-selection {
+    margin: 0;
+    font-style: italic;
+    color: var(--ds-color-text-muted);
+}
+
+#digispot-ai-context-info p {
+    margin: 0 0 8px 0;
+}
+
+#digispot-ai-context-info strong {
+    color: var(--ds-color-text);
+}
+
+#digispot-ai-available-actions {
+    list-style: none;
+    margin: 8px 0 0 0;
+    padding: 0;
+}
+
+#digispot-ai-available-actions li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 6px 0;
+    color: var(--ds-color-text-muted);
+    font-size: 12px;
+}
+
+#digispot-ai-available-actions li i {
+    color: var(--ds-color-primary);
+    font-size: 14px;
+}
+
+/* Tips Section */
+.digispot-ai-tips {
+    background: #fff3cd;
+    border: 1px solid #ffeaa7;
+    border-radius: 8px;
+    padding: 16px;
+}
+
+.digispot-ai-tips h4 {
+    margin: 0 0 12px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: #856404;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.digispot-ai-tips h4 i {
+    color: #f39c12;
+}
+
+.digispot-ai-tips ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.digispot-ai-tips li {
+    padding: 6px 0 6px 20px;
+    position: relative;
+    font-size: 12px;
+    color: #856404;
+}
+
+.digispot-ai-tips li:before {
+    content: "•";
+    position: absolute;
+    left: 0;
+    color: #f39c12;
+    font-weight: bold;
+}
+
+/* Loading Overlay */
+#digispot-ai-loading-overlay {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    background: rgba(0, 0, 0, 0.7);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    z-index: 999999;
+}
+
+.digispot-ai-spinner {
+    width: 50px;
+    height: 50px;
+    border: 4px solid rgba(255, 255, 255, 0.3);
+    border-top-color: #fff;
+    border-radius: 50%;
+    animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+    to { transform: rotate(360deg); }
+}
+
+#digispot-ai-loading-overlay p {
+    color: #fff;
+    margin-top: 20px;
+    font-size: 16px;
+}
+
+/* Preview Dialog */
+#digispot-ai-preview-dialog .dialog-widget-content {
+    max-width: 600px;
+    width: 90%;
+}
+
+.digispot-ai-preview-original,
+.digispot-ai-preview-generated {
+    margin-bottom: 20px;
+    padding: 16px;
+    background: var(--ds-color-surface-subtle);
+    border-radius: 6px;
+    border: 1px solid var(--ds-color-border);
+}
+
+.digispot-ai-preview-original h4,
+.digispot-ai-preview-generated h4 {
+    margin: 0 0 12px 0;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--ds-color-text);
+}
+
+.digispot-ai-preview-generated {
+    background: #f0fff4;
+    border-color: #68d391;
+}
+
+.digispot-ai-preview-generated h4 {
+    color: #22543d;
+}
+
+/* Suggestions Dialog */
+#digispot-ai-suggestions-dialog .dialog-widget-content {
+    max-width: 700px;
+    width: 90%;
+}
+
+.digispot-ai-suggestions-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.digispot-ai-suggestions-list li {
+    padding: 16px;
+    margin-bottom: 12px;
+    background: var(--ds-color-surface-subtle);
+    border: 2px solid var(--ds-color-border);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    font-size: 14px;
+    color: var(--ds-color-text);
+}
+
+.digispot-ai-suggestions-list li:hover {
+    background: var(--ds-color-surface-subtle);
+    border-color: var(--ds-color-primary);
+    transform: translateX(4px);
+}
+
+.digispot-ai-suggestions-list li:before {
+    content: "✨ ";
+    margin-right: 8px;
+}
+
+/* Responsive */
+@media (max-width: 768px) {
+    .digispot-ai-panel-header {
+        padding: 16px;
+    }
+
+    .digispot-ai-panel-body {
+        padding: 16px;
+    }
+
+    .digispot-ai-action {
+        flex-wrap: wrap;
+    }
+
+    .digispot-ai-action .digispot-ai-trigger {
+        width: 100%;
+        margin-top: 8px;
+    }
+}

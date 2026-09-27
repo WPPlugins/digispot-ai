@@ -1,0 +1,223 @@
+# Copyright (C) 2026 Digispot AI
+# This file is distributed under the GPLv2 or later.
+msgid ""
+msgstr ""
+"Project-Id-Version: Digispot AI 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/digispot-ai\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"POT-Creation-Date: 2026-09-02T07:34:57+00:00\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"X-Generator: WP-CLI 2.12.0\n"
+"X-Domain: digispot-ai\n"
+
+#. Plugin Name of the plugin
+#. Author of the plugin
+#: digispot-ai.php
+#: includes/class-digispot-ai.php:1639
+#: includes/class-digispot-ai.php:1640
+msgid "Digispot AI"
+msgstr ""
+
+#. Author URI of the plugin
+#: digispot-ai.php
+msgid "https://digispot.ai"
+msgstr ""
+
+#. Description of the plugin
+#: digispot-ai.php
+msgid "SEO optimization powered by Digispot AI"
+msgstr ""
+
+#: includes/class-breadcrumbs.php:42
+msgid "Home"
+msgstr ""
+
+#. translators: %s: the search query entered by the visitor.
+#: includes/class-breadcrumbs.php:113
+#, php-format
+msgid "Search results for \"%s\""
+msgstr ""
+
+#: includes/class-breadcrumbs.php:118
+msgid "404 Not Found"
+msgstr ""
+
+#: includes/class-breadcrumbs.php:212
+msgid "Breadcrumb"
+msgstr ""
+
+#: includes/class-bulk-editor.php:70
+msgid "SEO Score"
+msgstr ""
+
+#: includes/class-bulk-editor.php:71
+msgid "Meta Title"
+msgstr ""
+
+#: includes/class-bulk-editor.php:72
+msgid "Meta Description"
+msgstr ""
+
+#: includes/class-bulk-editor.php:73
+msgid "Focus Keyword"
+msgstr ""
+
+#: includes/class-bulk-editor.php:207
+msgid "Default value from page content"
+msgstr ""
+
+#: includes/class-bulk-editor.php:215
+msgid "Not set"
+msgstr ""
+
+#: includes/class-bulk-editor.php:403
+msgid "Re-analyze SEO"
+msgstr ""
+
+#: includes/class-bulk-editor.php:404
+msgid "Clear SEO Data"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1653
+msgid "Dashboard"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1654
+msgid "SEO Audit"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1655
+msgid "Performance"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1656
+msgid "AI Fixes"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1657
+msgid "Content"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1658
+msgid "Technical SEO"
+msgstr ""
+
+#: includes/class-digispot-ai.php:1659
+msgid "Settings"
+msgstr ""
+
+#: includes/class-digispot-ai.php:6056
+msgid "Every Minute"
+msgstr ""
+
+#: includes/class-onboarding.php:67
+msgid "Complete the setup wizard"
+msgstr ""
+
+#: includes/class-onboarding.php:73
+msgid "Import data from Rank Math or Yoast (optional)"
+msgstr ""
+
+#: includes/class-onboarding.php:79
+msgid "Run your first site audit"
+msgstr ""
+
+#: includes/class-onboarding.php:85
+msgid "Choose an AI provider for one-click fixes"
+msgstr ""
+
+#: includes/class-onboarding.php:91
+msgid "Set your site title & logo"
+msgstr ""
+
+#: includes/class-onboarding.php:97
+msgid "Connect Google (optional)"
+msgstr ""
+
+#: includes/class-role-manager.php:103
+msgid "SEO Manager"
+msgstr ""
+
+#: includes/class-seo-metabox.php:57
+msgid "Digispot AI - SEO Optimization"
+msgstr ""
+
+#: includes/page-schema/class-page-schema-metabox.php:83
+msgid "Page Schema Configuration"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:41
+msgid "Digispot AI SEO Identifiers"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:47
+msgid "GTIN, UPC, EAN, or ISBN"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:48
+msgid "e.g. 1234567890123"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:49
+msgid "Global Trade Item Number. Required by Google Merchant Center."
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:58
+msgid "MPN"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:59
+msgid "e.g. BRAND-PART-123"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:60
+msgid "Manufacturer Part Number. Highly recommended for Google Shopping."
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:69
+msgid "Brand"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:70
+msgid "e.g. Apple"
+msgstr ""
+
+#: includes/page-schema/class-woocommerce-seo.php:71
+msgid "The brand of the product."
+msgstr ""
+
+#: includes/robots-txt.php:679
+msgid "Physical robots.txt File Detected"
+msgstr ""
+
+#: includes/robots-txt.php:681
+msgid "Warning:"
+msgstr ""
+
+#: includes/robots-txt.php:682
+msgid "A physical robots.txt file exists at:"
+msgstr ""
+
+#: includes/robots-txt.php:686
+msgid "This physical file takes precedence over our plugin's virtual robots.txt content. To use Digispot AI's robots.txt management:"
+msgstr ""
+
+#: includes/robots-txt.php:689
+msgid "Backup the existing robots.txt file content if needed"
+msgstr ""
+
+#: includes/robots-txt.php:690
+msgid "Delete or rename the physical robots.txt file"
+msgstr ""
+
+#: includes/robots-txt.php:691
+msgid "Our plugin will then serve the virtual robots.txt content"
+msgstr ""
+
+#: includes/robots-txt.php:694
+msgid "Current virtual content that will be served after removing the physical file:"
+msgstr ""

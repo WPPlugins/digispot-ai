@@ -1,0 +1,259 @@
+{
+  "id": "features_grid",
+  "name": "Features Grid - Icon + Text",
+  "category": "content",
+  "description": "Responsive grid of features/services with icons, titles, and descriptions. SEO-optimized with proper heading hierarchy.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "classic",
+      "background_color": "#FFFFFF",
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "20",
+        "bottom": "80",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 100,
+          "content_width": "full"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:section_heading}}",
+              "header_size": "h2",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 36
+              },
+              "typography_font_weight": "700",
+              "title_color": "#1a202c",
+              "_margin": {
+                "unit": "px",
+                "bottom": "20"
+              },
+              "_animation": "fadeInUp"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:section_subheading}}",
+              "align": "center",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "text_color": "#718096",
+              "_margin": {
+                "unit": "px",
+                "bottom": "60"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 100
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "items_structure": {
+    "elType": "column",
+    "settings": {
+      "_column_size": "{{COLUMN_SIZE}}",
+      "_column_size_tablet": 50,
+      "_column_size_mobile": 100,
+      "content_width": "full"
+    },
+    "elements": [
+      {
+        "elType": "widget",
+        "widgetType": "icon-box",
+        "settings": {
+          "view": "default",
+          "position": "top",
+          "selected_icon": {
+            "value": "{{PLACEHOLDER:icon}}",
+            "library": "fa-solid"
+          },
+          "icon": "{{PLACEHOLDER:icon}}",
+          "icon_primary_color": "#667eea",
+          "icon_size": {
+            "unit": "px",
+            "size": 48
+          },
+          "icon_size_tablet": {
+            "unit": "px",
+            "size": 40
+          },
+          "icon_size_mobile": {
+            "unit": "px",
+            "size": 36
+          },
+          "icon_space": {
+            "unit": "px",
+            "size": 20
+          },
+          "title_text": "{{PLACEHOLDER:title}}",
+          "description_text": "{{PLACEHOLDER:description}}",
+          "title_size": "h3",
+          "title_typography_typography": "custom",
+          "title_typography_font_size": {
+            "unit": "px",
+            "size": 20
+          },
+          "title_typography_font_size_tablet": {
+            "unit": "px",
+            "size": 18
+          },
+          "title_typography_font_size_mobile": {
+            "unit": "px",
+            "size": 16
+          },
+          "title_typography_font_weight": "600",
+          "title_color": "#2d3748",
+          "description_typography_typography": "custom",
+          "description_typography_font_size": {
+            "unit": "px",
+            "size": 14
+          },
+          "description_typography_font_size_tablet": {
+            "unit": "px",
+            "size": 13
+          },
+          "description_typography_font_size_mobile": {
+            "unit": "px",
+            "size": 13
+          },
+          "description_typography_line_height": {
+            "unit": "em",
+            "size": 1.6
+          },
+          "description_color": "#718096",
+          "_padding": {
+            "unit": "px",
+            "top": "30",
+            "right": "20",
+            "bottom": "30",
+            "left": "20"
+          },
+          "_padding_tablet": {
+            "unit": "px",
+            "top": "25",
+            "right": "15",
+            "bottom": "25",
+            "left": "15"
+          },
+          "_padding_mobile": {
+            "unit": "px",
+            "top": "20",
+            "right": "15",
+            "bottom": "20",
+            "left": "15"
+          },
+          "_border_border": "solid",
+          "_border_width": {
+            "unit": "px",
+            "top": "1",
+            "right": "1",
+            "bottom": "1",
+            "left": "1"
+          },
+          "_border_color": "#e6e9ec",
+          "_border_radius": {
+            "unit": "px",
+            "top": "8",
+            "right": "8",
+            "bottom": "8",
+            "left": "8"
+          },
+          "hover_animation": "grow",
+          "_animation": "fadeInUp",
+          "_animation_delay": "{{ANIMATION_DELAY}}"
+        }
+      }
+    ]
+  },
+  "placeholders": {
+    "section_heading": {
+      "type": "string",
+      "max_length": 60,
+      "required": true,
+      "description": "Main heading for the features section (H2)",
+      "example": "Why Choose Our Services",
+      "seo_note": "Should include primary keyword"
+    },
+    "section_subheading": {
+      "type": "string",
+      "max_length": 150,
+      "required": false,
+      "description": "Optional subheading text below main heading",
+      "example": "We provide comprehensive solutions designed to help your business grow and succeed in today's competitive market."
+    },
+    "items": {
+      "type": "array",
+      "min_items": 3,
+      "max_items": 6,
+      "required": true,
+      "description": "Array of feature items to display",
+      "each": {
+        "icon": {
+          "type": "string",
+          "required": true,
+          "description": "FontAwesome 5 icon class (e.g., 'fas fa-check-circle')",
+          "example": "fas fa-shield-alt",
+          "note": "Use semantically relevant icons"
+        },
+        "title": {
+          "type": "string",
+          "max_length": 40,
+          "required": true,
+          "description": "Feature title (H3)",
+          "example": "Advanced Security",
+          "seo_note": "Use keyword variations"
+        },
+        "description": {
+          "type": "string",
+          "max_length": 120,
+          "required": true,
+          "description": "Brief description of the feature",
+          "example": "Bank-level encryption and multi-factor authentication protect your data 24/7."
+        }
+      }
+    }
+  },
+  "seo_features": [
+    "Proper heading hierarchy (H2 > H3)",
+    "Semantic icon-box widget",
+    "Keyword-optimized titles",
+    "Alt text support for icons",
+    "Mobile-responsive grid"
+  ],
+  "responsive_breakpoints": {
+    "desktop": {
+      "columns": "{{ITEMS_COUNT}} / 3",
+      "note": "3 columns for 3-6 items"
+    },
+    "tablet": {
+      "columns": 2
+    },
+    "mobile": {
+      "columns": 1
+    }
+  },
+  "repeater_key": "items_structure",
+  "repeater_source": "items"
+}

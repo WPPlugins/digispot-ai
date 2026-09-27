@@ -1,0 +1,363 @@
+{
+  "id": "text_image_split",
+  "name": "Text + Image Split Section",
+  "category": "content",
+  "description": "50/50 split section with content on one side and image on the other. Perfect for benefits, about sections, and feature explanations. Supports alternating layouts.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "gap": "default",
+      "background_background": "classic",
+      "background_color": "#FFFFFF",
+      "padding": {
+        "unit": "px",
+        "top": "80",
+        "right": "20",
+        "bottom": "80",
+        "left": "20"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "_content_position": "middle",
+          "_order": "{{PLACEHOLDER:text_position}}"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:eyebrow}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 12
+              },
+              "typography_font_weight": "700",
+              "typography_text_transform": "uppercase",
+              "typography_letter_spacing": {
+                "unit": "px",
+                "size": 1.5
+              },
+              "text_color": "#667eea",
+              "_margin": {
+                "unit": "px",
+                "bottom": "15"
+              },
+              "_animation": "fadeInUp"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:heading}}",
+              "header_size": "h2",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 36
+              },
+              "typography_font_weight": "700",
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.3
+              },
+              "title_color": "#1a202c",
+              "_margin": {
+                "unit": "px",
+                "bottom": "20"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 100
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:body_text}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.7
+              },
+              "text_color": "#4a5568",
+              "_margin": {
+                "unit": "px",
+                "bottom": "30"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 200
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "icon-list",
+            "settings": {
+              "icon_list": "{{PLACEHOLDER:benefits_list}}",
+              "space_between": {
+                "unit": "px",
+                "size": 12
+              },
+              "icon_color": "#48bb78",
+              "icon_size": {
+                "unit": "px",
+                "size": 20
+              },
+              "text_color": "#2d3748",
+              "text_typography_typography": "custom",
+              "text_typography_font_size": {
+                "unit": "px",
+                "size": 15
+              },
+              "_margin": {
+                "unit": "px",
+                "bottom": "30"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 300
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:button_url}}",
+                "is_external": false,
+                "nofollow": false
+              },
+              "size": "md",
+              "button_type": "default",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_weight": "600",
+              "button_background_color": "#667eea",
+              "button_text_color": "#FFFFFF",
+              "hover_color": "#FFFFFF",
+              "button_background_hover_color": "#5568d3",
+              "_border_radius": {
+                "unit": "px",
+                "top": "5",
+                "right": "5",
+                "bottom": "5",
+                "left": "5"
+              },
+              "_padding": {
+                "unit": "px",
+                "top": "14",
+                "right": "32",
+                "bottom": "14",
+                "left": "32"
+              },
+              "_animation": "fadeInUp",
+              "_animation_delay": 400
+            }
+          }
+        ]
+      },
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "_content_position": "middle",
+          "_order": "{{PLACEHOLDER:image_position}}"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "image",
+            "settings": {
+              "image": {
+                "url": "{{PLACEHOLDER:image_url}}",
+                "alt": "{{PLACEHOLDER:image_alt}}"
+              },
+              "image_size": "large",
+              "_border_radius": {
+                "unit": "px",
+                "top": "10",
+                "right": "10",
+                "bottom": "10",
+                "left": "10"
+              },
+              "_box_shadow_box_shadow_type": "yes",
+              "_box_shadow_box_shadow": {
+                "horizontal": 0,
+                "vertical": 10,
+                "blur": 40,
+                "spread": 0,
+                "color": "rgba(0,0,0,0.1)"
+              },
+              "_animation": "{{PLACEHOLDER:image_animation}}"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "placeholders": {
+    "eyebrow": {
+      "type": "string",
+      "max_length": 30,
+      "required": false,
+      "description": "Small uppercase text above heading (optional)",
+      "example": "WHY CHOOSE US",
+      "alternatives": ["OUR APPROACH", "THE SOLUTION", "KEY BENEFITS", "ABOUT US"]
+    },
+    "heading": {
+      "type": "string",
+      "max_length": 70,
+      "required": true,
+      "description": "Main section heading (H2)",
+      "example": "Advanced Technology Meets Compassionate Care",
+      "seo_note": "Include primary or secondary keywords"
+    },
+    "body_text": {
+      "type": "string",
+      "max_length": 400,
+      "required": true,
+      "description": "Main paragraph text explaining the benefit or feature",
+      "example": "Our state-of-the-art facility combines the latest dental technology with a warm, welcoming environment. We believe that quality care should never come at the expense of comfort, which is why we've invested in advanced equipment and trained our team to provide gentle, effective treatments.\n\nWhether you're here for a routine cleaning or a complex procedure, you can trust that you're in expert hands.",
+      "formatting_note": "Can include multiple paragraphs, use \\n\\n for breaks"
+    },
+    "benefits_list": {
+      "type": "array",
+      "min_items": 3,
+      "max_items": 6,
+      "required": false,
+      "description": "List of key benefits or features",
+      "each": {
+        "icon": {
+          "type": "string",
+          "default": "fas fa-check-circle",
+          "description": "FontAwesome icon class"
+        },
+        "text": {
+          "type": "string",
+          "max_length": 60,
+          "required": true,
+          "description": "Benefit text",
+          "example": "100% satisfaction guarantee"
+        }
+      },
+      "example": [
+        {"icon": "fas fa-check-circle", "text": "Industry-leading 5-year warranty"},
+        {"icon": "fas fa-check-circle", "text": "24/7 customer support"},
+        {"icon": "fas fa-check-circle", "text": "Free installation and training"}
+      ]
+    },
+    "button_text": {
+      "type": "string",
+      "max_length": 20,
+      "required": false,
+      "description": "CTA button text (optional)",
+      "example": "Learn More",
+      "alternatives": ["Get Started", "Contact Us", "View Services", "Read More"]
+    },
+    "button_url": {
+      "type": "url",
+      "required": false,
+      "description": "Button destination URL",
+      "example": "/about"
+    },
+    "image_url": {
+      "type": "url",
+      "required": true,
+      "description": "Feature image URL",
+      "example": "",
+      "seo_note": "Use high-quality, relevant images with descriptive filenames"
+    },
+    "image_alt": {
+      "type": "string",
+      "max_length": 125,
+      "required": true,
+      "description": "Image alt text for SEO and accessibility",
+      "example": "Modern dental office with advanced equipment and comfortable patient chairs",
+      "seo_note": "Describe image content, include relevant keywords naturally"
+    },
+    "text_position": {
+      "type": "enum",
+      "options": ["left", "right"],
+      "default": "left",
+      "required": false,
+      "description": "Which side the text appears on",
+      "note": "Alternating layouts improve visual flow on long pages"
+    },
+    "image_position": {
+      "type": "enum",
+      "options": ["left", "right"],
+      "default": "right",
+      "required": false,
+      "description": "Which side the image appears on (opposite of text)",
+      "computed": "Automatically opposite of text_position"
+    },
+    "image_animation": {
+      "type": "enum",
+      "options": ["fadeInLeft", "fadeInRight", "fadeInUp", "zoomIn"],
+      "default": "fadeInRight",
+      "required": false,
+      "description": "Image entrance animation"
+    }
+  },
+  "seo_features": [
+    "Proper heading hierarchy",
+    "Alt text for images",
+    "Semantic HTML structure",
+    "Keyword-rich content",
+    "Internal linking via CTA",
+    "Mobile-responsive layout"
+  ],
+  "layout_variations": {
+    "text_left_image_right": {
+      "text_position": "left",
+      "image_position": "right",
+      "image_animation": "fadeInRight",
+      "use_case": "First section, default layout"
+    },
+    "image_left_text_right": {
+      "text_position": "right",
+      "image_position": "left",
+      "image_animation": "fadeInLeft",
+      "use_case": "Alternate sections for visual variety"
+    }
+  },
+  "content_strategy": {
+    "when_to_use": [
+      "Explaining key features or benefits",
+      "About us / company story sections",
+      "Service detail explanations",
+      "Problem-solution frameworks",
+      "Before/after scenarios"
+    ],
+    "copywriting_tips": [
+      "Lead with benefit in heading",
+      "Use specific examples in body text",
+      "Include proof points or statistics",
+      "End with clear next step (CTA)",
+      "Break long text into digestible paragraphs"
+    ]
+  },
+  "responsive_behavior": {
+    "desktop": "Side by side columns",
+    "tablet": "Side by side, reduced padding",
+    "mobile": "Stacked vertically, image first"
+  }
+}

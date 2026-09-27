@@ -1,0 +1,531 @@
+{
+  "id": "hero_split_screen",
+  "name": "Hero - Split Screen (50/50)",
+  "category": "hero",
+  "description": "Full-width split hero section with content on one side and large image/visual on the other. Modern, high-impact design for service pages and landing pages.",
+  "structure": {
+    "elType": "section",
+    "settings": {
+      "layout": "full_width",
+      "content_width": "full",
+      "height": "min-height",
+      "custom_height": {
+        "unit": "vh",
+        "size": 85
+      },
+      "gap": "no",
+      "background_background": "classic",
+      "background_color": "{{PLACEHOLDER:background_color}}",
+      "padding": {
+        "unit": "px",
+        "top": "0",
+        "right": "0",
+        "bottom": "0",
+        "left": "0"
+      }
+    },
+    "elements": [
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "content_position": "middle",
+          "padding": {
+            "unit": "px",
+            "top": "60",
+            "right": "80",
+            "bottom": "60",
+            "left": "80"
+          },
+          "padding_tablet": {
+            "unit": "px",
+            "top": "40",
+            "right": "40",
+            "bottom": "40",
+            "left": "40"
+          },
+          "padding_mobile": {
+            "unit": "px",
+            "top": "30",
+            "right": "20",
+            "bottom": "30",
+            "left": "20"
+          },
+          "background_background": "classic",
+          "background_color": "{{PLACEHOLDER:content_bg_color}}"
+        },
+        "elements": [
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "<div style='display: inline-block; padding: 8px 16px; background: {{PLACEHOLDER:badge_bg_color}}; color: {{PLACEHOLDER:badge_text_color}}; border-radius: 20px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 20px;'>{{PLACEHOLDER:badge}}</div>",
+              "_margin": {
+                "unit": "px",
+                "bottom": "20"
+              },
+              "_animation": "fadeInLeft"
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "heading",
+            "settings": {
+              "title": "{{PLACEHOLDER:heading}}",
+              "header_size": "h1",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 48
+              },
+              "typography_font_weight": "800",
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.2
+              },
+              "title_color": "{{PLACEHOLDER:heading_color}}",
+              "_margin": {
+                "unit": "px",
+                "bottom": "24"
+              },
+              "_animation": "fadeInLeft",
+              "_animation_delay": 100
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:subheading}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 18
+              },
+              "typography_line_height": {
+                "unit": "em",
+                "size": 1.6
+              },
+              "text_color": "{{PLACEHOLDER:subheading_color}}",
+              "_margin": {
+                "unit": "px",
+                "bottom": "40"
+              },
+              "_animation": "fadeInLeft",
+              "_animation_delay": 200
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:primary_button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:primary_button_url}}",
+                "is_external": false,
+                "nofollow": false
+              },
+              "size": "lg",
+              "button_type": "default",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_weight": "600",
+              "button_background_color": "{{PLACEHOLDER:primary_button_bg}}",
+              "button_text_color": "{{PLACEHOLDER:primary_button_color}}",
+              "button_background_hover_color": "{{PLACEHOLDER:primary_button_hover_bg}}",
+              "_border_radius": {
+                "unit": "px",
+                "top": "6",
+                "right": "6",
+                "bottom": "6",
+                "left": "6"
+              },
+              "_padding": {
+                "unit": "px",
+                "top": "16",
+                "right": "40",
+                "bottom": "16",
+                "left": "40"
+              },
+              "_animation": "fadeInLeft",
+              "_animation_delay": 300
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "button",
+            "settings": {
+              "text": "{{PLACEHOLDER:secondary_button_text}}",
+              "link": {
+                "url": "{{PLACEHOLDER:secondary_button_url}}",
+                "is_external": false,
+                "nofollow": false
+              },
+              "size": "lg",
+              "button_type": "outline",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 16
+              },
+              "typography_font_weight": "600",
+              "button_text_color": "{{PLACEHOLDER:secondary_button_color}}",
+              "border_color": "{{PLACEHOLDER:secondary_button_border}}",
+              "button_background_hover_color": "{{PLACEHOLDER:secondary_button_hover_bg}}",
+              "_border_radius": {
+                "unit": "px",
+                "top": "6",
+                "right": "6",
+                "bottom": "6",
+                "left": "6"
+              },
+              "_padding": {
+                "unit": "px",
+                "top": "16",
+                "right": "40",
+                "bottom": "16",
+                "left": "40"
+              },
+              "_margin": {
+                "unit": "px",
+                "left": "15"
+              },
+              "_animation": "fadeInLeft",
+              "_animation_delay": 400
+            }
+          },
+          {
+            "elType": "widget",
+            "widgetType": "text-editor",
+            "settings": {
+              "editor": "{{PLACEHOLDER:trust_signal}}",
+              "typography_typography": "custom",
+              "typography_font_size": {
+                "unit": "px",
+                "size": 14
+              },
+              "text_color": "{{PLACEHOLDER:trust_signal_color}}",
+              "_margin": {
+                "unit": "px",
+                "top": "30"
+              },
+              "_animation": "fadeInLeft",
+              "_animation_delay": 500
+            }
+          }
+        ]
+      },
+      {
+        "elType": "column",
+        "settings": {
+          "_column_size": 50,
+          "_column_size_tablet": 50,
+          "_column_size_mobile": 100,
+          "content_width": "full",
+          "padding": {
+            "unit": "px",
+            "top": "0",
+            "right": "0",
+            "bottom": "0",
+            "left": "0"
+          },
+          "background_background": "classic",
+          "background_image": {
+            "url": "{{PLACEHOLDER:hero_image_url}}"
+          },
+          "background_position": "center center",
+          "background_size": "cover",
+          "background_attachment": "scroll"
+        },
+        "elements": []
+      }
+    ]
+  },
+  "placeholders": {
+    "badge": {
+      "type": "string",
+      "max_length": 30,
+      "required": false,
+      "description": "Optional badge/label above heading",
+      "example": "New Feature",
+      "alternatives": ["Limited Time Offer", "Now Available", "Industry Leading", "Award Winning"],
+      "default": ""
+    },
+    "badge_bg_color": {
+      "type": "color",
+      "required": false,
+      "description": "Badge background color",
+      "default": "#667eea"
+    },
+    "badge_text_color": {
+      "type": "color",
+      "required": false,
+      "description": "Badge text color",
+      "default": "#FFFFFF"
+    },
+    "heading": {
+      "type": "string",
+      "max_length": 80,
+      "required": true,
+      "description": "Main H1 heading",
+      "example": "Transform Your Business with AI-Powered Analytics",
+      "seo_note": "Include primary keyword. 50-60 characters optimal for SEO.",
+      "copywriting_tips": [
+        "Start with strong verb (Transform, Discover, Unlock, Master)",
+        "Focus on outcome/benefit, not features",
+        "Create urgency or curiosity",
+        "Use power words (Proven, Guaranteed, Expert, Revolutionary)"
+      ]
+    },
+    "subheading": {
+      "type": "string",
+      "max_length": 200,
+      "required": true,
+      "description": "Supporting subheading/description",
+      "example": "Make data-driven decisions faster with our enterprise analytics platform. Join 10,000+ companies already seeing 300% ROI.",
+      "copywriting_tips": [
+        "Expand on the heading's promise",
+        "Include specific benefits or social proof",
+        "Address pain point or desired outcome",
+        "Keep under 160 characters for scanability"
+      ]
+    },
+    "primary_button_text": {
+      "type": "string",
+      "max_length": 25,
+      "required": true,
+      "description": "Primary CTA button text",
+      "example": "Start Free Trial",
+      "alternatives": ["Get Started Free", "Book a Demo", "See It In Action", "Try It Now"],
+      "seo_note": "Action-oriented, clear value proposition"
+    },
+    "primary_button_url": {
+      "type": "url",
+      "required": true,
+      "description": "Primary button destination",
+      "example": "/signup"
+    },
+    "secondary_button_text": {
+      "type": "string",
+      "max_length": 25,
+      "required": false,
+      "description": "Secondary CTA button text (optional)",
+      "example": "Watch Demo",
+      "alternatives": ["Learn More", "View Pricing", "Contact Sales", "See Features"],
+      "default": ""
+    },
+    "secondary_button_url": {
+      "type": "url",
+      "required": false,
+      "description": "Secondary button destination",
+      "example": "/demo"
+    },
+    "trust_signal": {
+      "type": "string",
+      "max_length": 100,
+      "required": false,
+      "description": "Trust signal below buttons",
+      "example": "✓ No credit card required  ✓ 14-day free trial  ✓ Cancel anytime",
+      "alternatives": [
+        "Trusted by 10,000+ companies worldwide",
+        "★★★★★ 4.9/5 from 2,000+ reviews",
+        "As seen in TechCrunch, Forbes, and Wired"
+      ]
+    },
+    "hero_image_url": {
+      "type": "url",
+      "required": true,
+      "description": "Hero image/visual URL",
+      "example": "https://example.com/images/hero-dashboard.jpg",
+      "image_guidelines": {
+        "format": "JPG/PNG/WebP",
+        "dimensions": "Landscape 16:9 or taller (for vertical split)",
+        "recommended_size": "1200x1600px",
+        "file_size": "< 300 KB (use compression)",
+        "content": [
+          "Product screenshot/mockup",
+          "Professional photography",
+          "Illustration/graphic",
+          "Video thumbnail"
+        ]
+      },
+      "seo_note": "Use descriptive file names with keywords"
+    },
+    "background_color": {
+      "type": "color",
+      "required": false,
+      "description": "Section background color",
+      "default": "#FFFFFF"
+    },
+    "content_bg_color": {
+      "type": "color",
+      "required": false,
+      "description": "Content column background color",
+      "default": "#FFFFFF",
+      "note": "Can differ from section background for contrast"
+    },
+    "heading_color": {
+      "type": "color",
+      "required": false,
+      "description": "Heading text color",
+      "default": "#1a202c"
+    },
+    "subheading_color": {
+      "type": "color",
+      "required": false,
+      "description": "Subheading text color",
+      "default": "#4a5568"
+    },
+    "primary_button_bg": {
+      "type": "color",
+      "required": false,
+      "description": "Primary button background",
+      "default": "#667eea"
+    },
+    "primary_button_color": {
+      "type": "color",
+      "required": false,
+      "description": "Primary button text color",
+      "default": "#FFFFFF"
+    },
+    "primary_button_hover_bg": {
+      "type": "color",
+      "required": false,
+      "description": "Primary button hover background",
+      "default": "#5568d3"
+    },
+    "secondary_button_color": {
+      "type": "color",
+      "required": false,
+      "description": "Secondary button text color",
+      "default": "#667eea"
+    },
+    "secondary_button_border": {
+      "type": "color",
+      "required": false,
+      "description": "Secondary button border color",
+      "default": "#667eea"
+    },
+    "secondary_button_hover_bg": {
+      "type": "color",
+      "required": false,
+      "description": "Secondary button hover background",
+      "default": "#f0f5ff"
+    },
+    "trust_signal_color": {
+      "type": "color",
+      "required": false,
+      "description": "Trust signal text color",
+      "default": "#718096"
+    },
+    "content_position": {
+      "type": "enum",
+      "options": ["left", "right"],
+      "default": "left",
+      "description": "Which side content appears (left or right)",
+      "note": "Controls column order - left means content on left, image on right"
+    }
+  },
+  "seo_features": [
+    "H1 heading optimization",
+    "Above-the-fold content",
+    "Primary keyword in heading",
+    "Secondary keywords in subheading",
+    "Alt text on hero image",
+    "Clear CTA for user intent",
+    "Mobile-responsive layout",
+    "Fast loading (single image)"
+  ],
+  "conversion_optimization": {
+    "hero_best_practices": [
+      "Clear value proposition in 5 seconds",
+      "Single primary CTA (avoid too many options)",
+      "Use contrasting colors for CTA button",
+      "Include trust signals (reviews, logos, guarantees)",
+      "Show product/service in hero image",
+      "Remove friction ('No credit card', 'Free trial')"
+    ],
+    "copywriting_formulas": {
+      "headline": [
+        "[Outcome] without [Pain Point]",
+        "[Do Something] like [Aspirational Comparison]",
+        "[Number/Stat] [Target Audience] [Action] with [Product]"
+      ],
+      "subheading": [
+        "Expand on benefit + Social proof",
+        "Address objection + Show ease",
+        "Pain point + Solution promise"
+      ]
+    },
+    "cta_optimization": [
+      "Use first-person ('Start My Free Trial' vs 'Start Free Trial')",
+      "Emphasize value over action ('Get Instant Access' vs 'Submit')",
+      "Create urgency ('Limited Spots' or 'Today Only')",
+      "Reduce friction (Free, No commitment, Cancel anytime)"
+    ]
+  },
+  "design_variations": {
+    "color_schemes": {
+      "professional": {
+        "content_bg": "#FFFFFF",
+        "heading": "#1a202c",
+        "subheading": "#4a5568",
+        "primary_button": "#2d3748",
+        "secondary_button": "#718096"
+      },
+      "vibrant": {
+        "content_bg": "#667eea",
+        "heading": "#FFFFFF",
+        "subheading": "#e6e9ff",
+        "primary_button": "#FFFFFF",
+        "primary_button_text": "#667eea"
+      },
+      "minimal": {
+        "content_bg": "#f7f9fc",
+        "heading": "#1a202c",
+        "subheading": "#4a5568",
+        "primary_button": "#667eea"
+      }
+    },
+    "image_side": {
+      "default": "right",
+      "alternative": "left",
+      "note": "Swap column order to put image on left"
+    }
+  },
+  "responsive_behavior": {
+    "desktop": "50/50 split, full viewport height (85vh)",
+    "tablet": "50/50 split, reduced height (70vh), smaller padding",
+    "mobile": "Stacked vertically, content first, then image below (60vh image height)"
+  },
+  "use_cases": {
+    "primary": [
+      "SaaS landing pages",
+      "Service pages",
+      "Product launch pages",
+      "Campaign landing pages"
+    ],
+    "industries": [
+      "SaaS: Dashboard/product screenshot",
+      "Agencies: Team/work showcase",
+      "E-commerce: Hero product image",
+      "Healthcare: Facility/staff image",
+      "Real Estate: Property showcase"
+    ]
+  },
+  "accessibility": {
+    "wcag_compliance": [
+      "Color contrast ratio 4.5:1 minimum",
+      "Alt text on all images",
+      "Keyboard navigable CTAs",
+      "Focus indicators on buttons",
+      "Readable font sizes (16px minimum body text)"
+    ]
+  }
+}

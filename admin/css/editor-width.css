@@ -1,0 +1,25 @@
+/*
+ * Digispot AI – Gutenberg Editor Width Override
+ * 
+ * The Gutenberg block editor constrains content blocks to ~580px by default
+ * for readability. When the Digispot SEO sidebar is open (280px), the content
+ * area feels too narrow on wide monitors. This widens blocks to use more of
+ * the available space while keeping the layout comfortable.
+ *
+ * Loaded via add_editor_style() so it is injected INTO the editor iframe.
+ */
+
+/* Widen default blocks to use more horizontal space */
+.editor-styles-wrapper .wp-block {
+    max-width: 900px;
+}
+
+/* Also widen wide blocks */
+.editor-styles-wrapper .wp-block[data-align="wide"] {
+    max-width: 1100px;
+}
+
+/* Full-width blocks should fill everything */
+.editor-styles-wrapper .wp-block[data-align="full"] {
+    max-width: none;
+}
