@@ -36,7 +36,7 @@ final class Digispot_Content_Extractor {
             try {
                 $fields = get_field_objects( $post_id );
                 if ( is_array( $fields ) ) {
-                    $parts[] = self::acf_text( $fields );
+                    $parts[] = self::text_from_fields( $fields );
                 }
             } catch ( \Throwable $e ) {
                 // Swallow — supplemental text is best-effort.
@@ -47,8 +47,12 @@ final class Digispot_Content_Extractor {
         return (string) trim( (string) preg_replace( '/\s+/', ' ', $text ) );
     }
 
-    /** Pull text-bearing ACF values (shallow recursion for flexible/repeater). */
-    private static function acf_text( array $fields ): string {
+    /**
+     * Pull text-bearing ACF values (shallow recursion for flexible/repeater).
+     * Public: shared by supplemental_text() (full audit) and the live-score
+     * preview endpoint (DOM-read ACF fields, same shape as get_field_objects()).
+     */
+    public static function text_from_fields( array $fields ): string {
         $text = array();
         foreach ( $fields as $f ) {
             if ( ! is_array( $f ) ) {

@@ -2,10 +2,10 @@
 
 import { useState, useEffect, useCallback } from "react"
 import { useWpMedia } from "../../hooks/use-wp-media"
-import { saveSiteSettings, getSiteSettings } from "../../api/siteSettingsApi"
-import { getAPIBase, getDefaultHeaders } from "../../api/apiConfig"
+import { saveSiteSettings, getSiteSettings, saveSiteSchemaConfig } from "../../api/siteSettingsApi"
 import { toUserApiMessage } from "../../api/apiErrors"
 import type { FormData, CustomSocialPlatform, PhoneNumber } from "./types"
+import { __ } from '@wordpress/i18n';
 
 export type SaveNotice = { type: "ok" | "err"; msg: string }
 
@@ -412,10 +412,10 @@ export function useFormData() {
 
   // Validate a schema object for minimal requirements
   const validateSchemaObject = (schema: any): { valid: boolean; reason?: string } => {
-    if (!schema || typeof schema !== 'object') return { valid: false, reason: 'Schema is not an object' }
-    if (!schema['@context']) return { valid: false, reason: 'Missing @context' }
-    if (!schema['@type']) return { valid: false, reason: 'Missing @type' }
-    if (!schema.name) return { valid: false, reason: 'Missing organization name' }
+    if (!schema || typeof schema !== 'object') return { valid: false, reason: __('Schema is not an object', 'digispot-ai') }
+    if (!schema['@context']) return { valid: false, reason: __('Missing @context', 'digispot-ai') }
+    if (!schema['@type']) return { valid: false, reason: __('Missing @type', 'digispot-ai') }
+    if (!schema.name) return { valid: false, reason: __('Missing organization name', 'digispot-ai') }
     return { valid: true }
   }
 
@@ -427,14 +427,14 @@ export function useFormData() {
     let options = {}
     if (isLogo) {
       options = {
-        title: 'Select Site Logo',
-        buttonText: 'Use this Logo',
+        title: __('Select Site Logo', 'digispot-ai'),
+        buttonText: __('Use this Logo', 'digispot-ai'),
         library: { type: ['image'] }
       }
     } else if (isFavicon) {
       options = {
-        title: 'Select Favicon',
-        buttonText: 'Use this Favicon',
+        title: __('Select Favicon', 'digispot-ai'),
+        buttonText: __('Use this Favicon', 'digispot-ai'),
         library: { type: ['image'] }
       }
     }
@@ -477,11 +477,11 @@ export function useFormData() {
 
       if (success) {
         setFormData((prev) => ({ ...prev, basic_info_submitted: true }))
-        setSaveNotice({ type: "ok", msg: "Basic site info saved." })
+        setSaveNotice({ type: "ok", msg: __('Basic site info saved.', 'digispot-ai') })
         return true
       }
 
-      setSaveNotice({ type: "err", msg: "Could not save basic site info. Try again." })
+      setSaveNotice({ type: "err", msg: __('Could not save basic site info. Try again.', 'digispot-ai') })
       return false
     } catch (error) {
       console.error("Error submitting basic info:", error)
@@ -521,11 +521,11 @@ export function useFormData() {
 
       if (success) {
         setFormData((prev) => ({ ...prev, social_media_submitted: true }))
-        setSaveNotice({ type: "ok", msg: "Social media profiles saved." })
+        setSaveNotice({ type: "ok", msg: __('Social media profiles saved.', 'digispot-ai') })
         return true
       }
 
-      setSaveNotice({ type: "err", msg: "Could not save social media profiles. Try again." })
+      setSaveNotice({ type: "err", msg: __('Could not save social media profiles. Try again.', 'digispot-ai') })
       return false
     } catch (error) {
       console.error("Error submitting social media:", error)
@@ -549,7 +549,7 @@ export function useFormData() {
         if (!check.valid) {
           setSaveNotice({
             type: "err",
-            msg: check.reason || "Invalid imported schema.",
+            msg: check.reason || __('Invalid imported schema.', 'digispot-ai'),
           })
           return false
         }
@@ -560,7 +560,7 @@ export function useFormData() {
         if (!check.valid) {
           setSaveNotice({
             type: "err",
-            msg: check.reason || "Invalid schema. Check required fields.",
+            msg: check.reason || __('Invalid schema. Check required fields.', 'digispot-ai'),
           })
           return false
         }
@@ -589,11 +589,11 @@ export function useFormData() {
 
       if (success) {
         setFormData((prev) => ({ ...prev, schema_submitted: true }))
-        setSaveNotice({ type: "ok", msg: "Organization schema saved." })
+        setSaveNotice({ type: "ok", msg: __('Organization schema saved.', 'digispot-ai') })
         return true
       }
 
-      setSaveNotice({ type: "err", msg: "Could not save schema. Try again." })
+      setSaveNotice({ type: "err", msg: __('Could not save schema. Try again.', 'digispot-ai') })
       return false
     } catch (error) {
       console.error("Error submitting schema:", error)
@@ -667,19 +667,15 @@ export function useFormData() {
 
       // Live renderer reads digispot_schema_config via POST /schema/site —
       // writing only site_level_schema left imports silent (no JSON-LD).
-      const response = await fetch(`${getAPIBase()}/schema/site`, {
-        method: "POST",
-        headers: getDefaultHeaders(),
-        body: JSON.stringify({
+      try {
+        await saveSiteSchemaConfig({
           schema_source: "imported",
           imported_schema: importedSchema,
-        }),
-      })
-
-      if (!response.ok) {
+        })
+      } catch {
         setSaveNotice({
           type: "err",
-          msg: "Could not save imported schema. Try again.",
+          msg: __('Could not save imported schema. Try again.', 'digispot-ai'),
         })
         return false
       }
@@ -690,7 +686,7 @@ export function useFormData() {
         schema_raw_json: importedJsonString,
         schema_submitted: true,
       }))
-      setSaveNotice({ type: "ok", msg: "Imported schema saved." })
+      setSaveNotice({ type: "ok", msg: __('Imported schema saved.', 'digispot-ai') })
       return true
     } catch (error) {
       console.error("Error submitting schema:", error)

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { MapPin, Phone, Navigation, Globe, Star, TrendingUp, AlertCircle, RefreshCw } from 'lucide-react';
 import * as googleApi from '../../api/googleApi';
+import { AppSelect } from '../ui/app-select';
 
 interface BusinessProfileWidgetProps {
   connected: boolean;
@@ -35,7 +36,7 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
 
   if (!connected) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200 p-6">
         <div className="flex items-center mb-4">
           <MapPin size={24} className="text-green-600 mr-2" />
           <h2 className="text-xl font-bold text-gray-900">Business Profile</h2>
@@ -53,7 +54,7 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
 
   if (loading) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200 p-6">
         <div className="flex items-center justify-center py-12">
           <RefreshCw size={32} className="animate-spin text-green-600 mr-3" />
           <span className="text-lg text-gray-600">Loading business metrics...</span>
@@ -64,7 +65,7 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
 
   if (error) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200 p-6">
         <div className="bg-red-50 border border-red-200 rounded-lg p-6 text-center">
           <AlertCircle size={32} className="text-red-600 mx-auto mb-3" />
           <p className="text-red-800 font-medium">{error}</p>
@@ -82,7 +83,7 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
 
   if (!metrics?.connected || !metrics.metrics) {
     return (
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200 p-6">
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-6 text-center">
           <AlertCircle size={48} className="text-yellow-600 mx-auto mb-4" />
           <h3 className="text-lg font-semibold text-yellow-900 mb-2">No Business Data Yet</h3>
@@ -110,7 +111,7 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
   };
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200">
       <div className="p-6">
         {/* Header */}
         <div className="flex items-center justify-between mb-6">
@@ -122,15 +123,17 @@ const BusinessProfileWidget: React.FC<BusinessProfileWidgetProps> = ({ connected
             </div>
           </div>
           <div className="flex items-center space-x-2">
-            <select
+            <AppSelect
               value={window}
-              onChange={(e) => setWindow(e.target.value as 'today' | '7d' | '30d')}
-              className="text-sm border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500"
-            >
-              <option value="today">Today</option>
-              <option value="7d">Last 7 Days</option>
-              <option value="30d">Last 30 Days</option>
-            </select>
+              onChange={(v) => setWindow(v as 'today' | '7d' | '30d')}
+              aria-label="Time window"
+              className="w-auto min-w-[9rem]"
+              options={[
+                { value: 'today', label: 'Today' },
+                { value: '7d', label: 'Last 7 Days' },
+                { value: '30d', label: 'Last 30 Days' },
+              ]}
+            />
             <button
               onClick={loadBusinessMetrics}
               className="inline-flex items-center px-3 py-2 bg-green-600 text-white text-sm rounded-lg hover:bg-green-700"

@@ -44,7 +44,18 @@ class Digispot_Site_Context_Assembler {
 			$context_lines[] = 'Business / Brand Name: ' . $profile['brand_name'];
 		}
 		if ( ! empty( $profile['business_type'] ) ) {
-			$context_lines[] = 'Business Type: ' . $profile['business_type'];
+			$context_lines[] = 'Business Type: ' . ( class_exists( 'Digispot_Business_Profile' ) ? Digispot_Business_Profile::type_label( $profile['business_type'] ) : $profile['business_type'] );
+		}
+		if ( ! empty( $profile['services'] ) ) {
+			$context_lines[] = 'Main Services: ' . implode( ', ', $profile['services'] );
+		}
+		if ( ! empty( $profile['audience'] ) ) {
+			$context_lines[] = 'Customers: ' . $profile['audience'];
+		}
+		if ( ! empty( $profile['areas_served'] ) ) {
+			$context_lines[] = 'Areas Served (a service-area business; never invent a street address): ' . implode( ', ', $profile['areas_served'] );
+		} elseif ( 'online' === ( $profile['service_mode'] ?? '' ) ) {
+			$context_lines[] = 'The business is online only: do not add a city or "near me" wording.';
 		}
 		$location_bits = array_filter(
 			array(
@@ -267,7 +278,7 @@ class Digispot_Site_Context_Assembler {
 	}
 
 	/**
-	 * @return array{brand_name?:string,business_type?:string,city?:string,region?:string,country?:string}
+	 * @return array{brand_name?:string,business_type?:string,city?:string,region?:string,country?:string,service_mode?:string,areas_served?:string[],services?:string[],audience?:string}
 	 */
 	public function resolve_business_profile(): array {
 		$profile = array(
@@ -282,19 +293,19 @@ class Digispot_Site_Context_Assembler {
 		$table = $wpdb->prefix . 'digispot_local_seo_data';
 		$table = preg_replace( '/[^A-Za-z0-9_]/', '', $table );
 		if ( ! empty( $table ) && $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) ) {
-			$schema_id = (int) get_option( '_digispot_site_schema_record_id', 0 );
+			$schema_id = function_exists( 'digispot_local_seo_primary_id' ) ? digispot_local_seo_primary_id() : (int) get_option( '_digispot_site_schema_record_id', 0 );
 			$row       = null;
 			if ( $schema_id > 0 ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$row = $wpdb->get_row(
-					$wpdb->prepare( "SELECT business_name, business_type, city, state_province, country FROM `{$table}` WHERE id = %d LIMIT 1", $schema_id ),
+					$wpdb->prepare( "SELECT business_name, business_type, city, state_province, country, service_mode, areas_served, services, audience FROM `{$table}` WHERE id = %d LIMIT 1", $schema_id ),
 					ARRAY_A
 				);
 			}
 			if ( empty( $row ) ) {
 				// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 				$row = $wpdb->get_row(
-					"SELECT business_name, business_type, city, state_province, country FROM `{$table}` ORDER BY id DESC LIMIT 1",
+					"SELECT business_name, business_type, city, state_province, country, service_mode, areas_served, services, audience FROM `{$table}` ORDER BY id DESC LIMIT 1",
 					ARRAY_A
 				);
 			}
@@ -304,6 +315,10 @@ class Digispot_Site_Context_Assembler {
 				$profile['city']          = (string) ( $row['city'] ?? '' );
 				$profile['region']        = (string) ( $row['state_province'] ?? '' );
 				$profile['country']       = (string) ( $row['country'] ?? '' );
+				$profile['service_mode']  = (string) ( $row['service_mode'] ?? '' );
+				$profile['areas_served']  = (array) ( json_decode( (string) ( $row['areas_served'] ?? '' ), true ) ?: array() );
+				$profile['services']      = (array) ( json_decode( (string) ( $row['services'] ?? '' ), true ) ?: array() );
+				$profile['audience']      = (string) ( $row['audience'] ?? '' );
 			}
 		}
 
@@ -355,17 +370,27 @@ class Digispot_Site_Context_Assembler {
 			return '';
 		}
 
+		// page_key is Digispot_URL_Utils::get_slug_key() ("about", "__homepage__"). Match it
+		// exactly: a LIKE on the path matched every row for the homepage and /about-us for /about.
+		if ( ! class_exists( 'Digispot_URL_Utils' ) ) {
+			$utils = DIGISPOT_AI_PLUGIN_DIR . 'includes/google-services/class-url-utils.php';
+			if ( ! file_exists( $utils ) ) {
+				return '';
+			}
+			require_once $utils;
+		}
+		$page_key = Digispot_URL_Utils::get_slug_key( $permalink );
+
 		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		$top_queries = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT `query`, SUM(clicks) as total_clicks, SUM(impressions) as total_impressions
 				 FROM `{$gsc_table}`
-				 WHERE page_key LIKE %s OR page_key LIKE %s
+				 WHERE page_key = %s
 				 GROUP BY `query`
 				 ORDER BY total_impressions DESC, total_clicks DESC
 				 LIMIT 4",
-				'%' . $wpdb->esc_like( trim( $path, '/' ) ) . '%',
-				'%' . $wpdb->esc_like( $permalink ) . '%'
+				$page_key
 			)
 		);
 

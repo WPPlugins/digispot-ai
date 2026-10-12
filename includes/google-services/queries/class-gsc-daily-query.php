@@ -61,12 +61,25 @@ class Digispot_GSC_Daily_Query {
     }
 
     /**
-     * Inclusive lower bound for a window. `$days` back from today, so a 7-day
-     * window covers 7 distinct dates.
+     * Inclusive lower bound for a window: the last `$days` dates of DATA,
+     * ending on the newest metric_date we hold. Search Console runs 2-3 days
+     * behind, so counting back from today gave the current window a few days
+     * fewer than the previous one, and every "vs previous" read as a drop.
+     * Falls back to today when there is no data yet.
      */
     private function since($days) {
-        return gmdate('Y-m-d', strtotime('-' . max(1, (int) $days) . ' days'));
+        if (null === $this->anchor) {
+            $this->anchor = (string) ($this->coverage_through() ?: '');
+        }
+        $days = max(1, (int) $days);
+        if ('' !== $this->anchor) {
+            return gmdate('Y-m-d', strtotime($this->anchor . ' UTC') - ($days - 1) * DAY_IN_SECONDS);
+        }
+        return gmdate('Y-m-d', strtotime('-' . $days . ' days'));
     }
+
+    /** @var string|null Newest metric_date (memo for since()). */
+    private $anchor = null;
 
     /**
      * Site-wide totals for a window.
@@ -405,6 +418,65 @@ class Digispot_GSC_Daily_Query {
     }
 
     /**
+     * Totals over an explicit inclusive date range, plus how many distinct days
+     * in it actually hold rows. Used by update impact, which compares fixed
+     * before/after ranges rather than "last N days".
+     *
+     * @return array{clicks:int,impressions:int,ctr:float,position:float,days:int}
+     */
+    public function totals_between($from, $to) {
+        global $wpdb;
+
+        $row = $wpdb->get_row(
+            $wpdb->prepare(
+                "SELECT {$this->metric_select()}, COUNT(DISTINCT metric_date) AS days
+                 FROM {$this->table}
+                 WHERE metric_date BETWEEN %s AND %s",
+                $from,
+                $to
+            ),
+            ARRAY_A
+        );
+
+        return $this->shape($row ?: array()) + array('days' => (int) ($row['days'] ?? 0));
+    }
+
+    /**
+     * Per-page additive totals over an explicit inclusive date range, keyed by
+     * page_key, biggest pages first.
+     *
+     * @return array<string, array{clicks:int,impressions:int,position_sum:float}>
+     */
+    public function pages_between($from, $to, $limit = 500) {
+        global $wpdb;
+
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT page_key, SUM(clicks) AS clicks, SUM(impressions) AS impressions, SUM(position_sum) AS position_sum
+                 FROM {$this->table}
+                 WHERE metric_date BETWEEN %s AND %s
+                 GROUP BY page_key
+                 ORDER BY SUM(impressions) DESC
+                 LIMIT %d",
+                $from,
+                $to,
+                max(1, (int) $limit)
+            ),
+            ARRAY_A
+        );
+
+        $out = array();
+        foreach ($rows ?: array() as $row) {
+            $out[$row['page_key']] = array(
+                'clicks'       => (int) $row['clicks'],
+                'impressions'  => (int) $row['impressions'],
+                'position_sum' => (float) $row['position_sum'],
+            );
+        }
+        return $out;
+    }
+
+    /**
      * Oldest day held. Used to decide whether a window has enough history
      * behind it to support a previous-period comparison.
      *
@@ -442,6 +514,228 @@ class Digispot_GSC_Daily_Query {
         );
 
         return $value === null ? null : (float) $value;
+    }
+
+    /**
+     * Impression-weighted position per query for the period BEFORE the window
+     * (days 2N..N ago), keyed by query. Feeds the "rising / dropping" reason on
+     * opportunity rows. Queries with no earlier impressions are absent.
+     *
+     * @param int      $days    Window length; the previous period is the same length.
+     * @param string[] $queries Queries to look up (≤ 500).
+     * @return array<string,float>
+     */
+    public function query_previous_positions($days, array $queries) {
+        global $wpdb;
+        $queries = array_values(array_unique(array_filter(array_map('strval', $queries))));
+        if (empty($queries)) {
+            return array();
+        }
+        $queries      = array_slice($queries, 0, 500);
+        $placeholders = implode(',', array_fill(0, count($queries), '%s'));
+        $days         = max(1, (int) $days);
+        $params       = array_merge(array($this->since($days * 2), $this->since($days)), $queries);
+        $rows         = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT query, SUM(position_sum) / NULLIF(SUM(impressions), 0) AS position
+                 FROM {$this->query_table}
+                 WHERE metric_date >= %s AND metric_date < %s AND query IN ($placeholders)
+                 GROUP BY query",
+                ...$params
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ((array) $rows as $row) {
+            if ($row['position'] !== null) {
+                $out[$row['query']] = round((float) $row['position'], 2);
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Queries where two or more of the site's own pages receive impressions —
+     * the raw material for cannibalization detection. Only the top $limit
+     * queries by impressions (with ≥2 pages and ≥ $min_impressions) are
+     * expanded; the per-page split and the share maths happen in PHP.
+     *
+     * @return array<string, array{impressions:int, pages: array<int, array{page_key:string,clicks:int,impressions:int,position:float}>}>
+     */
+    public function cannibalized_queries($days = 28, $min_impressions = 30, $limit = 50) {
+        global $wpdb;
+        $since = $this->since($days);
+        $rows  = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT q.query, q.page_key,
+                        SUM(q.clicks) AS clicks,
+                        SUM(q.impressions) AS impressions,
+                        SUM(q.position_sum) / NULLIF(SUM(q.impressions), 0) AS position
+                 FROM {$this->query_table} q
+                 INNER JOIN (
+                     SELECT query
+                     FROM {$this->query_table}
+                     WHERE metric_date >= %s
+                     GROUP BY query
+                     HAVING SUM(impressions) >= %d AND COUNT(DISTINCT page_key) >= 2
+                     ORDER BY SUM(impressions) DESC
+                     LIMIT %d
+                 ) c ON c.query = q.query
+                 WHERE q.metric_date >= %s
+                 GROUP BY q.query, q.page_key
+                 ORDER BY q.query, impressions DESC",
+                $since,
+                max(0, (int) $min_impressions),
+                max(1, (int) $limit),
+                $since
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $q = $row['query'];
+            if (!isset($out[$q])) {
+                $out[$q] = array('impressions' => 0, 'pages' => array());
+            }
+            $impr = (int) $row['impressions'];
+            $out[$q]['impressions'] += $impr;
+            $out[$q]['pages'][]      = array(
+                'page_key'    => $row['page_key'],
+                'clicks'      => (int) $row['clicks'],
+                'impressions' => $impr,
+                'position'    => round((float) ($row['position'] ?? 0), 2),
+            );
+        }
+        return $out;
+    }
+
+    /**
+     * Two equal, back-to-back periods ending on the newest metric_date in $table.
+     *
+     * @return array{0:string,1:string,2:string}|null [current_since, previous_since, end] or null when empty.
+     */
+    private function anchored_periods($table, $days) {
+        global $wpdb;
+        $end = $wpdb->get_var("SELECT MAX(metric_date) FROM {$table}"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+        if (!$end) {
+            return null;
+        }
+        $days     = max(1, (int) $days);
+        $end_ts   = strtotime($end . ' UTC');
+        $now_from = gmdate('Y-m-d', $end_ts - ($days - 1) * DAY_IN_SECONDS);
+        $prev_from = gmdate('Y-m-d', $end_ts - (2 * $days - 1) * DAY_IN_SECONDS);
+        return array($now_from, $prev_from, $end);
+    }
+
+    /**
+     * Pages whose clicks fell by at least $min_drop_pct between the previous
+     * $days-long period and the latest one (content decay). The earlier period
+     * must carry $min_prev_clicks so noise on tiny pages is ignored.
+     *
+     * @return array<int, array{page_key:string,clicks_prev:int,clicks_now:int,impressions_prev:int,impressions_now:int,position_prev:?float,position_now:?float,drop_pct:float}>
+     */
+    public function decaying_pages($days = 28, $min_prev_clicks = 50, $min_drop_pct = 25.0, $limit = 20) {
+        global $wpdb;
+        // Anchor both periods to the newest date we actually hold: Search Console runs
+        // 2-3 days behind, so "N days back from today" would give the recent period
+        // fewer days of data than the previous one and flag every page as decaying.
+        $bounds = $this->anchored_periods($this->table, $days);
+        if (null === $bounds) {
+            return array();
+        }
+        list($now_since, $prev_since, $end) = $bounds;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT page_key,
+                        SUM(CASE WHEN metric_date >= %s THEN clicks ELSE 0 END) AS clicks_now,
+                        SUM(CASE WHEN metric_date <  %s THEN clicks ELSE 0 END) AS clicks_prev,
+                        SUM(CASE WHEN metric_date >= %s THEN impressions ELSE 0 END) AS impressions_now,
+                        SUM(CASE WHEN metric_date <  %s THEN impressions ELSE 0 END) AS impressions_prev,
+                        SUM(CASE WHEN metric_date >= %s THEN position_sum ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN metric_date >= %s THEN impressions ELSE 0 END), 0) AS position_now,
+                        SUM(CASE WHEN metric_date <  %s THEN position_sum ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN metric_date <  %s THEN impressions ELSE 0 END), 0) AS position_prev
+                 FROM {$this->table}
+                 WHERE metric_date >= %s AND metric_date <= %s
+                 GROUP BY page_key
+                 HAVING clicks_prev >= %d
+                    AND clicks_now <= clicks_prev * (1 - %f / 100)
+                 ORDER BY (clicks_prev - clicks_now) DESC
+                 LIMIT %d",
+                $now_since, $now_since, $now_since, $now_since, $now_since, $now_since, $now_since, $now_since,
+                $prev_since,
+                $end,
+                max(0, (int) $min_prev_clicks),
+                (float) $min_drop_pct,
+                max(1, (int) $limit)
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $prev  = (int) $row['clicks_prev'];
+            $now   = (int) $row['clicks_now'];
+            $out[] = array(
+                'page_key'         => $row['page_key'],
+                'clicks_prev'      => $prev,
+                'clicks_now'       => $now,
+                'impressions_prev' => (int) $row['impressions_prev'],
+                'impressions_now'  => (int) $row['impressions_now'],
+                'position_prev'    => $row['position_prev'] !== null ? round((float) $row['position_prev'], 1) : null,
+                'position_now'     => $row['position_now'] !== null ? round((float) $row['position_now'], 1) : null,
+                'drop_pct'         => $prev > 0 ? round(($prev - $now) / $prev * 100, 1) : 0.0,
+            );
+        }
+        return $out;
+    }
+
+    /**
+     * For one page, the queries that lost the most impressions between the two
+     * periods (what the page stopped being found for).
+     *
+     * @return array<int, array{query:string,impressions_prev:int,impressions_now:int,position_prev:?float,position_now:?float}>
+     */
+    public function page_lost_queries($page_key, $days = 28, $limit = 3) {
+        global $wpdb;
+        $bounds = $this->anchored_periods($this->query_table, $days);
+        if (null === $bounds) {
+            return array();
+        }
+        list($now_since, $prev_since, $end) = $bounds;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT query,
+                        SUM(CASE WHEN metric_date <  %s THEN impressions ELSE 0 END) AS impressions_prev,
+                        SUM(CASE WHEN metric_date >= %s THEN impressions ELSE 0 END) AS impressions_now,
+                        SUM(CASE WHEN metric_date <  %s THEN position_sum ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN metric_date < %s THEN impressions ELSE 0 END), 0) AS position_prev,
+                        SUM(CASE WHEN metric_date >= %s THEN position_sum ELSE 0 END)
+                            / NULLIF(SUM(CASE WHEN metric_date >= %s THEN impressions ELSE 0 END), 0) AS position_now
+                 FROM {$this->query_table}
+                 WHERE page_key = %s AND metric_date >= %s AND metric_date <= %s
+                 GROUP BY query
+                 HAVING impressions_prev > impressions_now
+                 ORDER BY (impressions_prev - impressions_now) DESC
+                 LIMIT %d",
+                $now_since, $now_since, $now_since, $now_since, $now_since, $now_since,
+                (string) $page_key,
+                $prev_since,
+                $end,
+                max(1, (int) $limit)
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $out[] = array(
+                'query'            => $row['query'],
+                'impressions_prev' => (int) $row['impressions_prev'],
+                'impressions_now'  => (int) $row['impressions_now'],
+                'position_prev'    => $row['position_prev'] !== null ? round((float) $row['position_prev'], 1) : null,
+                'position_now'     => $row['position_now'] !== null ? round((float) $row['position_now'], 1) : null,
+            );
+        }
+        return $out;
     }
 
     /** When the most recent successful sync wrote rows. */

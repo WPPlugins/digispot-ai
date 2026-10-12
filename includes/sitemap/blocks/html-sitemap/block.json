@@ -1,0 +1,15 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/html-sitemap",
+	"title": "HTML Sitemap",
+	"category": "widgets",
+	"icon": "list-view",
+	"description": "Lists your published pages, posts and categories for visitors.",
+	"keywords": [ "sitemap", "pages", "index" ],
+	"textdomain": "digispot-ai",
+	"supports": {
+		"html": false
+	},
+	"editorScript": "file:./index.js"
+}

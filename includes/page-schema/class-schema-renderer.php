@@ -20,6 +20,17 @@ if (!defined('ABSPATH')) {
  */
 class Digispot_Schema_Renderer {
 
+    /** Post meta holding the Local SEO location a page represents (a branch page). */
+    const LOCATION_META = '_digispot_local_location';
+
+    /**
+     * LocalBusiness node for the page being rendered, when the page names a
+     * location other than the site's own. Set per render_for_post() call.
+     *
+     * @var array|null
+     */
+    private static $page_location = null;
+
     /**
      * Initialize the renderer.
      *
@@ -27,6 +38,11 @@ class Digispot_Schema_Renderer {
      */
     public static function init() {
         add_action('wp_head', array(__CLASS__, 'render_schemas'), 99);
+        // Any write to the site entity (Site & Branding, an agent, an undo from
+        // the change history) must drop the cached site schema.
+        add_action('update_option_digispot_schema_config', array(__CLASS__, 'clear_site_schema_cache'), 10, 0);
+        add_action('add_option_digispot_schema_config', array(__CLASS__, 'clear_site_schema_cache'), 10, 0);
+        add_action('delete_option_digispot_schema_config', array(__CLASS__, 'clear_site_schema_cache'), 10, 0);
     }
 
     /**
@@ -35,51 +51,105 @@ class Digispot_Schema_Renderer {
      * Combines site-level and page-level schemas based on page configuration.
      */
     public static function render_schemas() {
+        if (!self::enabled() || is_feed() || is_embed() || is_404()) {
+            return;
+        }
+
         // Get current post
         $post_id = get_queried_object_id();
 
         if (!$post_id || !is_singular()) {
-            // Only render site schema for non-singular pages
-            self::render_site_schema_only();
+            // Site entity plus the archive/search page node.
+            self::render_site_schema_only(true);
             return;
         }
 
-        // Get page schema config (falls back to legacy _digispot_schema_markup meta
-        // so pages authored before the hierarchical system keep rendering).
-        $page_config = Digispot_Page_Schema_Manager::get_page_schema_with_fallback($post_id);
+        echo self::render_for_post( $post_id ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- render_for_post()'s helpers already escape every value.
+    }
 
-        if (!$page_config) {
-            // No page config found - auto-generate and append to site schema (default behavior)
-            // This ensures proper SEO: LocalBusiness/Organization + Article/Product/WebPage
-            self::render_auto_combined_schemas($post_id);
-            return;
-        }
+    /**
+     * Whether Digispot prints schema on the front end: off while another SEO
+     * plugin owns the head (it prints its own graph, and two graphs describe
+     * the site twice), unless a site forces it on with the filter.
+     *
+     * @return bool
+     */
+    public static function enabled() {
+        $owns = class_exists('Digispot_Head_Manager')
+            ? Digispot_Head_Manager::owns_head()
+            : !(function_exists('digispot_other_seo_plugin_active') && digispot_other_seo_plugin_active());
+        /**
+         * Filters whether Digispot AI prints JSON-LD schema on the front end.
+         *
+         * @param bool $enabled True unless another SEO plugin owns the head.
+         */
+        return (bool) apply_filters('digispot_schema_enabled', $owns);
+    }
 
-        // Render based on schema mode
-        switch ($page_config['schema_mode']) {
-            case 'site_only':
-                self::render_site_schema_only();
-                break;
+    /**
+     * Same logic as render_schemas() for one specific post, captured as a
+     * string instead of echoed to wp_head, with $page_config able to
+     * override the stored page-schema config. Used by the live-score
+     * preview (Digispot_Preview_Source::rendered_html()) to score a draft's
+     * unsaved schema settings; render_schemas() is a thin wrapper around
+     * this for the real front end (identical output).
+     *
+     * @param int        $post_id
+     * @param array|null $page_config Overrides Digispot_Page_Schema_Manager::get_page_schema_with_fallback().
+     * @return string
+     */
+    public static function render_for_post( $post_id, $page_config = null ) {
+        $ob_level = ob_get_level();
+        ob_start();
 
-            case 'site_and_page':
-                self::render_combined_schemas($page_config, $post_id);
-                break;
+        try {
+            // Get page schema config (falls back to legacy _digispot_schema_markup meta
+            // so pages authored before the hierarchical system keep rendering).
+            $config = null !== $page_config ? $page_config : Digispot_Page_Schema_Manager::get_page_schema_with_fallback($post_id);
+            self::$page_location = self::location_node_for_post($post_id);
 
-            case 'page_only':
-                self::render_page_schema_only($page_config, $post_id);
-                break;
+            if (!$config) {
+                // No page config found - auto-generate and append to site schema (default behavior)
+                // This ensures proper SEO: LocalBusiness/Organization + Article/Product/WebPage
+                self::render_auto_combined_schemas($post_id);
+            } else {
+                // Render based on schema mode
+                switch ($config['schema_mode']) {
+                    case 'site_only':
+                        self::render_site_schema_only();
+                        break;
 
-            default:
-                self::render_site_schema_only();
-                break;
+                    case 'site_and_page':
+                        self::render_combined_schemas($config, $post_id);
+                        break;
+
+                    case 'page_only':
+                        self::render_page_schema_only($config, $post_id);
+                        break;
+
+                    default:
+                        self::render_site_schema_only();
+                        break;
+                }
+            }
+
+            return (string) ob_get_clean();
+        } finally {
+            self::$page_location = null;
+            // Runs after the return above too: close only levels opened here
+            // (ours, or one a throwing helper left), never a caller's page-wide
+            // buffer such as Elementor's image optimiser or a page cache.
+            while ( ob_get_level() > $ob_level ) {
+                ob_end_clean();
+            }
         }
     }
 
     /**
      * Stable @id for a site-level entity.
      *
-     * Anchored to the home URL with a fragment, matching the convention Yoast and
-     * Rank Math emit. Stable @ids are what let Google collapse the Organization
+     * Anchored to the home URL with a fragment (the common schema.org convention).
+     * Stable @ids are what let Google collapse the Organization
      * into a single entity across every page rather than treating each page's copy
      * as a separate organisation.
      *
@@ -95,7 +165,7 @@ class Digispot_Schema_Renderer {
      *
      * Emitted alongside the Organization so a page's isPartOf reference resolves to
      * a node that is actually present in the graph, and so the site itself becomes a
-     * consolidatable entity. Mirrors what Yoast and Rank Math output.
+     * consolidatable entity.
      *
      * @param array $site_schema The Organization/LocalBusiness node
      * @return array
@@ -283,7 +353,7 @@ class Digispot_Schema_Renderer {
      * @param array|null $page_schema
      * @return array List of nodes
      */
-    private static function assemble_nodes($site_schema, $page_schema) {
+    private static function assemble_nodes($site_schema, $page_schema, $extra = array()) {
         $nodes = array();
 
         if ($site_schema) {
@@ -295,27 +365,97 @@ class Digispot_Schema_Renderer {
             }
         }
 
+        if (self::$page_location) {
+            $location = self::$page_location;
+            if (is_array($site_schema) && isset($site_schema['@id']) && $site_schema['@id'] !== $location['@id']) {
+                $location['parentOrganization'] = array('@id' => $site_schema['@id']);
+            }
+            $nodes[] = $location;
+
+            // Tie the page to its branch: a Service is provided by it, any
+            // other page is about it.
+            if (is_array($page_schema) && !isset($page_schema['@graph'])) {
+                $type = isset($page_schema['@type']) ? $page_schema['@type'] : '';
+                $type = is_array($type) ? reset($type) : $type;
+                if ('Service' === $type) {
+                    $page_schema['provider'] = array('@id' => $location['@id']);
+                } elseif (!isset($page_schema['about'])) {
+                    $page_schema['about'] = array('@id' => $location['@id']);
+                }
+            }
+        }
+
         if ($page_schema) {
             $nodes[] = $page_schema;
+        }
+
+        foreach ($extra as $node) {
+            $nodes[] = $node;
         }
 
         return $nodes;
     }
 
     /**
+     * The LocalBusiness node for a page's own location (Edit SEO → Location).
+     * Null when the page uses the site default, or names the location the site
+     * entity already is (it is on the page either way).
+     *
+     * @param int $post_id Post ID
+     * @return array|null
+     */
+    private static function location_node_for_post($post_id) {
+        $location_id = (int) get_post_meta($post_id, self::LOCATION_META, true);
+        if ($location_id <= 0) {
+            return null;
+        }
+
+        $config = get_option('digispot_schema_config');
+        if (is_array($config) && 'local-seo' === ($config['schema_source'] ?? '') && (int) ($config['local_seo_profile_id'] ?? 0) === $location_id) {
+            return null;
+        }
+
+        $node = self::get_local_seo_schema(array('local_seo_profile_id' => $location_id));
+        if (!is_array($node)) {
+            return null;
+        }
+        unset($node['@context']);
+        $node['@id'] = self::site_entity_id('location-' . $location_id);
+        return $node;
+    }
+
+    /**
      * Render site schema only.
      */
-    private static function render_site_schema_only() {
+    private static function render_site_schema_only($archive = false) {
         $site_schema = self::get_site_schema();
 
-        if (!$site_schema) {
+        if ($site_schema) {
+            // Same @id as every other page emits, so Google consolidates the entity.
+            list($site_schema, ) = self::link_entities($site_schema, null, null);
+        }
+
+        $extra = array();
+        if ($archive) {
+            $has_site = is_array($site_schema) && isset($site_schema['@id']) && !self::site_schema_is_imported();
+            $extra    = Digispot_Schema_Graph::archive_nodes($has_site);
+        }
+
+        if (!$site_schema && !$extra) {
             return;
         }
 
-        // Same @id as every other page emits, so Google consolidates the entity.
-        list($site_schema, ) = self::link_entities($site_schema, null, null);
+        self::output_schema(self::build_graph(self::assemble_nodes($site_schema, null, $extra)));
+    }
 
-        self::output_schema(self::build_graph(self::assemble_nodes($site_schema, null)));
+    /**
+     * Link a singular page's node into the graph (WebPage, author, block nodes).
+     *
+     * @return array{0: array|null, 1: array[]} [page node, extra nodes]
+     */
+    private static function compose($site_schema, $page_schema, $post_id, $generated) {
+        $has_site = is_array($site_schema) && isset($site_schema['@id']) && !self::site_schema_is_imported();
+        return Digispot_Schema_Graph::compose($page_schema, $post_id, $has_site, $generated);
     }
 
     /**
@@ -339,8 +479,9 @@ class Digispot_Schema_Renderer {
 
         // Give both stable @ids and cross-reference them before emitting.
         list($site_schema, $page_schema) = self::link_entities($site_schema, $page_schema, $post_id);
+        list($page_schema, $extra)       = self::compose($site_schema, $page_schema, $post_id, true);
 
-        $schemas = self::assemble_nodes($site_schema, $page_schema);
+        $schemas = self::assemble_nodes($site_schema, $page_schema, $extra);
 
         if (empty($schemas)) {
             // No schemas available at all - this is OK, just don't output anything
@@ -366,8 +507,9 @@ class Digispot_Schema_Renderer {
 
         // Give both stable @ids and cross-reference them before emitting.
         list($site_schema, $page_schema) = self::link_entities($site_schema, $page_schema, $post_id);
+        list($page_schema, $extra)       = self::compose($site_schema, $page_schema, $post_id, !empty($page_config['auto_generate']));
 
-        $schemas = self::assemble_nodes($site_schema, $page_schema);
+        $schemas = self::assemble_nodes($site_schema, $page_schema, $extra);
 
         if (empty($schemas)) {
             return;
@@ -391,9 +533,10 @@ class Digispot_Schema_Renderer {
 
         // No site entity is emitted in this mode, so the page gets an @id but no
         // publisher/isPartOf reference to a node that is not on the page.
-        list(, $page_schema) = self::link_entities(null, $page_schema, $post_id);
+        list(, $page_schema)       = self::link_entities(null, $page_schema, $post_id);
+        list($page_schema, $extra) = self::compose(null, $page_schema, $post_id, !empty($page_config['auto_generate']));
 
-        self::output_schema(self::build_graph(array($page_schema)));
+        self::output_schema(self::build_graph(self::assemble_nodes(null, $page_schema, $extra)));
     }
 
     /**
@@ -425,9 +568,9 @@ class Digispot_Schema_Renderer {
         $schema = null;
 
         if ($schema_config['schema_source'] === 'local-seo') {
-            $schema = self::get_local_seo_schema($schema_config);
+            $schema = self::with_social_profiles(self::get_local_seo_schema($schema_config));
         } elseif ($schema_config['schema_source'] === 'manual') {
-            $schema = self::get_manual_schema($schema_config);
+            $schema = self::with_social_profiles(self::get_manual_schema($schema_config));
         } elseif (in_array($schema_config['schema_source'], array('import', 'imported'), true)) {
             $schema = self::get_imported_schema($schema_config);
         }
@@ -435,6 +578,42 @@ class Digispot_Schema_Renderer {
         // Cache for 6 hours
         set_transient($cache_key, $schema, 6 * HOUR_IN_SECONDS);
 
+        return $schema;
+    }
+
+    /**
+     * Add the brand's social profiles (Site & Branding → Social Media
+     * Profiles) to the organization's sameAs, next to any Google Business
+     * Profile link, so search engines tie those profiles to the brand.
+     * Imported JSON-LD is printed as written and never gets this.
+     *
+     * @param array|null $schema Organization / LocalBusiness node.
+     * @return array|null
+     */
+    private static function with_social_profiles($schema) {
+        if (!is_array($schema) || !class_exists('Digispot_AI')) {
+            return $schema;
+        }
+        $site   = Digispot_AI::get_site_settings_data();
+        $social = !empty($site['social_media_platforms']) ? json_decode((string) $site['social_media_platforms'], true) : null;
+        if (!is_array($social)) {
+            return $schema;
+        }
+        $urls = isset($schema['sameAs']) ? (array) $schema['sameAs'] : array();
+        foreach (array('facebook_url', 'twitter_url', 'linkedin_url', 'instagram_url', 'youtube_url', 'crunchbase_url') as $key) {
+            if (!empty($social[$key])) {
+                $urls[] = (string) $social[$key];
+            }
+        }
+        foreach ((array) ($social['custom_social_platforms'] ?? array()) as $custom) {
+            if (is_array($custom) && !empty($custom['url'])) {
+                $urls[] = (string) $custom['url'];
+            }
+        }
+        $urls = array_values(array_unique(array_filter(array_map('esc_url_raw', $urls))));
+        if ($urls) {
+            $schema['sameAs'] = $urls;
+        }
         return $schema;
     }
 
@@ -471,19 +650,50 @@ class Digispot_Schema_Renderer {
         }
 
         // Build LocalBusiness schema
+        $mode = class_exists('Digispot_Business_Profile')
+            ? Digispot_Business_Profile::sanitize_service_mode($profile['service_mode'] ?? 'storefront')
+            : 'storefront';
         $schema = array(
             '@context' => 'https://schema.org',
-            '@type' => !empty($profile['business_type']) ? $profile['business_type'] : 'LocalBusiness',
+            '@type' => class_exists('Digispot_Business_Profile')
+                ? Digispot_Business_Profile::schema_type((string) ($profile['business_type'] ?? ''))
+                : (!empty($profile['business_type']) ? $profile['business_type'] : 'LocalBusiness'),
             'name' => $profile['business_name'],
-            'address' => array(
-                '@type' => 'PostalAddress',
-                'streetAddress' => $profile['street_address'],
-                'addressLocality' => $profile['city'],
-                'addressRegion' => $profile['state_province'],
-                'postalCode' => $profile['postal_code'],
-                'addressCountry' => $profile['country']
-            )
         );
+        // A service-area business keeps its street address private (Google's
+        // guidance); it is described by its town and the areas it serves.
+        $address = array(
+            '@type' => 'PostalAddress',
+            'streetAddress' => 'storefront' === $mode ? $profile['street_address'] : '',
+            'addressLocality' => $profile['city'],
+            'addressRegion' => $profile['state_province'],
+            'postalCode' => 'storefront' === $mode ? $profile['postal_code'] : '',
+            'addressCountry' => $profile['country']
+        );
+        if ('storefront' === $mode) {
+            $schema['address'] = $address;
+        } elseif ('online' !== $mode) {
+            $schema['address'] = array_filter($address, 'strlen');
+        }
+        $areas = json_decode((string) ($profile['areas_served'] ?? ''), true);
+        if (is_array($areas) && $areas) {
+            $schema['areaServed'] = array_map(static function ($name) {
+                return array('@type' => 'Place', 'name' => (string) $name);
+            }, array_values($areas));
+        }
+        $services = json_decode((string) ($profile['services'] ?? ''), true);
+        if (is_array($services) && $services) {
+            $schema['hasOfferCatalog'] = array(
+                '@type' => 'OfferCatalog',
+                'name' => __('Services', 'digispot-ai'),
+                'itemListElement' => array_map(static function ($name) {
+                    return array('@type' => 'Offer', 'itemOffered' => array('@type' => 'Service', 'name' => (string) $name));
+                }, array_values($services)),
+            );
+        }
+        if (!empty($profile['google_maps_url'])) {
+            $schema['hasMap'] = $profile['google_maps_url'];
+        }
 
         // Local SEO profiles have no logo_url column; fall back to the WordPress
         // site icon so LocalBusiness still carries an image when one is set.
@@ -493,21 +703,24 @@ class Digispot_Schema_Renderer {
             $schema['logo'] = $site_icon;
         }
 
-        // Phones are stored as JSON array of { id, number, type }. Prefer primary.
+        // Phones are stored as a JSON array; each entry is either a plain
+        // string or an object shaped like { id, number, type } (the Local SEO
+        // admin UI's format). Prefer the one marked primary.
         if (!empty($profile['phone_numbers'])) {
             $phones = json_decode($profile['phone_numbers'], true);
             if (is_array($phones) && !empty($phones)) {
                 $primary = null;
                 foreach ($phones as $p) {
-                    if (empty($p['number'])) {
+                    $number = is_array($p) ? ($p['number'] ?? '') : (is_scalar($p) ? (string) $p : '');
+                    if ('' === $number) {
                         continue;
                     }
-                    if (($p['type'] ?? '') === 'primary') {
-                        $primary = $p['number'];
+                    if (is_array($p) && ($p['type'] ?? '') === 'primary') {
+                        $primary = $number;
                         break;
                     }
                     if ($primary === null) {
-                        $primary = $p['number'];
+                        $primary = $number;
                     }
                 }
                 if ($primary) {
@@ -528,8 +741,8 @@ class Digispot_Schema_Renderer {
             $schema['description'] = $profile['description'];
         }
 
-        // Add geo coordinates if available
-        if (!empty($profile['latitude']) && !empty($profile['longitude'])) {
+        // Add geo coordinates if available (not for a service-area business: it would pin its private address)
+        if ('storefront' === $mode && !empty($profile['latitude']) && !empty($profile['longitude'])) {
             $schema['geo'] = array(
                 '@type' => 'GeoCoordinates',
                 'latitude' => $profile['latitude'],
@@ -635,7 +848,12 @@ class Digispot_Schema_Renderer {
     private static function get_page_schema($page_config, $post_id) {
         if ($page_config['auto_generate']) {
             // Auto-generate schema
-            return Digispot_Page_Schema_Manager::auto_generate_schema($post_id);
+            // A live preview/score may pass unsaved builder values.
+            return Digispot_Page_Schema_Manager::auto_generate_schema(
+                $post_id,
+                !empty($page_config['preview_type']) ? $page_config['preview_type'] : null,
+                isset($page_config['preview_fields']) && is_array($page_config['preview_fields']) ? $page_config['preview_fields'] : null
+            );
         } elseif (!empty($page_config['schema_json'])) {
             // Use custom schema
             return $page_config['schema_json'];
@@ -697,28 +915,59 @@ class Digispot_Schema_Renderer {
                 $formatted[] = array(
                     '@type'     => 'OpeningHoursSpecification',
                     'dayOfWeek' => $day_name,
-                    'opens'     => $schedule['open'],
-                    'closes'    => $schedule['close'],
+                    'opens'     => self::to_24h($schedule['open']) ?: $schedule['open'],
+                    'closes'    => self::to_24h($schedule['close']) ?: $schedule['close'],
                 );
                 continue;
             }
 
-            // Free-text shape from Local SEO form: "9:00 AM - 5:00 PM" / "Closed"
+            // Free-text shape from Local SEO form: "9:00 AM - 5:00 PM",
+            // "24 Hours", "Closed", or several ranges ("9-12, 13:00-17:00").
             $text = trim((string) $schedule);
             if ($text === '' || stripos($text, 'closed') !== false) {
                 continue;
             }
-            if (preg_match('/^\s*(.+?)\s*[-–to]+\s*(.+?)\s*$/i', $text, $m)) {
-                $formatted[] = array(
-                    '@type'     => 'OpeningHoursSpecification',
-                    'dayOfWeek' => $day_name,
-                    'opens'     => trim($m[1]),
-                    'closes'    => trim($m[2]),
-                );
+            if (preg_match('/24\s*h(ou)?rs?|open\s*24/i', $text)) {
+                $formatted[] = array('@type' => 'OpeningHoursSpecification', 'dayOfWeek' => $day_name, 'opens' => '00:00', 'closes' => '23:59');
+                continue;
+            }
+            foreach (preg_split('/\s*[,;\/]\s*/', $text) as $range) {
+                if (!preg_match('/^(.+?)\s*(?:-|–|—|\bto\b)\s*(.+)$/iu', trim($range), $m)) {
+                    continue;
+                }
+                $opens  = self::to_24h($m[1]);
+                $closes = self::to_24h($m[2]);
+                if ('' !== $opens && '' !== $closes) {
+                    $formatted[] = array(
+                        '@type'     => 'OpeningHoursSpecification',
+                        'dayOfWeek' => $day_name,
+                        'opens'     => $opens,
+                        'closes'    => $closes,
+                    );
+                }
             }
         }
 
         return $formatted;
+    }
+
+    /** "9", "9:30", "9:30 AM", "5pm", "17.30" → "HH:MM" (schema.org Time); '' if unreadable. */
+    private static function to_24h($time) {
+        if (!preg_match('/^\s*(\d{1,2})(?:[:.](\d{2}))?\s*([ap])?\.?\s*m?\.?\s*$/i', (string) $time, $m)) {
+            return '';
+        }
+        $h   = (int) $m[1];
+        $min = isset($m[2]) && '' !== $m[2] ? (int) $m[2] : 0;
+        $ap  = isset($m[3]) ? strtolower($m[3]) : '';
+        if ('p' === $ap && $h < 12) {
+            $h += 12;
+        } elseif ('a' === $ap && 12 === $h) {
+            $h = 0;
+        }
+        if ($h > 24 || $min > 59) {
+            return '';
+        }
+        return sprintf('%02d:%02d', 24 === $h ? 23 : $h, 24 === $h ? 59 : $min);
     }
 
     /**

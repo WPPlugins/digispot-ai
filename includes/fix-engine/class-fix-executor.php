@@ -28,20 +28,64 @@ class Digispot_Fix_Executor {
     public function execute_plan( Digispot_FixPlan $plan, bool $dry_run = false ): array {
         $results        = array();
         $touched_posts  = array();
+        $meta_keys      = array();
+
+        // Local plans (bulk-apply) reuse deterministic fix ids per post+field, so
+        // only Cloud plans are tracked (and deduplicated) by fix id; every plan's
+        // changes share its plan id as the change-history batch.
+        $cloud_plan = 0 !== strpos( $plan->id(), 'local_' );
+        // The fix engine labels its own writes unless a caller (AI, agent) already did.
+        Digispot_Fix_Log_Recorder::begin(
+            array(
+                'batch_id' => $plan->id(),
+                'source'   => Digispot_Fix_Log_Recorder::in_context() ? '' : 'fix',
+            )
+        );
 
         foreach ( $plan->fixes() as $fix ) {
-            $result = $this->execute_fix( $fix, $dry_run );
+            if ( ! $dry_run && $cloud_plan && Digispot_Fix_Log::fix_applied( $plan->id(), $fix->id() ) ) {
+                $results[] = array(
+                    'fix_id'    => $fix->id(),
+                    'operation' => $fix->operation(),
+                    'post_id'   => $fix->post_id(),
+                    'status'    => 'skipped',
+                    'message'   => 'Already applied.',
+                    'before'    => null,
+                    'after'     => null,
+                );
+                continue;
+            }
+            Digispot_Fix_Log_Recorder::begin( array( 'fix_id' => $cloud_plan ? $fix->id() : '' ) );
+            try {
+                $result = $this->execute_fix( $fix, $dry_run );
+            } finally {
+                Digispot_Fix_Log_Recorder::end();
+            }
+            if ( 'set_post_meta' === $fix->operation() ) {
+                $meta_keys[ $fix->id() ] = (string) $fix->param( 'meta_key' );
+            }
             if ( 'applied' === $result['status'] && ! empty( $result['post_id'] ) ) {
                 $touched_posts[] = (int) $result['post_id'];
             }
             $results[] = $result;
         }
 
+        Digispot_Fix_Log_Recorder::end();
+
         if ( ! $dry_run ) {
-            $unique_touched = array_unique( $touched_posts );
-            foreach ( $unique_touched as $post_id ) {
-                delete_transient( 'digispot_rendered_' . $post_id );
+            $unique_touched = array_values( array_unique( $touched_posts ) );
+
+            // Purge page caches → check the live page → re-analyse (the verifier seeds the
+            // rendered-HTML cache, so the re-analysis below needs no second fetch). A problem
+            // here must never turn an applied fix into a failure.
+            try {
+                $results = $this->purge_and_verify( $results, $unique_touched, $meta_keys );
+            } catch ( \Throwable $e ) {
+                foreach ( $unique_touched as $post_id ) {
+                    delete_transient( 'digispot_rendered_' . $post_id );
+                }
             }
+
             $this->queue_reanalysis( $unique_touched );
             if ( file_exists( dirname( __DIR__ ) . '/audit/class-seo-analyzer.php' ) ) {
                 require_once dirname( __DIR__ ) . '/audit/class-seo-analyzer.php';
@@ -99,21 +143,304 @@ class Digispot_Fix_Executor {
                     return array_merge( $base, self::set_post_h1( (int) $this->require_post_id( $fix ), (string) $fix->param( 'text' ), $dry_run ) );
                 case 'create_redirect':
                     return array_merge( $base, $this->op_create_redirect( $fix, $dry_run ) );
+                case 'delete_redirect':
+                    return array_merge( $base, $this->op_delete_redirect( $fix, $dry_run ) );
                 case 'patch_content':
                     return array_merge( $base, $this->op_patch_content( $fix, $dry_run ) );
                 case 'regenerate_sitemap':
                     return array_merge( $base, $this->op_regenerate_sitemap( $dry_run ) );
+                case 'enable_title_rewrite':
+                    return array_merge( $base, $this->op_enable_title_rewrite( $dry_run ) );
+                case 'set_search_visibility':
+                    return array_merge( $base, $this->op_set_search_visibility( $fix, $dry_run ) );
+                case 'update_site_seo_settings':
+                    return array_merge( $base, $this->op_update_site_seo_settings( $fix, $dry_run ) );
+                case 'set_lcp_image':
+                    return array_merge( $base, $this->op_set_lcp_image( $fix, $dry_run ) );
                 case 'submit_to_index':
                     return array_merge( $base, $this->op_submit_to_index( $fix, $dry_run ) );
+                case 'update_title_template':
+                    return array_merge( $base, $this->op_update_title_template( $fix, $dry_run ) );
                 default:
                     return array_merge( $base, array(
                         'status'  => 'unsupported',
                         'message' => sprintf( 'Operation %s is whitelisted but has no executor yet.', $fix->operation() ),
                     ) );
             }
-        } catch ( Exception $e ) {
+        } catch ( \Throwable $e ) {
+            // \Throwable (not just Exception) so a PHP 8 Error inside an
+            // adapter write (TypeError, DivisionByZeroError) is isolated to
+            // this one fix instead of fatalling the whole plan/bulk-apply —
+            // same rationale as the checker registry's own \Throwable catch.
             return array_merge( $base, array( 'message' => $e->getMessage() ) );
         }
+    }
+
+    /**
+     * Clear page caches for every touched post, then verify the live page for
+     * up to Digispot_Live_Verifier::MAX_PER_REQUEST posts and attach the outcome
+     * to each fix result as `verification`.
+     *
+     * @param array $results        Fix results.
+     * @param int[] $touched_posts  Posts with at least one applied fix.
+     * @param array $meta_keys      fix_id => meta_key for set_post_meta fixes.
+     * @return array Results with `verification` added.
+     */
+    private function purge_and_verify( array $results, array $touched_posts, array $meta_keys ): array {
+        require_once dirname( __DIR__ ) . '/compat/class-cache-purger.php';
+        require_once __DIR__ . '/class-live-verifier.php';
+
+        // Which live fields each post's applied fixes should change.
+        $fields    = array();
+        $overrides = array();
+        foreach ( $results as $i => $result ) {
+            $field = ( 'applied' === $result['status'] ) ? $this->verifiable_field( $result, $meta_keys ) : null;
+            if ( null !== $field && ! empty( $result['post_id'] ) ) {
+                $pid              = (int) $result['post_id'];
+                $fields[ $pid ][] = $field;
+                if ( 'h1' === $field && is_string( $result['after'] ) ) {
+                    $overrides[ $pid ]['h1'] = $result['after'];
+                }
+            }
+        }
+
+        $verifications     = array();
+        $checked           = 0;
+        // Once the server can't reach its own front end for one post, further
+        // fetches will time out the same way; stop trying for the rest of this
+        // request instead of stacking up 15s-timeout attempts, and mark them
+        // so the re-analysis that follows doesn't try to fetch them either.
+        $site_unreachable  = false;
+        foreach ( $touched_posts as $post_id ) {
+            $purge = Digispot_Cache_Purger::purge_post( (int) $post_id );
+            if ( empty( $fields[ $post_id ] ) ) {
+                continue;
+            }
+            if ( $checked >= Digispot_Live_Verifier::MAX_PER_REQUEST || $site_unreachable ) {
+                $verifications[ $post_id ] = array(
+                    'status'  => Digispot_Live_Verifier::DEFERRED,
+                    'url'     => (string) get_permalink( $post_id ),
+                    'fields'  => array(),
+                    'hint'    => $site_unreachable
+                        ? __( 'Saved. Digispot couldn\'t reach your site to check earlier changes, so it skipped checking this one too.', 'digispot-ai' )
+                        : __( 'Saved. The next audit will check this page live.', 'digispot-ai' ),
+                    'vendors' => $purge['vendors'],
+                    'fix'     => null,
+                );
+                if ( $site_unreachable ) {
+                    // Skip the checker's own fetch during the analyze_post() pass below.
+                    set_transient( 'digispot_rendered_' . $post_id, '', 5 * MINUTE_IN_SECONDS );
+                }
+                continue;
+            }
+            ++$checked;
+            $expected                  = Digispot_Live_Verifier::expected_from_meta( (int) $post_id, $fields[ $post_id ], $overrides[ $post_id ] ?? array() );
+            $verifications[ $post_id ] = Digispot_Live_Verifier::verify( (int) $post_id, $expected, $purge['vendors'] );
+            if ( Digispot_Live_Verifier::UNREACHABLE === $verifications[ $post_id ]['status'] ) {
+                $site_unreachable = true;
+            }
+        }
+
+        $skipped = array(
+            'status'  => Digispot_Live_Verifier::SKIPPED,
+            'url'     => '',
+            'fields'  => array(),
+            'hint'    => '',
+            'vendors' => array(),
+            'fix'     => null,
+        );
+        foreach ( $results as $i => $result ) {
+            $pid   = (int) ( $result['post_id'] ?? 0 );
+            $field = ( 'applied' === $result['status'] ) ? $this->verifiable_field( $result, $meta_keys ) : null;
+            if ( 'applied' !== $result['status'] ) {
+                continue;
+            }
+            $results[ $i ]['verification'] = ( null !== $field && isset( $verifications[ $pid ] ) ) ? $verifications[ $pid ] : $skipped;
+        }
+        return $results;
+    }
+
+    /**
+     * The live field an applied fix changes, or null when there is nothing to check live.
+     */
+    private function verifiable_field( array $result, array $meta_keys ): ?string {
+        switch ( $result['operation'] ?? '' ) {
+            case 'set_canonical':
+                return 'canonical';
+            case 'set_robots':
+                return 'robots';
+            case 'set_h1':
+                return 'h1';
+            case 'set_post_meta':
+                // Only meta the head prints; other keys (focus keyword…) aren't visible.
+                $key = (string) ( $meta_keys[ $result['fix_id'] ?? '' ] ?? '' );
+                if ( '_digispot_meta_title' === $key ) {
+                    return 'title';
+                }
+                if ( '_digispot_meta_description' === $key ) {
+                    return 'description';
+                }
+                return null;
+        }
+        return null;
+    }
+
+    /**
+     * Site-wide switch: rewrite hard-coded theme titles. Clears all page caches.
+     */
+    private function op_enable_title_rewrite( bool $dry_run ): array {
+        require_once dirname( __DIR__ ) . '/compat/class-theme-compat.php';
+        $before = Digispot_Theme_Compat::title_rewrite_enabled();
+        if ( ! $dry_run ) {
+            Digispot_Theme_Compat::set_title_rewrite( true );
+        }
+        return array(
+            'status'  => 'applied',
+            'post_id' => null,
+            'before'  => $before,
+            'after'   => true,
+            'message' => $dry_run ? 'Would turn on Title rewrite.' : 'Title rewrite turned on.',
+        );
+    }
+
+    /** Site scope: flip blog_public. */
+    /**
+     * Only enabling visibility is a whitelisted one-click action (only
+     * reversible, low-blast site fixes only). Discouraging search engines is
+     * a deliberate, high-consequence choice a site owner makes in Settings ->
+     * Reading itself, never something the audit's own "Fix" button should be
+     * able to do to a site.
+     */
+    /** Title template for one post type (Titles & meta), recorded as an option change. */
+    private function op_update_title_template( Digispot_Fix $fix, bool $dry_run ): array {
+        if ( ! class_exists( 'Digispot_Template_Store' ) ) {
+            throw new Exception( 'Titles & meta is not available.' );
+        }
+        $object = 'pt_' . sanitize_key( (string) $fix->param( 'post_type' ) );
+        if ( ! Digispot_Template_Store::is_object( $object ) ) {
+            throw new Exception( 'Unknown post type.' );
+        }
+        $template = Digispot_Template_Store::clean_template( (string) $fix->param( 'template' ) );
+        if ( '' === $template ) {
+            throw new Exception( 'The title template is empty.' );
+        }
+        $saved = Digispot_Template_Store::get( $object );
+        if ( ! $dry_run ) {
+            Digispot_Template_Store::set( $object, array( 'title' => $template ) );
+        }
+        return array(
+            'status'  => 'applied',
+            'message' => sprintf( '%s the title template for %s.', $dry_run ? 'Would set' : 'Set', $object ),
+            'before'  => $saved ? $saved['title'] : null,
+            'after'   => $template,
+        );
+    }
+
+    private function op_set_search_visibility( Digispot_Fix $fix, bool $dry_run ): array {
+        $before = (int) get_option( 'blog_public', 1 );
+
+        if ( ! (bool) $fix->param( 'public' ) ) {
+            return array(
+                'status'  => 'failed',
+                'post_id' => null,
+                'before'  => $before,
+                'after'   => $before,
+                'message' => 'Only enabling visibility is supported',
+            );
+        }
+
+        if ( ! $dry_run ) {
+            update_option( 'blog_public', 1 );
+        }
+        return array(
+            'status'  => 'applied',
+            'post_id' => null,
+            'before'  => $before,
+            'after'   => 1,
+            'message' => $dry_run ? 'Would make the site visible to search engines.' : 'Site is now visible to search engines.',
+        );
+    }
+
+    /**
+     * Site scope: Titles & meta. Merges only the separator and the per-type
+     * fields sent (unknown types/fields are refused), cleans templates with
+     * Digispot_Template_Store's own rules, and writes the option once so the
+     * change history holds one undoable row.
+     *
+     * @throws Exception On invalid input.
+     */
+    private function op_update_site_seo_settings( Digispot_Fix $fix, bool $dry_run ): array {
+        if ( ! class_exists( 'Digispot_Template_Store' ) ) {
+            throw new Exception( 'Titles & meta is not available.' );
+        }
+        $input = $fix->param( 'titles_meta' );
+        if ( ! is_array( $input ) || ! $input ) {
+            throw new Exception( 'titles_meta must be an object with "separator" and/or "types".' );
+        }
+        $unknown = array_diff( array_keys( $input ), array( 'separator', 'types' ) );
+        if ( $unknown ) {
+            throw new Exception( esc_html( 'Unknown Titles & meta settings: ' . implode( ', ', $unknown ) ) );
+        }
+
+        $raw    = get_option( Digispot_Template_Store::OPTION, array() );
+        $next   = is_array( $raw ) ? $raw : array();
+        $before = array();
+        $after  = array();
+
+        if ( array_key_exists( 'separator', $input ) ) {
+            $sep = (string) $input['separator'];
+            if ( ! in_array( $sep, Digispot_Template_Store::SEPARATORS, true ) ) {
+                throw new Exception( esc_html( 'Unknown title separator. Use one of: ' . implode( ' ', Digispot_Template_Store::SEPARATORS ) ) );
+            }
+            $before['separator'] = Digispot_Template_Store::separator();
+            $after['separator']  = $sep;
+            $next['separator']   = $sep;
+        }
+
+        $types = $input['types'] ?? array();
+        if ( ! is_array( $types ) ) {
+            throw new Exception( '"types" must be an object of page type id => settings.' );
+        }
+        foreach ( $types as $object => $settings ) {
+            $object = (string) $object;
+            if ( ! Digispot_Template_Store::is_object( $object ) ) {
+                throw new Exception( esc_html( sprintf( 'Unknown page type: %s.', $object ) ) );
+            }
+            if ( ! is_array( $settings ) || ! $settings ) {
+                throw new Exception( esc_html( sprintf( 'Settings for %s must be an object.', $object ) ) );
+            }
+            $extra = array_diff( array_keys( $settings ), array( 'title', 'description', 'noindex', 'nofollow' ) );
+            if ( $extra ) {
+                throw new Exception( esc_html( sprintf( 'Unknown settings for %1$s: %2$s.', $object, implode( ', ', $extra ) ) ) );
+            }
+            $saved   = Digispot_Template_Store::get( $object );
+            $current = $saved ?? digispot_titles_meta_recommended( $object );
+            $row     = array(
+                'title'       => array_key_exists( 'title', $settings ) ? Digispot_Template_Store::clean_template( $settings['title'] ) : (string) ( $current['title'] ?? '' ),
+                'description' => array_key_exists( 'description', $settings ) ? Digispot_Template_Store::clean_template( $settings['description'] ) : (string) ( $current['description'] ?? '' ),
+                'noindex'     => array_key_exists( 'noindex', $settings ) ? (bool) $settings['noindex'] : ! empty( $current['noindex'] ),
+                'nofollow'    => array_key_exists( 'nofollow', $settings ) ? (bool) $settings['nofollow'] : ! empty( $current['nofollow'] ),
+            );
+            $before['types'][ $object ] = $saved;
+            $after['types'][ $object ]  = $row;
+            $next['types']              = (array) ( $next['types'] ?? array() );
+            $next['types'][ $object ]   = $row;
+        }
+
+        if ( ! $after ) {
+            throw new Exception( 'Send a separator or at least one page type to change.' );
+        }
+        if ( ! $dry_run ) {
+            update_option( Digispot_Template_Store::OPTION, $next, true );
+        }
+
+        return array(
+            'status'  => 'applied',
+            'post_id' => null,
+            'before'  => $before,
+            'after'   => $after,
+            'message' => $dry_run ? 'Would update the Titles & meta settings.' : 'Titles & meta settings updated.',
+        );
     }
 
     /** @throws Exception When the fix has no valid post. */
@@ -137,7 +464,14 @@ class Digispot_Fix_Executor {
         $before  = get_post_meta( $post_id, $meta_key, true );
 
         if ( ! $dry_run ) {
-            update_post_meta( $post_id, $meta_key, $value );
+            update_post_meta( $post_id, $meta_key, wp_slash( $value ) );
+            // A registered sanitizer may refuse the value (invalid JSON stored as
+            // ''): report what really landed, not what was asked for.
+            $stored = (string) get_post_meta( $post_id, $meta_key, true );
+            if ( '' !== $value && '' === $stored ) {
+                update_post_meta( $post_id, $meta_key, wp_slash( $before ) ); // Leave the page as it was.
+                throw new Exception( sprintf( 'The value for %s was not accepted.', esc_html( $meta_key ) ) );
+            }
         }
 
         return array(
@@ -163,7 +497,7 @@ class Digispot_Fix_Executor {
         // Write to the page-schemas table: that is the store Digispot_Schema_Renderer
         // reads, so writing only the legacy meta made applied fixes a no-op on the
         // rendered page. The legacy meta is kept in sync for the readers that still
-        // consume it directly (page-detail API, Rank Math import parity).
+        // consume it directly (page-detail API, imported-schema parity).
         $existing = class_exists( 'Digispot_Page_Schema_Manager' )
             ? Digispot_Page_Schema_Manager::get_page_schema_with_fallback( $post_id )
             : null;
@@ -186,7 +520,7 @@ class Digispot_Fix_Executor {
                 );
             }
 
-            update_post_meta( $post_id, '_digispot_schema_markup', $json );
+            update_post_meta( $post_id, '_digispot_schema_markup', wp_slash( $json ) );
         }
 
         return array(
@@ -195,6 +529,44 @@ class Digispot_Fix_Executor {
             'post_id' => $post_id,
             'before'  => $before,
             'after'   => $json,
+        );
+    }
+
+    /**
+     * Main image priority: store (or clear) the page's LCP image. Output is
+     * Digispot_Lcp_Image's; the meta write purges the page cache.
+     */
+    private function op_set_lcp_image( Digispot_Fix $fix, bool $dry_run ): array {
+        $post_id = $this->require_post_id( $fix );
+        if ( ! class_exists( 'Digispot_Lcp_Image' ) ) {
+            require_once dirname( __DIR__ ) . '/performance/class-lcp-image.php';
+        }
+        $before = get_post_meta( $post_id, Digispot_Lcp_Image::META, true );
+        if ( $fix->param( 'clear' ) ) {
+            if ( ! $dry_run ) {
+                delete_post_meta( $post_id, Digispot_Lcp_Image::META );
+            }
+            return array(
+                'status'  => 'applied',
+                'message' => $dry_run ? 'Would clear the main image.' : 'Main image cleared.',
+                'post_id' => $post_id,
+                'before'  => $before,
+                'after'   => '',
+            );
+        }
+        $value = Digispot_Lcp_Image::build_value( $post_id, (string) $fix->param( 'url' ), (int) $fix->param( 'attachment_id' ), (string) $fix->param( 'type' ), (string) $fix->param( 'source' ) );
+        if ( '' === $value['url'] && ! $value['attachment_id'] ) {
+            throw new Exception( 'Choose an image: give its address or media library id.' );
+        }
+        if ( ! $dry_run ) {
+            update_post_meta( $post_id, Digispot_Lcp_Image::META, $value );
+        }
+        return array(
+            'status'  => 'applied',
+            'message' => $dry_run ? 'Would set the main image.' : 'Main image set.',
+            'post_id' => $post_id,
+            'before'  => $before,
+            'after'   => $value,
         );
     }
 
@@ -231,7 +603,7 @@ class Digispot_Fix_Executor {
         $before = get_post_meta( $attachment_id, '_wp_attachment_image_alt', true );
 
         if ( ! $dry_run ) {
-            update_post_meta( $attachment_id, '_wp_attachment_image_alt', $alt );
+            update_post_meta( $attachment_id, '_wp_attachment_image_alt', wp_slash( $alt ) );
         }
 
         return array(
@@ -251,25 +623,98 @@ class Digispot_Fix_Executor {
         $source = (string) $fix->param( 'source' );
         $target = (string) $fix->param( 'target' );
         $type   = (int) $fix->param( 'type' );
-
-        if ( $dry_run ) {
-            return array(
-                'status'  => 'applied',
-                'message' => sprintf( 'Would create %d redirect %s -> %s.', $type, $source, $target ),
-                'after'   => compact( 'source', 'target', 'type' ),
-            );
+        // Optional 1.0.1 fields: start/end dates and group.
+        $extras = array();
+        foreach ( array( 'starts_at', 'ends_at', 'group' ) as $key ) {
+            if ( null !== $fix->param( $key ) && '' !== (string) $fix->param( $key ) ) {
+                $extras[ $key ] = (string) $fix->param( $key );
+            }
+        }
+        if ( isset( $extras['starts_at'] ) || isset( $extras['ends_at'] ) ) {
+            $window = Digispot_Redirects_Manager::validate_window( $extras['starts_at'] ?? '', $extras['ends_at'] ?? '', true );
+            if ( is_wp_error( $window ) ) {
+                throw new Exception( esc_html( $window->get_error_message() ) );
+            }
         }
 
         $manager = new Digispot_Redirects_Manager();
+        // Existing redirects into the source get re-pointed at the new target
+        // (A -> B plus new B -> C makes A -> C). Shown in the preview and kept
+        // in the same change batch, so one undo reverts all of it.
+        $repoint = $manager->chain_redirects_to_repoint( $source, $target );
+        $also    = '';
+        if ( $repoint ) {
+            $also = ' ' . sprintf(
+                '%s %d existing redirect(s) to %s so they skip the extra hop: %s.',
+                $dry_run ? 'Would also re-point' : 'Also re-pointed',
+                count( $repoint ),
+                $target,
+                implode( ', ', array_map( static function ( $r ) { return $r['source'] . ' -> ' . $r['target']; }, $repoint ) )
+            );
+        }
+
+        if ( $dry_run ) {
+            if ( $manager->id_for_source( $source ) ) {
+                throw new Exception( esc_html( sprintf( 'A redirect from %s already exists. Delete it first (delete-redirect), then create the new one.', $source ) ) );
+            }
+            return array(
+                'status'    => 'applied',
+                'message'   => sprintf( 'Would create %d redirect %s -> %s.', $type, $source, $target ) . $also,
+                'after'     => compact( 'source', 'target', 'type' ),
+                'repointed' => $repoint,
+            );
+        }
+
         $created = $manager->create_redirect( $source, $target, $type );
         if ( is_wp_error( $created ) ) {
             throw new Exception( esc_html( $created->get_error_message() ) );
         }
 
+        if ( ! empty( $created['id'] ) ) {
+            if ( $extras ) {
+                $manager->set_extras( (int) $created['id'], $extras, true );
+            }
+            Digispot_Fix_Log_Recorder::record( 'redirect', (int) $created['id'], '@redirect', 'add', null, compact( 'source', 'target', 'type' ) );
+        }
+
         return array(
             'status'  => 'applied',
-            'message' => sprintf( 'Created %d redirect %s -> %s.', $type, $source, $target ),
-            'after'   => compact( 'source', 'target', 'type' ),
+            'message'   => sprintf( 'Created %d redirect %s -> %s.', $type, $source, $target ) . $also,
+            'after'     => compact( 'source', 'target', 'type' ),
+            'repointed' => $repoint,
+        );
+    }
+
+    /**
+     * Delete one redirect. The whole row goes into change history, so undo
+     * puts it back exactly (same id, hits and settings).
+     */
+    private function op_delete_redirect( Digispot_Fix $fix, bool $dry_run ): array {
+        global $wpdb;
+        $id  = (int) $fix->param( 'redirect_id' );
+        $row = $wpdb->get_row( $wpdb->prepare( 'SELECT * FROM %i WHERE id = %d', $wpdb->prefix . 'digispot_redirects', $id ), ARRAY_A ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+        if ( ! $row ) {
+            throw new Exception( esc_html( sprintf( 'Redirect %d not found.', $id ) ) );
+        }
+        $shown = array( 'source' => (string) $row['old_url'], 'target' => (string) $row['new_url'], 'type' => (int) $row['redirect_type'] );
+        if ( $dry_run ) {
+            return array(
+                'status'  => 'applied',
+                'message' => sprintf( 'Would delete redirect %d: %s -> %s.', $id, $shown['source'], $shown['target'] ),
+                'before'  => $shown,
+            );
+        }
+        if ( ! class_exists( 'Digispot_Redirects_Manager' ) ) {
+            require_once dirname( __DIR__ ) . '/redirects-management.php';
+        }
+        if ( ! ( new Digispot_Redirects_Manager() )->delete_redirect( $id ) ) {
+            throw new Exception( esc_html( sprintf( 'Redirect %d could not be deleted.', $id ) ) );
+        }
+        Digispot_Fix_Log_Recorder::record( 'redirect', $id, '@redirect', 'delete', $row, null );
+        return array(
+            'status'  => 'applied',
+            'message' => sprintf( 'Deleted redirect %d: %s -> %s.', $id, $shown['source'], $shown['target'] ),
+            'before'  => $shown,
         );
     }
 
@@ -297,49 +742,28 @@ class Digispot_Fix_Executor {
             throw new Exception( 'patch_content diff must be a non-empty array of {find, replace} operations.' );
         }
 
-        $post    = get_post( $post_id );
-        $before  = $post->post_content;
-        $working = $before;
-        $applied = 0;
+        $registry = Digispot_Builder_Registry::instance();
+        $adapter  = $registry->for_post( $post_id );
 
-        foreach ( $diff as $i => $op ) {
-            if ( ! is_array( $op ) || ! isset( $op['find'], $op['replace'] ) ) {
-                throw new Exception( esc_html( "patch_content op #{$i} must have 'find' and 'replace'." ) );
-            }
-            $find    = (string) $op['find'];
-            $replace = wp_kses_post( (string) $op['replace'] );
-
-            if ( '' === $find ) {
-                throw new Exception( esc_html( "patch_content op #{$i} has an empty 'find'." ) );
-            }
-
-            $count = substr_count( $working, $find );
-            if ( 0 === $count ) {
-                throw new Exception( esc_html( "patch_content op #{$i}: 'find' text not present in content." ) );
-            }
-            if ( isset( $op['expect_count'] ) && (int) $op['expect_count'] !== $count ) {
-                throw new Exception( esc_html( sprintf( "patch_content op #%d: expected %d occurrence(s) of 'find' but found %d.", $i, (int) $op['expect_count'], $count ) ) );
-            }
-
-            $working = str_replace( $find, $replace, $working );
-            $applied++;
+        if ( ! $adapter->can_write() ) {
+            return array(
+                'status'  => 'unsupported',
+                'message' => $adapter->readonly_reason(),
+                'post_id' => $post_id,
+                'before'  => null,
+                'after'   => null,
+            );
         }
 
-        if ( ! $dry_run ) {
-            wp_save_post_revision( $post_id );
-            $result = wp_update_post( array( 'ID' => $post_id, 'post_content' => $working ), true );
-            if ( is_wp_error( $result ) ) {
-                throw new Exception( esc_html( $result->get_error_message() ) );
-            }
+        $snapshot = $dry_run ? null : Digispot_Fix_Log::content_snapshot( $post_id );
+        $result   = $adapter->patch_text( $post_id, $diff, $dry_run );
+
+        if ( 'applied' === $result['status'] && ! $dry_run ) {
+            $registry->write_and_purge( $adapter, $post_id );
+            Digispot_Fix_Log_Recorder::record_content( $post_id, $snapshot, Digispot_Fix_Log::content_snapshot( $post_id ) );
         }
 
-        return array(
-            'status'  => 'applied',
-            'message' => sprintf( '%s %d content patch(es) on post %d.', $dry_run ? 'Would apply' : 'Applied', $applied, $post_id ),
-            'post_id' => $post_id,
-            'before'  => $before,
-            'after'   => $working,
-        );
+        return $result;
     }
 
     private function op_submit_to_index( Digispot_Fix $fix, bool $dry_run ): array {
@@ -369,7 +793,7 @@ class Digispot_Fix_Executor {
         }
 
         if ( ! class_exists( 'Digispot_Sitemap_Generator' ) ) {
-            require_once dirname( __DIR__ ) . '/sitemap-generator.php';
+            require_once dirname( __DIR__ ) . '/sitemap/class-sitemap-generator.php';
         }
 
         $generator = new Digispot_Sitemap_Generator();
@@ -395,11 +819,13 @@ class Digispot_Fix_Executor {
      * @return array{status: string, message: string, post_id: int, before: mixed, after: mixed, target: string}
      */
     public static function set_post_h1( int $post_id, string $text, bool $dry_run = false ): array {
-        $post = get_post( $post_id );
-        if ( ! $post ) {
+        $registry = Digispot_Builder_Registry::instance();
+        $adapter  = $registry->for_post( $post_id );
+
+        if ( ! $adapter->can_write() ) {
             return array(
-                'status'  => 'failed',
-                'message' => "Post {$post_id} not found.",
+                'status'  => 'unsupported',
+                'message' => $adapter->readonly_reason(),
                 'post_id' => $post_id,
                 'before'  => null,
                 'after'   => null,
@@ -407,11 +833,13 @@ class Digispot_Fix_Executor {
             );
         }
 
-        $text = sanitize_text_field( $text );
-        if ( '' === $text ) {
+        $snapshot = $dry_run ? null : Digispot_Fix_Log::content_snapshot( $post_id );
+        try {
+            $result = $adapter->set_h1( $post_id, sanitize_text_field( $text ), $dry_run );
+        } catch ( \Throwable $e ) {
             return array(
                 'status'  => 'failed',
-                'message' => 'H1 text cannot be empty.',
+                'message' => $e->getMessage(),
                 'post_id' => $post_id,
                 'before'  => null,
                 'after'   => null,
@@ -419,304 +847,12 @@ class Digispot_Fix_Executor {
             );
         }
 
-        $elementor_raw = get_post_meta( $post_id, '_elementor_data', true );
-        $is_elementor  = ! empty( $elementor_raw ) && 'builder' === get_post_meta( $post_id, '_elementor_edit_mode', true );
-
-        if ( $is_elementor ) {
-            $data = json_decode( $elementor_raw, true );
-            if ( is_array( $data ) ) {
-                $before  = null;
-                $target  = '';
-                $patched = self::patch_first_h1_heading( $data, $text, $before );
-                if ( $patched ) {
-                    $target = 'elementor_heading_widget';
-                } elseif ( '' === self::rendered_first_h1( $post_id ) ) {
-                    // Live page has no H1 at all (theme title hidden) — add one.
-                    $patched = self::insert_h1_heading_at_top( $data, $text );
-                    $target  = 'elementor_heading_inserted';
-                }
-
-                if ( $patched ) {
-                    if ( ! $dry_run ) {
-                        update_post_meta( $post_id, '_elementor_data', wp_slash( wp_json_encode( $data ) ) );
-                        // Keep WP title in sync (does not alone fix Elementor-hidden titles).
-                        wp_update_post(
-                            array(
-                                'ID'         => $post_id,
-                                'post_title' => $text,
-                            ),
-                            true
-                        );
-                        if ( class_exists( '\Elementor\Plugin' ) ) {
-                            \Elementor\Plugin::$instance->files_manager->clear_cache();
-                        }
-                        delete_post_meta( $post_id, '_elementor_css' );
-                    }
-                    return array(
-                        'status'  => 'applied',
-                        'message' => sprintf(
-                            '%s Elementor H1 on post %d (%s).',
-                            $dry_run ? 'Would update' : 'Updated',
-                            $post_id,
-                            $target
-                        ),
-                        'post_id' => $post_id,
-                        'before'  => $before,
-                        'after'   => $text,
-                        'target'  => $target,
-                    );
-                }
-            }
-        } else {
-            $content    = (string) $post->post_content;
-            $content_h1 = preg_match( '/<h1\b[^>]*>(.*?)<\/h1>/is', $content, $m ) ? $m[1] : null;
-            $live_h1    = self::rendered_first_h1( $post_id );
-            $new_content = null;
-            $before      = null;
-            $target      = '';
-
-            if ( null !== $content_h1 ) {
-                // Only edit the content H1 when it is the page's main H1 (theme does not render its own first).
-                if ( is_string( $live_h1 ) && '' !== $live_h1 && self::normalize_heading( $live_h1 ) === self::normalize_heading( $content_h1 ) ) {
-                    $before      = trim( html_entity_decode( wp_strip_all_tags( $content_h1 ), ENT_QUOTES, 'UTF-8' ) );
-                    $safe        = esc_html( $text );
-                    $new_content = preg_replace_callback(
-                        '/(<h1\b[^>]*>)(.*?)(<\/h1>)/is',
-                        static function ( $mm ) use ( $safe ) {
-                            return $mm[1] . $safe . $mm[3];
-                        },
-                        $content,
-                        1
-                    );
-                    $target = 'post_content_h1';
-                }
-            } elseif ( '' === $live_h1 ) {
-                // Live page confirmed to have no H1 — insert one at the top of the content.
-                $safe = esc_html( $text );
-                if ( function_exists( 'has_blocks' ) && has_blocks( $content ) ) {
-                    $class       = version_compare( get_bloginfo( 'version' ), '6.2', '>=' ) ? ' class="wp-block-heading"' : '';
-                    $new_content = "<!-- wp:heading {\"level\":1} -->\n<h1{$class}>{$safe}</h1>\n<!-- /wp:heading -->\n\n" . $content;
-                    $target      = 'gutenberg_heading_inserted';
-                } else {
-                    $new_content = '<h1>' . $safe . '</h1>' . "\n\n" . $content;
-                    $target      = 'post_content_h1_inserted';
-                }
-            }
-
-            if ( is_string( $new_content ) ) {
-                if ( ! $dry_run ) {
-                    wp_save_post_revision( $post_id );
-                    $updated = wp_update_post(
-                        array(
-                            'ID'           => $post_id,
-                            'post_content' => $new_content,
-                            'post_title'   => $text,
-                        ),
-                        true
-                    );
-                    if ( is_wp_error( $updated ) ) {
-                        return array(
-                            'status'  => 'failed',
-                            'message' => $updated->get_error_message(),
-                            'post_id' => $post_id,
-                            'before'  => $before,
-                            'after'   => null,
-                            'target'  => $target,
-                        );
-                    }
-                }
-                return array(
-                    'status'  => 'applied',
-                    'message' => sprintf( '%s content H1 on post %d (%s).', $dry_run ? 'Would update' : 'Updated', $post_id, $target ),
-                    'post_id' => $post_id,
-                    'before'  => $before,
-                    'after'   => $text,
-                    'target'  => $target,
-                );
-            }
+        if ( 'applied' === $result['status'] && ! $dry_run ) {
+            $registry->write_and_purge( $adapter, $post_id );
+            Digispot_Fix_Log_Recorder::record_content( $post_id, $snapshot, Digispot_Fix_Log::content_snapshot( $post_id ) );
         }
 
-        // Standard path: the post title is the rendered H1 on standard themes.
-        $before = $post->post_title;
-        if ( ! $dry_run ) {
-            wp_save_post_revision( $post_id );
-            $updated = wp_update_post(
-                array(
-                    'ID'         => $post_id,
-                    'post_title' => $text,
-                ),
-                true
-            );
-            if ( is_wp_error( $updated ) ) {
-                return array(
-                    'status'  => 'failed',
-                    'message' => $updated->get_error_message(),
-                    'post_id' => $post_id,
-                    'before'  => $before,
-                    'after'   => null,
-                    'target'  => 'post_title',
-                );
-            }
-        }
-
-        return array(
-            'status'  => 'applied',
-            'message' => sprintf( '%s post_title on post %d.', $dry_run ? 'Would update' : 'Updated', $post_id ),
-            'post_id' => $post_id,
-            'before'  => $before,
-            'after'   => $text,
-            'target'  => 'post_title',
-        );
-    }
-
-    /**
-     * First H1 text on the live rendered page (same cached fetch the audit uses).
-     *
-     * @return string|null Heading text, '' when the page has no H1, null when the page could not be fetched.
-     */
-    private static function rendered_first_h1( int $post_id ) {
-        if ( ! class_exists( 'Digispot_Checker_Base' ) ) {
-            $base = dirname( __DIR__ ) . '/audit/class-checker-base.php';
-            if ( ! file_exists( $base ) ) {
-                return null;
-            }
-            require_once $base;
-        }
-
-        $reader = new class() extends Digispot_Checker_Base {
-            public function check( $post_id ) {
-                return array();
-            }
-            public function html( $post_id ) {
-                return $this->get_rendered_page_html( $post_id );
-            }
-        };
-
-        $html = (string) $reader->html( $post_id );
-        if ( '' === $html ) {
-            return null;
-        }
-        return preg_match( '/<h1\b[^>]*>(.*?)<\/h1>/is', $html, $m ) ? $m[1] : '';
-    }
-
-    /**
-     * Plain, comparable heading text.
-     */
-    private static function normalize_heading( string $html ): string {
-        $text = html_entity_decode( wp_strip_all_tags( $html ), ENT_QUOTES, 'UTF-8' );
-        return strtolower( trim( preg_replace( '/\s+/u', ' ', $text ) ) );
-    }
-
-    /**
-     * Depth-first search for the first heading widget with header_size h1 and
-     * replace its title. Returns true when a widget was patched; $before
-     * receives the previous heading text.
-     */
-    private static function patch_first_h1_heading( array &$elements, string $text, &$before ): bool {
-        foreach ( $elements as &$element ) {
-            if ( ( $element['widgetType'] ?? '' ) === 'heading'
-                && ( $element['settings']['header_size'] ?? 'h2' ) === 'h1' ) {
-                $before                       = $element['settings']['title'] ?? '';
-                $element['settings']['title'] = $text;
-                return true;
-            }
-            if ( ! empty( $element['elements'] ) && is_array( $element['elements'] ) ) {
-                if ( self::patch_first_h1_heading( $element['elements'], $text, $before ) ) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Insert a new Elementor H1 heading widget at the top of the first column/container.
-     */
-    private static function insert_h1_heading_at_top( array &$data, string $text ): bool {
-        $widget = array(
-            'id'         => self::generate_elementor_id(),
-            'elType'     => 'widget',
-            'widgetType' => 'heading',
-            'isInner'    => false,
-            'settings'   => array(
-                'title'       => $text,
-                'header_size' => 'h1',
-            ),
-            'elements'   => array(),
-        );
-
-        if ( empty( $data ) ) {
-            $data[] = array(
-                'id'       => self::generate_elementor_id(),
-                'elType'   => 'section',
-                'isInner'  => false,
-                'settings' => array(),
-                'elements' => array(
-                    array(
-                        'id'       => self::generate_elementor_id(),
-                        'elType'   => 'column',
-                        'isInner'  => false,
-                        'settings' => array( '_column_size' => 100 ),
-                        'elements' => array( $widget ),
-                    ),
-                ),
-            );
-            return true;
-        }
-
-        if ( self::prepend_widget_to_first_host( $data, $widget ) ) {
-            return true;
-        }
-
-        // Fallback: new section at the top of the document.
-        array_unshift(
-            $data,
-            array(
-                'id'       => self::generate_elementor_id(),
-                'elType'   => 'section',
-                'isInner'  => false,
-                'settings' => array(),
-                'elements' => array(
-                    array(
-                        'id'       => self::generate_elementor_id(),
-                        'elType'   => 'column',
-                        'isInner'  => false,
-                        'settings' => array( '_column_size' => 100 ),
-                        'elements' => array( $widget ),
-                    ),
-                ),
-            )
-        );
-        return true;
-    }
-
-    /**
-     * Prepend a widget into the first Elementor column or container found.
-     */
-    private static function prepend_widget_to_first_host( array &$elements, array $widget ): bool {
-        foreach ( $elements as &$el ) {
-            $type = $el['elType'] ?? '';
-            if ( 'column' === $type || 'container' === $type ) {
-                if ( ! isset( $el['elements'] ) || ! is_array( $el['elements'] ) ) {
-                    $el['elements'] = array();
-                }
-                array_unshift( $el['elements'], $widget );
-                return true;
-            }
-            if ( ! empty( $el['elements'] ) && is_array( $el['elements'] ) ) {
-                if ( self::prepend_widget_to_first_host( $el['elements'], $widget ) ) {
-                    return true;
-                }
-            }
-        }
-        return false;
-    }
-
-    /**
-     * @return string 7-char Elementor-style element id
-     */
-    private static function generate_elementor_id(): string {
-        return substr( md5( uniqid( (string) wp_rand(), true ) ), 0, 7 );
+        return $result;
     }
 
     /**

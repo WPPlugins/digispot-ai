@@ -8,11 +8,12 @@
  * - Reject no-op suggestions (same as current) before apply / billing waste.
  */
 
+import { __ } from '@wordpress/i18n';
 export const AI_FIXABLE_CHECKERS: Record<string, { templateId: string; field: string; label: string }> = {
-  meta_title: { templateId: 'meta-title', field: 'meta_title', label: 'Meta Title' },
-  meta_description: { templateId: 'meta-description', field: 'meta_description', label: 'Meta Description' },
+  meta_title: { templateId: 'meta-title', field: 'meta_title', label: __('Meta Title', 'digispot-ai') },
+  meta_description: { templateId: 'meta-description', field: 'meta_description', label: __('Meta Description', 'digispot-ai') },
   h1_tag: { templateId: 'h1-tag', field: 'h1', label: 'H1' },
-  focus_keyword: { templateId: 'focus-keyword', field: 'focus_keyword', label: 'Focus Keyword' },
+  focus_keyword: { templateId: 'focus-keyword', field: 'focus_keyword', label: __('Focus Keyword', 'digispot-ai') },
 };
 
 /**
@@ -34,6 +35,9 @@ export const META_EDITABLE_CHECKERS = new Set([
   'twitter_cards',
   'canonical',
   'meta_robots',
+  // 1.0.1
+  'duplicate_meta',
+  'indexability',
 ]);
 
 /** True when the checker has AI-fixable capability (used to filter the AI Fixes tab). */
@@ -161,7 +165,7 @@ export function getAiFixCapability(
           canFix: false,
           reasonCode: 'multiple_h1',
           userHint:
-            'This page has multiple H1 headings. AI cannot remove extras — edit the page (or Elementor) and keep a single H1.',
+            __('This page has multiple H1 headings. AI cannot remove extras — edit the page (or Elementor) and keep a single H1.', 'digispot-ai'),
         };
       }
       if (count === 0) {
@@ -174,7 +178,7 @@ export function getAiFixCapability(
       return {
         canFix: false,
         reasonCode: 'h1_not_ai',
-        userHint: 'This H1 issue needs a manual page edit — AI rewrite would not resolve it.',
+        userHint: __('This H1 issue needs a manual page edit — AI rewrite would not resolve it.', 'digispot-ai'),
       };
     }
     case 'focus_keyword': {
@@ -187,7 +191,7 @@ export function getAiFixCapability(
           canFix: false,
           reasonCode: 'keyword_not_in_content',
           userHint:
-            'A focus keyword is already set but missing from the page body. Edit the content to include it naturally — changing the keyword alone will not fix this.',
+            __('A focus keyword is already set but missing from the page body. Edit the content to include it naturally — changing the keyword alone will not fix this.', 'digispot-ai'),
         };
       }
       return { canFix: true, reasonCode: 'focus_keyword' };
@@ -204,7 +208,7 @@ export function getAiFixCapability(
       return {
         canFix: false,
         reasonCode: 'images_not_alt',
-        userHint: 'This images issue is not about missing alt text (e.g. dimensions/WebP). AI Alt Text Fix only updates Media Library alt attributes.',
+        userHint: __('This images issue is not about missing alt text (e.g. dimensions/WebP). AI Alt Text Fix only updates Media Library alt attributes.', 'digispot-ai'),
       };
     }
     default:
@@ -214,7 +218,7 @@ export function getAiFixCapability(
       return {
         canFix: false,
         reasonCode: 'not_supported',
-        userHint: 'AI Fix is not available for this issue type.',
+        userHint: __('AI Fix is not available for this issue type.', 'digispot-ai'),
       };
   }
 }

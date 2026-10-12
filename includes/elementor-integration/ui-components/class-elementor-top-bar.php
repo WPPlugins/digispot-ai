@@ -25,6 +25,8 @@ class Digispot_Elementor_Top_Bar {
     public function enqueue_assets() {
         wp_register_script('digispot-ai-top-bar', false, array('jquery', 'elementor-editor'), DIGISPOT_AI_VERSION, true);
         wp_enqueue_script('digispot-ai-top-bar');
+        // The label is passed in as data; the script builds the button with .text() so it is never parsed as HTML.
+        wp_add_inline_script('digispot-ai-top-bar', 'window.digispotAiTopBarLabel = ' . wp_json_encode(__('AI Generate Page', 'digispot-ai')) . ';', 'before');
         wp_add_inline_script('digispot-ai-top-bar', $this->button_js());
 
         wp_register_style('digispot-ai-top-bar', false, array(), DIGISPOT_AI_VERSION);
@@ -39,12 +41,12 @@ jQuery(window).on('elementor:init', function() {
     elementor.once('preview:loaded', function() {
         var $topBar = jQuery('#elementor-panel-header-menu-button');
 
+        var label = window.digispotAiTopBarLabel || 'AI Generate Page';
         var $aiButton = jQuery('<div>', {
             id: 'digispot-ai-top-bar-button',
             class: 'elementor-panel-footer-tool tooltip-target',
-            'data-tooltip': 'AI Generate Page',
-            html: '<i class="eicon-magic-wand"></i><span>AI Generate Page</span>'
-        });
+            'data-tooltip': label
+        }).append('<i class="eicon-magic-wand"></i>', jQuery('<span>').text(label));
 
         $aiButton.on('click', function(e) {
             e.preventDefault();

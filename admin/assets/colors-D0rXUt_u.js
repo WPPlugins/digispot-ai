@@ -1,0 +1,1 @@
+function n(r){return r>=90?"#00a32a":r>=60?"#dba617":r>0?"#d63638":"#94a3b8"}function t(r){return r==="critical"?"#d63638":r==="warning"?"#dba617":r==="info"?"#2271b1":"#00a32a"}function i(r){return r==="excellent"||r==="good"?"#4ab866":r==="needs_improvement"?"#dba617":r==="poor"?"#d63638":"#94a3b8"}export{t as a,i as g,n as s};

@@ -133,9 +133,8 @@ class Digispot_AI_Client {
         $content = $result;
 
         if ($is_json) {
-            $content = preg_replace('/^```json\s*|```\s*$/i', '', trim($content));
-            $parsed = json_decode($content, true);
-            if (json_last_error() === JSON_ERROR_NONE) {
+            $parsed = self::extract_json($content);
+            if (null !== $parsed) {
                 $response = array(
                     'success'  => true,
                     'data'     => $parsed,
@@ -231,8 +230,32 @@ class Digispot_AI_Client {
      * @return string Cache key
      */
     private function get_cache_key($action, $payload) {
-        $hash = md5(json_encode($payload));
+        // Include the active provider + model so switching provider in AI Settings never
+        // serves the previous provider's cached answer.
+        $mgr   = class_exists('Digispot_AI_Manager') ? Digispot_AI_Manager::instance() : null;
+        $sel   = $mgr ? $mgr->selected_provider() : '';
+        $model = ($mgr && '' !== $sel) ? $mgr->model_for($sel) : '';
+        $hash  = md5(wp_json_encode($payload) . '|' . $sel . '|' . $model);
         return 'digispot_ai_' . $action . '_' . $hash;
+    }
+
+    /** Pull a JSON object out of a model reply that may add prose or code fences around it. */
+    private static function extract_json($text) {
+        $text   = trim((string) $text);
+        $text   = preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $text);
+        $parsed = json_decode($text, true);
+        if (JSON_ERROR_NONE === json_last_error()) {
+            return $parsed;
+        }
+        $start = strpos($text, '{');
+        $end   = strrpos($text, '}');
+        if (false !== $start && false !== $end && $end > $start) {
+            $parsed = json_decode(substr($text, $start, $end - $start + 1), true);
+            if (JSON_ERROR_NONE === json_last_error()) {
+                return $parsed;
+            }
+        }
+        return null;
     }
 
     /**

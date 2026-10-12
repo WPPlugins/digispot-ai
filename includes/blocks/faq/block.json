@@ -1,0 +1,26 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/faq",
+	"title": "FAQ",
+	"category": "text",
+	"icon": "editor-help",
+	"description": "Questions and answers readers can see, marked up as FAQPage schema for search and AI answers.",
+	"keywords": [ "faq", "questions", "answers", "schema" ],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"items": { "type": "array", "default": [ { "question": "", "answer": "" } ] },
+		"headingLevel": { "type": "number", "default": 3 },
+		"layout": { "type": "string", "default": "list" }
+	},
+	"supports": {
+		"html": false,
+		"anchor": true,
+		"align": [ "wide", "full" ],
+		"color": { "text": true, "background": true, "link": true },
+		"spacing": { "margin": true, "padding": true },
+		"typography": { "fontSize": true }
+	},
+	"editorScript": "file:./index.js",
+	"style": "file:./style.css"
+}

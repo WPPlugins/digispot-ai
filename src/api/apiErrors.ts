@@ -3,6 +3,7 @@
  * Keeps developer detail in console.error; surfaces actionable copy in the UI.
  */
 
+import { __ } from '@wordpress/i18n';
 export type ApiErrorContext =
   | 'seo-audit'
   | 'seo-analysis'
@@ -17,36 +18,36 @@ const CONTEXT_FALLBACKS: Record<
   { default: string; notFound?: string; action?: string }
 > = {
   'seo-audit': {
-    default: 'Could not load SEO audit data. Refresh the page or run a new site audit.',
-    notFound: 'SEO audit data was not found. Run a site audit to analyze your content.',
-    action: 'Run site audit',
+    default: __('Could not load SEO audit data. Refresh the page or run a new site audit.', 'digispot-ai'),
+    notFound: __('SEO audit data was not found. Run a site audit to analyze your content.', 'digispot-ai'),
+    action: __('Run site audit', 'digispot-ai'),
   },
   'seo-analysis': {
-    default: 'Could not load this page’s SEO analysis. Refresh or run a site audit first.',
-    notFound: 'No SEO analysis exists for this page yet. Run a site audit to generate one.',
+    default: __('Could not load this page’s SEO analysis. Refresh or run a site audit first.', 'digispot-ai'),
+    notFound: __('No SEO analysis exists for this page yet. Run a site audit to generate one.', 'digispot-ai'),
   },
   pages: {
-    default: 'Could not load your pages list. Refresh the page and try again.',
-    notFound: 'No matching pages were found.',
+    default: __('Could not load your pages list. Refresh the page and try again.', 'digispot-ai'),
+    notFound: __('No matching pages were found.', 'digispot-ai'),
   },
   issues: {
-    default: 'Could not load SEO issues. Refresh the page and try again.',
-    notFound: 'Issue data was not found. Run a site audit to refresh findings.',
+    default: __('Could not load SEO issues. Refresh the page and try again.', 'digispot-ai'),
+    notFound: __('Issue data was not found. Run a site audit to refresh findings.', 'digispot-ai'),
   },
   'ai-fix': {
-    default: 'The AI fix could not be completed. Check your AI provider in Settings, then try again.',
-    action: 'Open AI Provider settings',
+    default: __('The AI fix could not be completed. Check your AI provider in Settings, then try again.', 'digispot-ai'),
+    action: __('Open AI Provider settings', 'digispot-ai'),
   },
   'audit-queue': {
-    default: 'Could not update the audit queue. Refresh the page — your audit may still be running.',
+    default: __('Could not update the audit queue. Refresh the page — your audit may still be running.', 'digispot-ai'),
   },
   generic: {
-    default: 'Something went wrong. Refresh the page and try again.',
+    default: __('Something went wrong. Refresh the page and try again.', 'digispot-ai'),
   },
 };
 
 export const NON_JSON_RESPONSE_MESSAGE =
-  'The server returned an unexpected response instead of data. Refresh the page. If this keeps happening, check for PHP errors on your site.';
+  __('The server returned an unexpected response instead of data. Refresh the page. If this keeps happening, check for PHP errors on your site.', 'digispot-ai');
 
 function stripHtml(value: string): string {
   return value.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -79,7 +80,7 @@ function mapServerMessage(message: string, context: ApiErrorContext): string | n
     return statusToUserMessage(404, context);
   }
   if (/ai provider|api key|not configured/i.test(cleaned)) {
-    return 'Configure your AI provider under Settings → AI Provider before using AI fixes.';
+    return __('Configure your AI provider under Settings → AI Provider before using AI fixes.', 'digispot-ai');
   }
 
   if (looksTechnical(cleaned)) return null;
@@ -92,20 +93,20 @@ export function statusToUserMessage(status: number, context: ApiErrorContext = '
   switch (status) {
     case 401:
     case 403:
-      return 'Your WordPress session may have expired. Refresh this page and try again. If it continues, re-open Digispot AI from the WordPress admin menu.';
+      return __('Your WordPress session may have expired. Refresh this page and try again. If it continues, re-open Digispot AI from the WordPress admin menu.', 'digispot-ai');
     case 404:
       return fallbacks.notFound ?? fallbacks.default;
     case 408:
     case 504:
-      return 'The request timed out. Your server may be busy — wait a moment and try again.';
+      return __('The request timed out. Your server may be busy — wait a moment and try again.', 'digispot-ai');
     case 429:
-      return 'Too many requests. Wait a minute and try again.';
+      return __('Too many requests. Wait a minute and try again.', 'digispot-ai');
     case 500:
     case 502:
     case 503:
-      return 'Something went wrong on the server. Try again in a moment. If this keeps happening, check for PHP errors on your site.';
+      return __('Something went wrong on the server. Try again in a moment. If this keeps happening, check for PHP errors on your site.', 'digispot-ai');
     default:
-      if (status >= 500) return 'Server error — try again shortly.';
+      if (status >= 500) return __('Server error — try again shortly.', 'digispot-ai');
       if (status >= 400) return fallbacks.default;
       return fallbacks.default;
   }
@@ -173,7 +174,7 @@ export function toUserApiMessage(
   }
 
   if (/failed to fetch|networkerror|network request failed|load failed/i.test(raw)) {
-    return 'Could not reach your WordPress site. Check your connection and try again.';
+    return __('Could not reach your WordPress site. Check your connection and try again.', 'digispot-ai');
   }
 
   if (/html instead of json|returned html|unexpected response/i.test(raw)) {

@@ -1,6 +1,8 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { getApi, readResponseJson } from '../api/getApi';
 import { onGoogleConnectionChanged } from '../lib/googleConnectionEvents';
+import { canAccess } from '../lib/access';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
 
 export type SyncServiceType = 'gsc' | 'ga4' | 'gbp';
 
@@ -17,6 +19,38 @@ export interface UseSyncManagerReturn {
   clearSyncError: () => void;
 }
 
+/**
+ * Age of a sync job in minutes.
+ *
+ * Prefer started_at_unix from the API (UTC seconds). started_at is site-local
+ * "Y-m-d H:i:s" with no offset — never append Z, which would treat it as UTC.
+ */
+export function jobAgeMinutes(
+  job: { started_at?: string; started_at_unix?: number | null },
+  nowMs: number = Date.now()
+): number {
+  const unix = job.started_at_unix;
+  if (typeof unix === 'number' && Number.isFinite(unix) && unix > 0) {
+    return (nowMs - unix * 1000) / 60000;
+  }
+  const startedAt = job.started_at;
+  if (!startedAt) return 0;
+  const started = new Date(startedAt.replace(' ', 'T')).getTime();
+  if (Number.isNaN(started)) return 999;
+  return (nowMs - started) / 60000;
+}
+
+/** Whether a clear-stuck POST actually failed rows. Missing or 0 is not a failure. */
+export function stuckClearOutcome(
+  responseOk: boolean,
+  clearedCount: unknown
+): 'confirmed' | 'none_cleared' | 'request_failed' {
+  if (!responseOk) return 'request_failed';
+  const count = typeof clearedCount === 'number' ? clearedCount : Number(clearedCount);
+  if (!Number.isFinite(count) || count <= 0) return 'none_cleared';
+  return 'confirmed';
+}
+
 export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<string | null>(null);
@@ -25,27 +59,23 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
   const [lastSyncTime, setLastSyncTime] = useState<number | null>(null);
 
   const serviceNames = {
-    gsc: 'Search Console',
+    gsc: __('Search Console', 'digispot-ai'),
     ga4: 'Analytics',
-    gbp: 'Business Profile'
+    gbp: __('Business Profile', 'digispot-ai')
   };
 
   // Check for running jobs on mount and poll while running
   useEffect(() => {
     let pollInterval: NodeJS.Timeout | undefined;
 
-    const jobAgeMinutes = (startedAt?: string): number => {
-      if (!startedAt) return 0;
-      const started = new Date(startedAt.replace(' ', 'T') + 'Z').getTime();
-      if (Number.isNaN(started)) return 999;
-      return (Date.now() - started) / 60000;
-    };
-
-    const clearStuckJobs = async () => {
+    const clearStuckJobs = async (): Promise<'confirmed' | 'none_cleared' | 'request_failed'> => {
       try {
-        await getApi('/google/clear-stuck-jobs', { method: 'POST' });
+        const response = await getApi('/google/clear-stuck-jobs', { method: 'POST' });
+        if (!response.ok) return 'request_failed';
+        const body = await readResponseJson<{ cleared_count?: unknown }>(response);
+        return stuckClearOutcome(true, body?.cleared_count);
       } catch {
-        // Non-fatal — UI will still treat old jobs as stale client-side
+        return 'request_failed';
       }
     };
 
@@ -74,25 +104,30 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
 
         if (activeJob) {
           const errMsg = activeJob.error || '';
-          const ageMin = jobAgeMinutes(activeJob.started_at);
+          const ageMin = jobAgeMinutes(activeJob);
           const isRateLimited = /rate limit|quota/i.test(errMsg);
           // Rate-limited pending jobs wait up to ~15m before we treat them as stuck
           const isStale = ageMin > 10 && !(activeJob.status === 'pending' && isRateLimited && ageMin < 20);
 
           if (isStale) {
-            await clearStuckJobs();
-            setSyncing(false);
-            setSyncStatus(null);
-            setSyncError(
-              errMsg && !/rate limit|quota|timed out/i.test(errMsg)
-                ? errMsg
-                : 'Sync did not complete. Click Sync to try again.'
-            );
-            if (pollInterval) {
-              clearInterval(pollInterval);
-              pollInterval = undefined;
+            const outcome = await clearStuckJobs();
+            // Only a POST that cleared at least one row is a real failure.
+            // cleared_count 0 (clock skew, job already finished) and transport
+            // or permission failures must not stop the poll or show an error.
+            if (outcome === 'confirmed') {
+              setSyncing(false);
+              setSyncStatus(null);
+              setSyncError(
+                errMsg && !/rate limit|quota|timed out/i.test(errMsg)
+                  ? errMsg
+                  : __('Sync did not complete. Click Sync to try again.', 'digispot-ai')
+              );
+              if (pollInterval) {
+                clearInterval(pollInterval);
+                pollInterval = undefined;
+              }
+              return;
             }
-            return;
           }
 
           if (activeJob.status === 'pending' && errMsg && !isRateLimited) {
@@ -110,10 +145,10 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
 
           if (activeJob.status === 'pending') {
             setSyncStatus(isRateLimited
-              ? `${serviceNames[service]} sync paused (rate limited)...`
-              : `${serviceNames[service]} sync waiting to resume...`);
+              ? sprintf(_x('%s sync paused (rate limited)...', '%s: service names', 'digispot-ai'), serviceNames[service])
+              : sprintf(_x('%s sync waiting to resume...', '%s: service names', 'digispot-ai'), serviceNames[service]));
           } else {
-            setSyncStatus(`${serviceNames[service]} sync in progress...`);
+            setSyncStatus(sprintf(_x('%s sync in progress...', '%s: service names', 'digispot-ai'), serviceNames[service]));
           }
 
           if (!pollInterval) {
@@ -166,6 +201,7 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
   }, [service]);
 
   const shouldHideSyncButton = useMemo(() => {
+    if (!canAccess('settings')) return true;
     if (syncError) return false;
     if (syncing || rateLimited) return true;
 
@@ -189,8 +225,13 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
 
   const triggerSync = useCallback(async () => {
     const serviceName = serviceNames[service];
+    // Pulling fresh data from Google is a site-settings action; the scheduled sync still runs for everyone.
+    if (!canAccess('settings')) {
+      setSyncError(__('Ask an administrator or SEO Manager to sync now. Data also refreshes on its own about every 12 hours.', 'digispot-ai'));
+      return;
+    }
 
-    setSyncStatus(`Syncing ${serviceName}...`);
+    setSyncStatus(sprintf(_x('Syncing %s...', '%s: service name', 'digispot-ai'), serviceName));
     setSyncing(true);
     setSyncError(null);
 
@@ -208,7 +249,7 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
 
           setRateLimited(true);
           const minutesLeft = Math.ceil(retryAfter / 60000);
-          setSyncStatus(`Rate limited. Retry in ${minutesLeft} minutes.`);
+          setSyncStatus(sprintf(_nx('Rate limited. Retry in %s minute.', 'Rate limited. Retry in %s minutes.', minutesLeft, '%s: minutes until retry', 'digispot-ai'), minutesLeft));
           setSyncing(false);
 
           setTimeout(() => {
@@ -221,12 +262,12 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
           throw error;
         }
 
-        const errorMsg = data.message || data.code || 'Sync failed';
+        const errorMsg = data.message || data.code || __('Sync failed', 'digispot-ai');
         throw new Error(errorMsg);
       }
 
       setLastSyncTime(Date.now());
-      setSyncStatus(`${serviceName} synced successfully`);
+      setSyncStatus(sprintf(_x('%s synced successfully', '%s: service name', 'digispot-ai'), serviceName));
 
       setTimeout(() => {
         setSyncStatus(null);
@@ -239,7 +280,7 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
       setSyncing(false);
 
       if (error.message !== 'rate_limited') {
-        setSyncError(error.message || 'Sync failed');
+        setSyncError(error.message || __('Sync failed', 'digispot-ai'));
         setSyncStatus(null);
       }
 

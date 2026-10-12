@@ -21,7 +21,7 @@ class Digispot_Elementor_API {
     public function create_elementor_page($page_data) {
         // Validate Elementor is active
         if (!did_action('elementor/loaded')) {
-            return new WP_Error('elementor_not_loaded', 'Elementor is not active');
+            return new WP_Error('elementor_not_loaded', __( 'Elementor is not active', 'digispot-ai' ));
         }
 
         // Create WordPress page
@@ -89,7 +89,7 @@ class Digispot_Elementor_API {
     private function save_elementor_data($page_id, $elementor_data, $page_settings = array()) {
         // Validate structure
         if (!$this->validate_elementor_structure($elementor_data)) {
-            return new WP_Error('invalid_structure', 'Invalid Elementor data structure');
+            return new WP_Error('invalid_structure', __( 'Invalid Elementor data structure', 'digispot-ai' ));
         }
 
         // Save to Elementor meta
@@ -175,14 +175,15 @@ class Digispot_Elementor_API {
             update_post_meta($page_id, '_digispot_focus_keyword', sanitize_text_field($seo_meta['focus_keyword']));
         }
 
-        // Canonical URL (clean canonical permalink)
-        $canonical = !empty($seo_meta['canonical_url']) ? $seo_meta['canonical_url'] : get_permalink($page_id);
-        if ($canonical) {
-            update_post_meta($page_id, '_digispot_canonical_url', esc_url_raw($canonical));
+        // Canonical: only an explicit one. The page is still a draft here, so
+        // get_permalink() is "?page_id=N", which would stay the canonical after
+        // publishing; with none stored the head uses the real permalink.
+        if (!empty($seo_meta['canonical_url']) && false === strpos((string) $seo_meta['canonical_url'], '?')) {
+            update_post_meta($page_id, '_digispot_canonical_url', esc_url_raw($seo_meta['canonical_url']));
         }
 
-        // Meta Robots directive (index, follow, max-image-preview:large)
-        update_post_meta($page_id, '_digispot_robots', 'index, follow, max-image-preview:large');
+        // Robots: nothing stored, so the page follows the site's Titles & meta
+        // settings for its type (index, follow by default).
 
         // Social OpenGraph Image
         if (!empty($seo_meta['og_image'])) {
@@ -197,6 +198,16 @@ class Digispot_Elementor_API {
                 'schema_type'   => $schema_type,
                 'auto_generate' => true,
             ));
+            // The renderer reads the page's type from _digispot_schema_fields;
+            // set it when the generator picked an assignable type (Service,
+            // FAQPage…). WebPage stays automatic.
+            $types = class_exists('Digispot_Schema_Types') ? Digispot_Schema_Types::definitions() : array();
+            if ('WebPage' !== $schema_type && isset($types[$schema_type])) {
+                $fields = get_post_meta($page_id, '_digispot_schema_fields', true);
+                $fields = is_array($fields) ? $fields : array();
+                $fields['type'] = $schema_type;
+                update_post_meta($page_id, '_digispot_schema_fields', $fields);
+            }
         }
     }
 
@@ -215,7 +226,7 @@ class Digispot_Elementor_API {
     public function update_elementor_page($page_id, $elementor_data) {
         // Check if page is built with Elementor
         if (!get_post_meta($page_id, '_elementor_edit_mode', true)) {
-            return new WP_Error('not_elementor_page', 'This page is not built with Elementor');
+            return new WP_Error('not_elementor_page', __( 'This page is not built with Elementor', 'digispot-ai' ));
         }
 
         return $this->save_elementor_data($page_id, $elementor_data);

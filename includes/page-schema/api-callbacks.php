@@ -149,7 +149,7 @@ function digispot_delete_page_schema_callback($request) {
     }
 
     return new WP_REST_Response(
-        array('success' => true, 'message' => 'Schema deleted successfully'),
+        array('success' => true, 'message' => __( 'Schema deleted successfully', 'digispot-ai' )),
         200
     );
 }
@@ -208,50 +208,201 @@ function digispot_resolve_page_schema_type_callback($request) {
     $post_id = $request->get_param('post_id');
     $post    = get_post($post_id);
     if (!$post) {
-        return new WP_REST_Response(array('error' => 'Post not found'), 404);
+        return new WP_REST_Response(array('error' => __('Post not found', 'digispot-ai')), 404);
     }
 
-    require_once __DIR__ . '/class-schema-types.php';
+    // ?type= asks for another type's auto values (the builder's type picker).
+    $requested = $request->get_param('type') ? sanitize_text_field($request->get_param('type')) : null;
+    $resolved  = Digispot_Page_Schema_Manager::resolve($post);
+    $type      = ($requested && Digispot_Schema_Types::is_known($requested)) ? $requested : $resolved['type'];
 
-    $fields = get_post_meta($post_id, '_digispot_schema_fields', true);
-    $fields = is_array($fields) ? $fields : (is_string($fields) ? json_decode($fields, true) : array());
-    $fields = is_array($fields) ? $fields : array();
+    $reasons = array(
+        'page'      => __('Set on this page.', 'digispot-ai'),
+        'template'  => $resolved['template'] && '' !== $resolved['template']['name']
+            /* translators: %s: schema template name */
+            ? sprintf(__('From the schema template “%s”.', 'digispot-ai'), $resolved['template']['name'])
+            : __('From a site-wide schema template.', 'digispot-ai'),
+        /* translators: %s: post type name, e.g. "post" */
+        'post_type' => sprintf(__('Default for the “%s” post type.', 'digispot-ai'), $post->post_type),
+    );
 
-    if (!empty($fields['type'])) {
-        $type   = sanitize_text_field($fields['type']);
-        $source = 'page';
-        $reason = 'Set on this page.';
-    } else {
-        $template = Digispot_Page_Schema_Manager::resolve_template_type($post);
-        if ($template) {
-            $type   = $template;
-            $source = 'template';
-            $reason = 'From a site-wide schema template rule.';
-        } else {
-            $defaults = array('post' => 'Article', 'page' => 'WebPage', 'product' => 'Product');
-            $type     = isset($defaults[$post->post_type]) ? $defaults[$post->post_type] : 'WebPage';
-            $source   = 'post_type';
-            $reason   = sprintf('Default for the "%s" post type.', $post->post_type);
-        }
-    }
-
-    // Core types (Article/WebPage/Product) are built from the post itself and
-    // have no field spec. Return an empty spec rather than null so a consumer
-    // can always read ->required without a type check, and say plainly whether
-    // AI fill applies to this type.
-    $spec = Digispot_Schema_Types::field_spec($type);
+    // Core types (Article/WebPage/Product) have no AI field spec. Return an
+    // empty spec rather than null so a consumer can always read ->required.
+    $spec   = Digispot_Schema_Types::field_spec($type);
+    $stored = get_post_meta($post->ID, '_digispot_schema_fields', true);
+    $stored = is_array($stored) ? $stored : array();
 
     return new WP_REST_Response(
         array(
-            'schema_type'   => $type,
-            'source'        => $source,
-            'reason'        => $reason,
-            'ai_fillable'   => (bool) $spec,
-            'field_spec'    => $spec ? $spec : array( 'required' => array(), 'optional' => array(), 'hints' => array() ),
-            'fields'        => Digispot_Schema_Types::filter_fields($type, $fields),
+            'schema_type'     => $type,
+            'resolved_type'   => $resolved['type'],
+            'source'          => $resolved['source'],
+            'reason'          => isset($reasons[$resolved['source']]) ? $reasons[$resolved['source']] : '',
+            'template'        => $resolved['template'] ? array('id' => $resolved['template']['id'], 'name' => $resolved['template']['name']) : null,
+            'ai_fillable'     => (bool) $spec,
+            'field_spec'      => $spec ? $spec : array('required' => array(), 'optional' => array(), 'hints' => array()),
+            'fields'          => Digispot_Schema_Types::filter_fields($type, $stored),
+            // Placeholders: what each empty field falls back to (template default, else the post).
+            'auto'            => array_merge(
+                Digispot_Schema_Types::auto_values($type, $post),
+                ($resolved['template'] && $resolved['template']['type'] === $type) ? $resolved['template']['fields'] : array()
+            ),
         ),
         200
     );
+}
+
+/**
+ * Live preview of a page's schema graph with unsaved builder values.
+ *
+ * POST /wp-json/digispot-ai/v1/page-schema/{post_id}/preview
+ * Body: { "type": "Recipe"|"" , "fields": {...}, "mode": "site_and_page", "custom": "{json}"? }
+ *
+ * Runs the same renderer the front end uses, so the preview is what the
+ * page will print. Never writes anything.
+ */
+function digispot_preview_page_schema_callback($request) {
+    $post_id = (int) $request->get_param('post_id');
+    if (!get_post($post_id)) {
+        return new WP_REST_Response(array('error' => __('Post not found', 'digispot-ai')), 404);
+    }
+    $body = $request->get_json_params();
+    $body = is_array($body) ? $body : array();
+
+    $mode = isset($body['mode']) && in_array($body['mode'], Digispot_Page_Schema_Manager::VALID_MODES, true) ? $body['mode'] : 'site_and_page';
+    $type = isset($body['type']) && Digispot_Schema_Types::is_known($body['type']) ? $body['type'] : null;
+
+    $custom = null;
+    if (!empty($body['custom'])) {
+        $custom = is_array($body['custom']) ? $body['custom'] : json_decode((string) $body['custom'], true);
+        if (!is_array($custom)) {
+            return new WP_REST_Response(array('error' => __('The custom JSON-LD is not valid JSON.', 'digispot-ai')), 400);
+        }
+        $custom = Digispot_Page_Schema_Manager::sanitize_schema_json($custom);
+    }
+
+    $config = array(
+        'post_id'        => $post_id,
+        'schema_mode'    => $mode,
+        'schema_type'    => $type,
+        'schema_json'    => $custom,
+        'auto_generate'  => null === $custom,
+        'preview_type'   => $type,
+        'preview_fields' => isset($body['fields']) && is_array($body['fields']) ? $body['fields'] : array(),
+    );
+
+    $html  = Digispot_Schema_Renderer::render_for_post($post_id, $config);
+    $graph = null;
+    if (preg_match('#<script type="application/ld\+json">(.*?)</script>#s', $html, $m)) {
+        $graph = json_decode($m[1], true);
+    }
+
+    return new WP_REST_Response(
+        array(
+            'graph'      => $graph,
+            'validation' => digispot_schema_validation_report($graph),
+        ),
+        200
+    );
+}
+
+/**
+ * Validate JSON-LD for Google rich results.
+ *
+ * POST /wp-json/digispot-ai/v1/schema/validate
+ * Body: { "json": "<JSON-LD string>" } or { "json": {...} }
+ */
+function digispot_validate_schema_callback($request) {
+    $body = $request->get_json_params();
+    $raw  = is_array($body) && isset($body['json']) ? $body['json'] : null;
+    if (is_string($raw)) {
+        $decoded = json_decode($raw, true);
+        if (!is_array($decoded)) {
+            return new WP_REST_Response(
+                array(
+                    'valid_json' => false,
+                    'errors'     => array(
+                        /* translators: %s: JSON parser error message */
+                        sprintf(__('Not valid JSON: %s', 'digispot-ai'), json_last_error_msg()),
+                    ),
+                    'warnings'   => array(),
+                    'passes'     => array(),
+                ),
+                200
+            );
+        }
+        $raw = $decoded;
+    }
+    if (!is_array($raw)) {
+        return new WP_REST_Response(array('error' => __('Send the JSON-LD in "json".', 'digispot-ai')), 400);
+    }
+    return new WP_REST_Response(array_merge(array('valid_json' => true), digispot_schema_validation_report($raw)), 200);
+}
+
+/**
+ * Errors (block rich results), warnings (recommended properties missing)
+ * and passes for a JSON-LD document. Server-side and authoritative; the
+ * editor only displays it.
+ *
+ * @param array|null $schema A node, a list of nodes, or an @graph document.
+ * @return array{errors:string[], warnings:string[], passes:string[], types:string[]}
+ */
+function digispot_schema_validation_report($schema) {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-schema-validator.php';
+    $report = array('errors' => array(), 'warnings' => array(), 'passes' => array(), 'types' => array());
+    if (!is_array($schema) || empty($schema)) {
+        $report['errors'][] = __('No schema is output for this page.', 'digispot-ai');
+        return $report;
+    }
+
+    $has_context = isset($schema['@context']);
+    if (isset($schema['@graph']) && is_array($schema['@graph'])) {
+        $nodes = $schema['@graph'];
+    } elseif (array_keys($schema) === range(0, count($schema) - 1)) {
+        $nodes       = $schema;
+        $has_context = !empty($schema[0]['@context']);
+    } else {
+        $nodes = array($schema);
+    }
+    if (!$has_context) {
+        $report['errors'][] = __('Missing "@context": "https://schema.org".', 'digispot-ai');
+    }
+
+    foreach ($nodes as $node) {
+        if (!is_array($node)) {
+            continue;
+        }
+        if (empty($node['@type'])) {
+            if (!isset($node['@id']) || count($node) > 1) {
+                $report['errors'][] = __('A node has no "@type".', 'digispot-ai');
+            }
+            continue;
+        }
+        $types = array_filter((array) $node['@type'], 'is_string');
+        $report['types'] = array_merge($report['types'], $types);
+        $result = Digispot_Schema_Validator::validate_node($node);
+        foreach ($result['missing'] as $missing) {
+            /* translators: %s: Type.property, e.g. Article.image */
+            $report['errors'][] = sprintf(__('%s is required for rich results.', 'digispot-ai'), $missing);
+        }
+        foreach (Digispot_Schema_Types::validate(array_merge($node, array('@type' => reset($types)))) as $problem) {
+            $report['errors'][] = $problem;
+        }
+        foreach (Digispot_Schema_Validator::validate_recommended(array($node)) as $missing) {
+            /* translators: %s: Type.property, e.g. Product.sku */
+            $report['warnings'][] = sprintf(__('%s is recommended.', 'digispot-ai'), $missing);
+        }
+        if ($result['checked_types'] && $result['valid']) {
+            foreach ($result['checked_types'] as $type) {
+                /* translators: %s: schema type, e.g. Recipe */
+                $report['passes'][] = sprintf(__('%s has every required property.', 'digispot-ai'), $type);
+            }
+        }
+    }
+    foreach (array('errors', 'warnings', 'passes', 'types') as $key) {
+        $report[$key] = array_values(array_unique($report[$key]));
+    }
+    return $report;
 }
 
 /**
@@ -323,9 +474,13 @@ function digispot_ai_generate_page_schema_callback($request) {
     $saved = false;
     $save = $request->get_param('save');
     if (!empty($save) && empty($problems)) {
+        $stored         = is_array($existing) ? $existing : array();
+        $merged         = array_merge($stored, $merged);
         $merged['type'] = $type;
         update_post_meta($post_id, '_digispot_schema_fields', $merged);
 
+        // Built from the stored fields on every view (auto_generate), so the
+        // page title, dates and image in the markup never go stale.
         $existing_config = Digispot_Page_Schema_Manager::get_page_schema($post_id);
         Digispot_Page_Schema_Manager::save_page_schema(
             $post_id,
@@ -334,8 +489,8 @@ function digispot_ai_generate_page_schema_callback($request) {
                     ? $existing_config['schema_mode']
                     : 'site_and_page',
                 'schema_type'   => $type,
-                'schema_json'   => $schema,
-                'auto_generate' => false,
+                'schema_json'   => null,
+                'auto_generate' => true,
             )
         );
         $saved = true;
@@ -361,9 +516,32 @@ function digispot_ai_generate_page_schema_callback($request) {
  * GET /wp-json/digispot-ai/v1/schema-types
  */
 function digispot_schema_types_callback($request) {
-    require_once __DIR__ . '/class-schema-types.php';
+    $types = array();
+    foreach (Digispot_Schema_Types::definitions() as $type => $def) {
+        if (!in_array($type, Digispot_Schema_Types::assignable(), true)) {
+            continue;
+        }
+        $fields = array();
+        foreach ($def['fields'] as $field) {
+            unset($field['hint']); // AI prompt text, not UI copy.
+            if (isset($field['fields'])) {
+                $field['fields'] = array_values($field['fields']);
+            }
+            $fields[] = $field;
+        }
+        $types[] = array(
+            'type'        => $type,
+            'label'       => $def['label'],
+            'group'       => $def['group'],
+            'rich'        => (bool) $def['rich'],
+            'ai_fillable' => in_array($type, Digispot_Schema_Types::SUPPORTED, true),
+            'fields'      => $fields,
+        );
+    }
     return new WP_REST_Response(
         array(
+            'types'    => $types,
+            // 1.0.0 shape, kept for older clients.
             'core'     => array('Article', 'WebPage', 'Product', 'Organization', 'Person', 'LocalBusiness'),
             'extended' => Digispot_Schema_Types::SUPPORTED,
         ),
@@ -372,41 +550,73 @@ function digispot_schema_types_callback($request) {
 }
 
 /**
- * Get / set schema template rules (auto-apply a type by post-type/category).
+ * Get / set schema templates (apply a type + default fields by conditions).
  *
  * GET|POST /wp-json/digispot-ai/v1/schema-templates
  */
 function digispot_schema_templates_get_callback($request) {
+    $rules = Digispot_Schema_Templates::all();
+    $data  = array('rules' => $rules, 'choices' => digispot_schema_template_choices());
+    if ($request->get_param('counts')) {
+        $data['matches'] = Digispot_Schema_Templates::match_counts($rules);
+    }
+    return new WP_REST_Response($data, 200);
+}
+
+function digispot_schema_templates_save_callback($request) {
+    $body  = $request->get_json_params();
+    $rules = isset($body['rules']) && is_array($body['rules']) ? $body['rules'] : array();
+    $clean = Digispot_Schema_Templates::save($rules);
+
     return new WP_REST_Response(
-        array('rules' => get_option('digispot_schema_templates', array())),
+        array('success' => true, 'rules' => $clean, 'matches' => Digispot_Schema_Templates::match_counts($clean)),
         200
     );
 }
 
-function digispot_schema_templates_save_callback($request) {
-    require_once __DIR__ . '/class-schema-types.php';
-    $body  = $request->get_json_params();
-    $rules = isset($body['rules']) && is_array($body['rules']) ? $body['rules'] : array();
-
-    $valid_types = array_merge(
-        array('Article', 'WebPage', 'Product'),
-        Digispot_Schema_Types::SUPPORTED
-    );
-
-    $clean = array();
-    foreach ($rules as $rule) {
-        if (empty($rule['type']) || !in_array($rule['type'], $valid_types, true)) {
-            continue;
+/**
+ * Post types and terms the template condition pickers offer.
+ *
+ * @return array{post_types: array, categories: array, tags: array}
+ */
+function digispot_schema_template_choices() {
+    $post_types = array();
+    foreach (get_post_types(array('public' => true), 'objects') as $pt) {
+        if ('attachment' !== $pt->name) {
+            $post_types[] = array('value' => $pt->name, 'label' => $pt->labels->singular_name);
         }
-        $clean[] = array(
-            'type'      => sanitize_text_field($rule['type']),
-            'post_type' => isset($rule['post_type']) ? sanitize_key($rule['post_type']) : '',
-            'category'  => isset($rule['category']) ? sanitize_title($rule['category']) : '',
-        );
     }
-    update_option('digispot_schema_templates', $clean, false);
+    $terms = function ($taxonomy) {
+        $out = array();
+        $list = get_terms(array('taxonomy' => $taxonomy, 'hide_empty' => false, 'number' => 200, 'orderby' => 'count', 'order' => 'DESC'));
+        foreach (is_array($list) ? $list : array() as $term) {
+            $out[] = array('value' => $term->slug, 'label' => html_entity_decode($term->name, ENT_QUOTES, 'UTF-8'));
+        }
+        return $out;
+    };
+    return array('post_types' => $post_types, 'categories' => $terms('category'), 'tags' => $terms('post_tag'));
+}
 
-    return new WP_REST_Response(array('success' => true, 'rules' => $clean), 200);
+/**
+ * Which template (if any) applies to a post, and why.
+ *
+ * GET /wp-json/digispot-ai/v1/schema-templates/match/{post_id}
+ */
+function digispot_schema_templates_match_callback($request) {
+    $post = get_post((int) $request->get_param('post_id'));
+    if (!$post) {
+        return new WP_REST_Response(array('error' => __('Post not found', 'digispot-ai')), 404);
+    }
+    $resolved = Digispot_Page_Schema_Manager::resolve($post);
+    return new WP_REST_Response(
+        array(
+            'post_id'  => $post->ID,
+            'type'     => $resolved['type'],
+            'source'   => $resolved['source'],
+            'template' => Digispot_Schema_Templates::match($post),
+        ),
+        200
+    );
 }
 
 /**
@@ -439,7 +649,8 @@ function digispot_get_all_page_schemas_callback($request) {
 /**
  * Permission callback for page schema endpoints.
  *
- * Checks if user can edit posts.
+ * With a post_id: the user must be able to edit that post's SEO. Without
+ * one (list endpoints): the user needs SEO access.
  *
  * @param WP_REST_Request $request Request object
  * @return bool True if user has permission
@@ -448,12 +659,13 @@ function digispot_page_schema_permission_callback($request) {
     $post_id = $request->get_param('post_id');
 
     if (!$post_id) {
-        // For list endpoints, just check if user can edit posts
-        return current_user_can('edit_posts');
+        // List endpoints: SEO access (anyone who can edit a managed post type,
+        // unless an admin restricted it).
+        return Digispot_Role_Manager::rest_can_manage_seo();
     }
 
     // Check if user can edit the specific post
-    return current_user_can('edit_post', $post_id);
+    return Digispot_Role_Manager::can_edit_post_seo((int) $post_id);
 }
 
 /**
@@ -556,13 +768,44 @@ function digispot_register_page_schema_routes() {
         )
     ));
 
+    // Live preview of the page's graph with unsaved builder values
+    register_rest_route('digispot-ai/v1', '/page-schema/(?P<post_id>\d+)/preview', array(
+        'methods' => 'POST',
+        'callback' => 'digispot_preview_page_schema_callback',
+        'permission_callback' => 'digispot_page_schema_permission_callback',
+        'args' => array(
+            'post_id' => array(
+                'required' => true,
+                'type' => 'integer',
+            )
+        )
+    ));
+
+    // Validate JSON-LD (errors / warnings / passes)
+    register_rest_route('digispot-ai/v1', '/schema/validate', array(
+        'methods' => 'POST',
+        'callback' => 'digispot_validate_schema_callback',
+        'permission_callback' => array('Digispot_Role_Manager', 'rest_can_manage_seo')
+    ));
+
+    // Which schema template applies to a post
+    register_rest_route('digispot-ai/v1', '/schema-templates/match/(?P<post_id>\d+)', array(
+        'methods' => 'GET',
+        'callback' => 'digispot_schema_templates_match_callback',
+        'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' ),
+        'args' => array(
+            'post_id' => array(
+                'required' => true,
+                'type' => 'integer',
+            )
+        )
+    ));
+
     // Get all page schemas
     register_rest_route('digispot-ai/v1', '/page-schemas', array(
         'methods' => 'GET',
         'callback' => 'digispot_get_all_page_schemas_callback',
-        'permission_callback' => function() {
-            return current_user_can('edit_posts');
-        },
+        'permission_callback' => array('Digispot_Role_Manager', 'rest_can_manage_seo'),
         'args' => array(
             'page' => array(
                 'required' => false,
@@ -581,18 +824,18 @@ function digispot_register_page_schema_routes() {
     register_rest_route('digispot-ai/v1', '/schema-types', array(
         'methods' => 'GET',
         'callback' => 'digispot_schema_types_callback',
-        'permission_callback' => function() { return current_user_can('edit_posts'); }
+        'permission_callback' => array('Digispot_Role_Manager', 'rest_can_manage_seo')
     ));
 
     // Schema template rules (auto-apply a type by post-type/category)
     register_rest_route('digispot-ai/v1', '/schema-templates', array(
         'methods' => 'GET',
         'callback' => 'digispot_schema_templates_get_callback',
-        'permission_callback' => function() { return current_user_can('manage_options'); }
+        'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
     ));
     register_rest_route('digispot-ai/v1', '/schema-templates', array(
         'methods' => 'POST',
         'callback' => 'digispot_schema_templates_save_callback',
-        'permission_callback' => function() { return current_user_can('manage_options'); }
+        'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
     ));
 }

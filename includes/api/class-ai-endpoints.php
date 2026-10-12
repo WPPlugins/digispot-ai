@@ -48,12 +48,13 @@ class Digispot_AI_Endpoints
     }
 
     /**
-     * Check permissions — editors can run whitelisted AI SEO actions;
-     * freeform prompts without a known template require manage_options.
+     * Check permissions — anyone with SEO access can reach the AI routes;
+     * per-post checks stay in the handlers, and freeform prompts without a
+     * known template require manage_options.
      */
     public function check_permission()
     {
-        return current_user_can('edit_posts');
+        return Digispot_Role_Manager::rest_can_manage_seo();
     }
 
     /**
@@ -84,6 +85,16 @@ class Digispot_AI_Endpoints
         }
 
         $resolved = Digispot_Prompt_Registry::resolve_action_id($template_id, $action_type);
+        // resolve_action_id() falls back to 'custom' for anything unknown, and 'custom' just
+        // forwards the caller's own prompt — that is freeform, so it stays admin-only.
+        $whitelisted_template = !empty($template_id) && in_array($template_id, $this->allowed_template_ids(), true);
+        if ('custom' === $resolved && !$whitelisted_template) {
+            return new WP_Error(
+                'digispot_ai_forbidden_freeform',
+                __('Freeform AI prompts require administrator capability.', 'digispot-ai'),
+                array('status' => 403)
+            );
+        }
         $has_registered_action = Digispot_Prompt_Registry::has($resolved)
             || (
                 !empty($action_type)
@@ -101,14 +112,14 @@ class Digispot_AI_Endpoints
         if (!empty($system_prompt) || !empty($user_prompt)) {
             return new WP_Error(
                 'digispot_ai_forbidden_freeform',
-                'Freeform AI prompts require administrator capability.',
+                __('Freeform AI prompts require administrator capability.', 'digispot-ai'),
                 array('status' => 403)
             );
         }
 
         return new WP_Error(
             'digispot_ai_missing_action',
-            'A registered action or whitelisted template_id is required.',
+            __('A registered action or whitelisted template_id is required.', 'digispot-ai'),
             array('status' => 400)
         );
     }
@@ -162,15 +173,26 @@ class Digispot_AI_Endpoints
             $variables = array_merge($options['variables'], $variables);
         }
 
+        // A user-authored instruction inside variables is freeform too; only admins keep it.
+        if (!current_user_can('manage_options')) {
+            unset($variables['custom_prompt'], $variables['customPrompt']);
+        }
         $allowed = $this->assert_prompt_allowed($template_id, $action_type, $system_prompt, $user_prompt);
         if (is_wp_error($allowed)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => $allowed->get_error_message(),
-            ));
+            return $this->fail($allowed);
         }
 
         $post_id = $request->get_param('post_id') ?? ($options['post_id'] ?? null);
+        // The post's content and meta are assembled into the prompt, so the caller must be
+        // allowed to edit that post (a Contributor has edit_posts but not someone else's draft).
+        if (null !== $post_id && '' !== $post_id && (int) $post_id > 0 && !Digispot_Role_Manager::can_edit_post_seo((int) $post_id)) {
+            return $this->fail(new WP_Error('digispot_ai_forbidden_post', __('You are not allowed to run AI actions on this post.', 'digispot-ai')));
+        }
+        // Answers come back in the page's language (Polylang page, or a non-English site).
+        $language_line = Digispot_Multilingual::language_instruction((int) $post_id);
+        if ('' !== $language_line && !empty($options['cache_key'])) {
+            $options['cache_key'] .= '_' . substr(md5($language_line), 0, 8);
+        }
         $mode_param = $request->get_param('generation_mode')
             ?: ($options['generation_mode'] ?? null);
 
@@ -203,10 +225,7 @@ class Digispot_AI_Endpoints
             $builder = new Digispot_Prompt_Builder();
             $built   = $builder->build($action_id, $mode, $variables, $post_id);
             if (is_wp_error($built)) {
-                return rest_ensure_response(array(
-                    'success' => false,
-                    'error' => $built->get_error_message(),
-                ));
+                return $this->fail($built);
             }
 
             if (!empty($built['skip_llm'])) {
@@ -241,13 +260,13 @@ class Digispot_AI_Endpoints
         }
 
         if (empty($system_prompt) || empty($user_prompt)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => 'Missing required prompts',
-            ));
+            return $this->fail(__('Missing required prompts', 'digispot-ai'));
         }
 
         if (!empty($options['cache_key'])) {
+            // The client names the cache entry; the prompts it was built from are part
+            // of the key, so the same name never returns an answer to other content.
+            $options['cache_key'] = (string) $options['cache_key'] . '|' . md5((string) $system_prompt . "\0" . (string) $user_prompt . "\0" . (string) $response_format);
             $cached = $this->get_cached_response($options['cache_key']);
             if ($cached !== false) {
                 return rest_ensure_response(array(
@@ -263,10 +282,7 @@ class Digispot_AI_Endpoints
         $route = $manager->resolve_route();
 
         if (is_wp_error($route)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => $route->get_error_message(),
-            ));
+            return $this->fail($route);
         }
 
         // Legacy freeform path still gets site context prepended.
@@ -277,6 +293,10 @@ class Digispot_AI_Endpoints
         $provider_action_type = $built['action_type']
             ?? $this->resolve_provider_action_type($template_id, $action_type);
 
+        if ('' !== $language_line) {
+            $system_prompt .= "\n\n" . $language_line;
+        }
+
         $ai_request = array(
             'system' => $system_prompt,
             'user' => $user_prompt,
@@ -285,6 +305,17 @@ class Digispot_AI_Endpoints
 
         if (!empty($options['max_tokens'])) {
             $ai_request['max_tokens'] = (int) $options['max_tokens'];
+        }
+        // The site owner's key (or Digispot credits) pays for output. Non-admins cannot raise a
+        // registered action above its own limit, and nobody can request more than 16k tokens.
+        if (!empty($ai_request['max_tokens'])) {
+            if (!current_user_can('manage_options')) {
+                // Registry actions own their limit; the one legacy freeform template left for
+                // editors (schema-markup) gets a fixed ceiling.
+                $ceiling = !empty($built['max_tokens']) ? (int) $built['max_tokens'] : 2000;
+                $ai_request['max_tokens'] = min($ai_request['max_tokens'], $ceiling);
+            }
+            $ai_request['max_tokens'] = max(1, min(16000, $ai_request['max_tokens']));
         }
         if (isset($options['temperature'])) {
             $ai_request['temperature'] = (float) $options['temperature'];
@@ -297,17 +328,12 @@ class Digispot_AI_Endpoints
         try {
             $result = $route['provider']->make_request($route['config'], $ai_request);
         } catch (Throwable $t) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => 'AI provider request failed: ' . $t->getMessage(),
-            ));
+            /* translators: %s: error message from the AI provider */
+            return $this->fail(sprintf(__('AI provider request failed: %s', 'digispot-ai'), $t->getMessage()));
         }
 
         if (is_wp_error($result)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => $result->get_error_message(),
-            ));
+            return $this->fail($result);
         }
 
         $content = $result;
@@ -315,10 +341,7 @@ class Digispot_AI_Endpoints
             $content = preg_replace('/^```json\s*|```\s*$/i', '', trim($content));
             $parsed = json_decode($content, true);
             if (json_last_error() !== JSON_ERROR_NONE) {
-                return rest_ensure_response(array(
-                    'success' => false,
-                    'error' => 'Invalid JSON response from AI',
-                ));
+                return $this->fail(__('Invalid JSON response from AI', 'digispot-ai'));
             }
             $content = $parsed;
         } else {
@@ -369,35 +392,37 @@ class Digispot_AI_Endpoints
         $route = $manager->resolve_route();
 
         if (is_wp_error($route)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => $route->get_error_message(),
-            ));
+            return $this->fail($route);
         }
 
         // Validate
         if (empty($items) || !is_array($items)) {
-            return rest_ensure_response(array(
-                'success' => false,
-                'error' => 'Items array is required',
-            ));
+            return $this->fail(__('Items array is required', 'digispot-ai'));
         }
 
         $parallel = $options['parallel'] ?? true;
         $results = array();
         $successful = 0;
         $failed = 0;
+        $account_error = null; // credits exhausted / key rejected: every further item would fail the same way
+        $account_kind  = '';
 
         // Process items
         foreach ($items as $item) {
             $item_id = $item['id'] ?? null;
             $variables = $item['variables'] ?? array();
 
+            if (null !== $account_error && $item_id !== null) {
+                $results[] = array('id' => $item_id, 'success' => false, 'error' => $account_error, 'error_kind' => $account_kind, 'skipped' => true);
+                $failed++;
+                continue;
+            }
+
             if ($item_id === null) {
                 $results[] = array(
                     'id' => 'unknown',
                     'success' => false,
-                    'error' => 'Item ID is required',
+                    'error' => __('Item ID is required', 'digispot-ai'),
                 );
                 $failed++;
                 continue;
@@ -427,7 +452,7 @@ class Digispot_AI_Endpoints
                 $results[] = array(
                     'id' => $item_id,
                     'success' => false,
-                    'error' => 'Missing prompts or variables',
+                    'error' => __('Missing prompts or variables', 'digispot-ai'),
                 );
                 $failed++;
                 continue;
@@ -436,12 +461,8 @@ class Digispot_AI_Endpoints
             $response = $this->execute_action($fake_request);
             $response_data = $response->get_data();
 
-            // Auto-retry once if transient rate limit encountered (brief pause; avoid long sync sleep).
-            if (!$response_data['success'] && isset($response_data['error']) && (stripos($response_data['error'], 'quota') !== false || stripos($response_data['error'], 'rate') !== false || stripos($response_data['error'], '429') !== false)) {
-                usleep(250000); // 250ms
-                $response = $this->execute_action($fake_request);
-                $response_data = $response->get_data();
-            }
+            // No second retry here: the provider transport already retries 429/5xx once, and a
+            // repeat would double the worst-case time of a bulk chunk (and spend again).
 
             if ($response_data['success']) {
                 $results[] = array(
@@ -451,12 +472,18 @@ class Digispot_AI_Endpoints
                 );
                 $successful++;
             } else {
+                $kind = $response_data['error_kind'] ?? 'other';
                 $results[] = array(
                     'id' => $item_id,
                     'success' => false,
-                    'error' => $response_data['error'] ?? 'Unknown error',
+                    'error' => $response_data['error'] ?? __('Unknown error', 'digispot-ai'),
+                    'error_kind' => $kind,
                 );
                 $failed++;
+                if (in_array($kind, array('credits', 'auth', 'setup'), true)) {
+                    $account_error = (string) ($response_data['error'] ?? '');
+                    $account_kind  = $kind;
+                }
             }
 
             // Throttling to respect provider RPM quotas (e.g. Gemini 15 RPM free tier)
@@ -474,6 +501,27 @@ class Digispot_AI_Endpoints
                 'failed' => $failed,
                 'duration' => round($duration, 2),
             ),
+        ));
+    }
+
+    /**
+     * True for errors that no retry of the next item can fix: no provider, out of
+     * managed credits, or a rejected/expired key. Matches the messages our own
+     * providers produce (Digispot_Managed_Provider, Digispot_AI_Provider_Base).
+     */
+    /**
+     * Failure response: the message plus `error_kind` (Digispot_AI_Manager::error_kind()),
+     * so the admin app classifies it the same way in every language.
+     *
+     * @param WP_Error|string $error
+     * @return WP_REST_Response
+     */
+    private function fail($error)
+    {
+        return rest_ensure_response(array(
+            'success'    => false,
+            'error'      => is_wp_error($error) ? $error->get_error_message() : (string) $error,
+            'error_kind' => Digispot_AI_Manager::error_kind($error),
         ));
     }
 

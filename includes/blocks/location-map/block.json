@@ -1,0 +1,44 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/location-map",
+	"title": "Location map",
+	"category": "widgets",
+	"icon": "location-alt",
+	"description": "A map of your business that loads only when the visitor clicks, so the page stays fast and private.",
+	"keywords": [
+		"map",
+		"directions",
+		"location"
+	],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"locationId": {
+			"type": "number",
+			"default": 0
+		},
+		"height": {
+			"type": "number",
+			"default": 320
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [
+			"wide",
+			"full"
+		],
+		"color": {
+			"text": true,
+			"background": true,
+			"link": true
+		},
+		"spacing": {
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true
+		}
+	},
+	"editorScript": "file:./index.js"
+}

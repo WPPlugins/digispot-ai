@@ -1,0 +1,44 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/opening-hours",
+	"title": "Opening hours",
+	"category": "widgets",
+	"icon": "clock",
+	"description": "Your opening hours from Local SEO, with today highlighted and whether you are open now.",
+	"keywords": [
+		"hours",
+		"open",
+		"schedule"
+	],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"locationId": {
+			"type": "number",
+			"default": 0
+		},
+		"showOpenNow": {
+			"type": "boolean",
+			"default": true
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [
+			"wide",
+			"full"
+		],
+		"color": {
+			"text": true,
+			"background": true,
+			"link": true
+		},
+		"spacing": {
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true
+		}
+	},
+	"editorScript": "file:./index.js"
+}

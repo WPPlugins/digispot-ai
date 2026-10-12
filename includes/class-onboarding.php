@@ -8,7 +8,8 @@
  * explicit "skipped" choices are persisted.
  *
  * REST (admin-gated): GET /onboarding, POST /onboarding
- *   { dismissed?, skip?, wizard_complete?, wizard_suppressed?, migration_done? }.
+ *   { dismissed?, skip?, wizard_complete?, wizard_suppressed?, migration_done?,
+ *     migration_source_done? }. GET also returns migration_sources (detected imports).
  *
  * wizard_suppressed = user chose "Don't show again" when closing the Setup Wizard;
  * Dashboard must never surface the wizard CTA/banner again.
@@ -66,6 +67,37 @@ class Digispot_Onboarding {
     }
 
     /**
+     * Record an importer id as done in a { migration_sources_done, migration_done }
+     * state array. Pure: callers persist $stored themselves (see update_state()
+     * and mark_migration_source_done()).
+     */
+    private static function apply_migration_source_done( array $stored, string $id ): array {
+        $id = sanitize_key( $id );
+        if ( '' === $id ) {
+            return $stored;
+        }
+        $done = isset( $stored['migration_sources_done'] ) && is_array( $stored['migration_sources_done'] ) ? $stored['migration_sources_done'] : array();
+        if ( ! in_array( $id, $done, true ) ) {
+            $done[] = $id;
+        }
+        $stored['migration_sources_done'] = $done;
+        $stored['migration_done']         = true;
+        return $stored;
+    }
+
+    /**
+     * Mark an import finished, for callers outside a POST /onboarding request
+     * (the migration REST endpoints call this directly when a run finishes).
+     * The REST route keeps accepting `migration_source_done` for 1.0.0 SPA
+     * builds, which otherwise post it themselves right after finishing.
+     */
+    public static function mark_migration_source_done( string $id ) {
+        $stored = get_option( self::OPTION, array() );
+        $stored = is_array( $stored ) ? $stored : array();
+        update_option( self::OPTION, self::apply_migration_source_done( $stored, $id ), false );
+    }
+
+    /**
      * Compute the checklist, deriving each step's done-state from real signals.
      */
     public function build_state() {
@@ -81,9 +113,15 @@ class Digispot_Onboarding {
             ),
             array(
                 'id'    => 'migrate',
-                'label' => __( 'Import data from Rank Math or Yoast (optional)', 'digispot-ai' ),
+                'label' => __( 'Import data from your previous SEO plugin (optional)', 'digispot-ai' ),
                 'href'  => '/settings/migration',
                 'done'  => $this->has_migration_done(),
+            ),
+            array(
+                'id'    => 'business',
+                'label' => __( 'Add your business details (optional)', 'digispot-ai' ),
+                'href'  => '/content/local-seo',
+                'done'  => $this->has_business_profile(),
             ),
             array(
                 'id'    => 'audit',
@@ -134,7 +172,21 @@ class Digispot_Onboarding {
             'wizard_step'       => $this->get_wizard_step(),
             'complete'          => $complete,
             'steps'             => $steps,
+            'migration_sources' => $this->migration_sources(),
         );
+    }
+
+    /**
+     * Detected import sources (cached five minutes by the detector) so the
+     * Setup Wizard needs no extra request. Never fails the checklist.
+     */
+    private function migration_sources() {
+        try {
+            require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/migration/class-migration-detector.php';
+            return Digispot_Migration_Detector::sources();
+        } catch ( \Throwable $e ) {
+            return array();
+        }
     }
 
     public function get_state() {
@@ -199,9 +251,14 @@ class Digispot_Onboarding {
             $stored['migration_done'] = true;
         }
 
+        $source_done = $request->get_param( 'migration_source_done' );
+        if ( $source_done && is_string( $source_done ) ) {
+            $stored = self::apply_migration_source_done( $stored, $source_done );
+        }
+
         // Persist Setup Wizard progress so deep-links / refresh resume the same step.
         if ( null !== $request->get_param( 'wizard_step' ) ) {
-            $stored['wizard_step'] = max( 0, min( 4, (int) $request->get_param( 'wizard_step' ) ) );
+            $stored['wizard_step'] = max( 0, min( 5, (int) $request->get_param( 'wizard_step' ) ) );
         }
 
         update_option( self::OPTION, $stored, false );
@@ -214,6 +271,15 @@ class Digispot_Onboarding {
         global $wpdb;
         $table = $wpdb->prefix . 'digispot_seo_analysis';
         return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ) > 0;
+    }
+
+    private function has_business_profile() {
+        global $wpdb;
+        $table = $wpdb->prefix . 'digispot_local_seo_data';
+        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) {
+            return false;
+        }
+        return (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$table}" ) > 0; // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
     }
 
     private function has_ai_provider() {
@@ -238,12 +304,12 @@ class Digispot_Onboarding {
     }
 
     /**
-     * Last Setup Wizard step index (0–4). Defaults to 0 when unset.
+     * Last Setup Wizard step index (0–5). Defaults to 0 when unset.
      */
     private function get_wizard_step() {
         $stored = $this->stored();
         $step   = isset( $stored['wizard_step'] ) ? (int) $stored['wizard_step'] : 0;
-        return max( 0, min( 4, $step ) );
+        return max( 0, min( 5, $step ) );
     }
 
     private function has_wizard_suppressed() {
@@ -265,7 +331,7 @@ class Digispot_Onboarding {
 
     private function has_migration_done() {
         $stored = $this->stored();
-        if ( ! empty( $stored['migration_done'] ) ) {
+        if ( ! empty( $stored['migration_done'] ) || ! empty( $stored['migration_sources_done'] ) ) {
             return true;
         }
         // Legacy data imported counts if Digispot meta exists without running wizard.

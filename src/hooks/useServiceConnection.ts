@@ -1,6 +1,8 @@
+import { canAccess } from '../lib/access';
 import { useState, useEffect, useCallback } from 'react';
 import * as googleApi from '../api/googleApi';
 import { emitGoogleConnectionChanged, onGoogleConnectionChanged } from '../lib/googleConnectionEvents';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 export type ServiceType = 'gsc' | 'analytics' | 'gbp';
 
@@ -15,6 +17,8 @@ export interface UseServiceConnectionReturn {
   properties: any[];
   selectedProperty: string;
   unmatchedCount: number;
+  /** Search Console only: this site's properties added but not verified in the connected account. */
+  unverified: string[];
   siteHost: string;
   lastSync: string | null;
   connect: () => Promise<void>;
@@ -33,10 +37,16 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
   const [properties, setProperties] = useState<any[]>([]);
   const [selectedProperty, setSelectedProperty] = useState<string>('');
   const [unmatchedCount, setUnmatchedCount] = useState(0);
+  const [unverified, setUnverified] = useState<string[]>([]);
   const [siteHost, setSiteHost] = useState('');
   const [lastSync, setLastSync] = useState<string | null>(null);
 
   const loadProperties = useCallback(async () => {
+    // Choosing the Google property is an administrator's job; others just see the data.
+    if (!canAccess('admin')) {
+      setProperties([]);
+      return;
+    }
     try {
       let props: any[] = [];
 
@@ -44,6 +54,7 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
         const data = await googleApi.getGSCProperties();
         props = data.properties;
         setUnmatchedCount(data.unmatched_count);
+        setUnverified(data.unverified);
         setSiteHost(data.site_host);
         setSelectedProperty(data.selected_property || '');
       } else if (service === 'analytics') {
@@ -84,8 +95,14 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
       // Load properties if connected and healthy — a dead token can't list
       // properties, so skip the doomed API call and let the Reconnect
       // prompt take over instead of surfacing a confusing "load failed" error.
+      // With a property already saved, the list is a live Google call only the
+      // property switcher needs, so the tab's data does not wait for it.
       if (status.connected && !status.needs_reconnect) {
-        await loadProperties();
+        if (service !== 'gbp' && status.status?.selected_property) {
+          void loadProperties();
+        } else {
+          await loadProperties();
+        }
       }
     } catch (err: any) {
       console.error(`Failed to check ${service} connection:`, err);
@@ -113,6 +130,10 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
   }), [service, checkConnectionStatus, connected]);
 
   const connect = async () => {
+    if (!canAccess('admin')) {
+      setError(__('Ask an administrator to connect Google in Settings → Connections.', 'digispot-ai'));
+      return;
+    }
     setLoading(true);
     setError(null);
 
@@ -128,13 +149,17 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
   };
 
   const disconnect = async () => {
+    if (!canAccess('admin')) {
+      setError(__('Only an administrator can change the Google connection.', 'digispot-ai'));
+      return;
+    }
     const serviceNames = {
-      gsc: 'Search Console',
+      gsc: __('Search Console', 'digispot-ai'),
       analytics: 'Analytics',
-      gbp: 'Business Profile'
+      gbp: __('Business Profile', 'digispot-ai')
     };
 
-    if (!confirm(`Are you sure you want to disconnect ${serviceNames[service]}?`)) {
+    if (!confirm(sprintf(_x('Are you sure you want to disconnect %s?', '%s: service names', 'digispot-ai'), serviceNames[service]))) {
       return;
     }
 
@@ -145,13 +170,14 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
       await googleApi.disconnectService(service);
       const status = await googleApi.getConnectionStatus(service);
       if (status.connected) {
-        throw new Error('Disconnect did not clear the connection. Refresh and try again.');
+        throw new Error(__('Disconnect did not clear the connection. Refresh and try again.', 'digispot-ai'));
       }
       setConnected(false);
       setNeedsReconnect(false);
       setProperties([]);
       setSelectedProperty('');
       setUnmatchedCount(0);
+      setUnverified([]);
       setSiteHost('');
       setLastSync(null);
       emitGoogleConnectionChanged({ service, action: 'disconnect' });
@@ -164,6 +190,10 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
   };
 
   const selectProperty = async (property: string) => {
+    if (!canAccess('admin')) {
+      setError(__('Only an administrator can change the Google connection.', 'digispot-ai'));
+      return;
+    }
     setError(null);
 
     try {
@@ -195,6 +225,7 @@ export function useServiceConnection(service: ServiceType): UseServiceConnection
     properties,
     selectedProperty,
     unmatchedCount,
+    unverified,
     siteHost,
     lastSync,
     connect,

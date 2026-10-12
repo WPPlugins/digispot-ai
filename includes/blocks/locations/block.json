@@ -1,0 +1,53 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/locations",
+	"title": "Locations",
+	"category": "widgets",
+	"icon": "store",
+	"description": "All your locations as a list, with a search box and a \"Near me\" button that sorts them by distance.",
+	"keywords": [
+		"store locator",
+		"branches",
+		"near me",
+		"locations"
+	],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"groupByCity": {
+			"type": "boolean",
+			"default": false
+		},
+		"showFilter": {
+			"type": "boolean",
+			"default": true
+		},
+		"showNearMe": {
+			"type": "boolean",
+			"default": true
+		},
+		"unit": {
+			"type": "string",
+			"default": ""
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [
+			"wide",
+			"full"
+		],
+		"color": {
+			"text": true,
+			"background": true,
+			"link": true
+		},
+		"spacing": {
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true
+		}
+	},
+	"editorScript": "file:./index.js"
+}

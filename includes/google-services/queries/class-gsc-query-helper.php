@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-google-window.php';
+
 // Load database helper for secure queries
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-database-helper.php';
 
@@ -68,11 +70,14 @@ class Digispot_GSC_Query_Helper {
         global $wpdb;
 
         // Get all pages' keyword data
+        // Only pages refreshed by the latest 7-day sync (within a day of it):
+        // a page Search Console no longer reports kept its old keywords.
         $results = $wpdb->get_results(
             "SELECT gsc_top_keywords, url, post_id
              FROM {$this->metrics_table}
              WHERE gsc_top_keywords IS NOT NULL
                AND synced_7d_at IS NOT NULL
+               AND synced_7d_at >= (SELECT DATE_SUB(MAX(m.synced_7d_at), INTERVAL 1 DAY) FROM {$this->metrics_table} m)
              LIMIT 1000",
             ARRAY_A
         );
@@ -101,9 +106,9 @@ class Digispot_GSC_Query_Helper {
 
                 $keywords_map[$query]['clicks'] += $kw['clicks'];
                 $keywords_map[$query]['impressions'] += $kw['impressions'];
-                $keywords_map[$query]['ctr'] += $kw['ctr'];
-                $keywords_map[$query]['position'] += $kw['position'];
-                $keywords_map[$query]['count']++;
+                // Position weighted by impressions (CTR is clicks / impressions below).
+                $keywords_map[$query]['position'] += (float) $kw['position'] * max(1, (int) $kw['impressions']);
+                $keywords_map[$query]['count'] += max(1, (int) $kw['impressions']);
 
                 // Track top 3 pages ranking for this keyword
                 if (count($keywords_map[$query]['pages']) < 3) {
@@ -119,8 +124,8 @@ class Digispot_GSC_Query_Helper {
         // Calculate averages and sort by clicks
         $keywords = array_values($keywords_map);
         foreach ($keywords as &$kw) {
-            $kw['ctr'] = round($kw['ctr'] / $kw['count'], 2);
-            $kw['position'] = round($kw['position'] / $kw['count'], 1);
+            $kw['ctr'] = $kw['impressions'] > 0 ? round($kw['clicks'] / $kw['impressions'] * 100, 2) : 0;
+            $kw['position'] = round($kw['position'] / max(1, $kw['count']), 1);
             unset($kw['count']);
 
             // Add post titles
@@ -201,7 +206,7 @@ class Digispot_GSC_Query_Helper {
         if (!$row) {
             return new WP_Error(
                 'no_data',
-                'No GSC data found for this page',
+                __( 'No GSC data found for this page', 'digispot-ai' ),
                 ['status' => 404]
             );
         }
@@ -226,8 +231,7 @@ class Digispot_GSC_Query_Helper {
         // No 'today': Search Console finalises data 2-3 days late and the sync
         // stops at yesterday, so a 1-day window is guaranteed to return zeros.
         // Offering it would present "0 clicks today" as a real result.
-        $map = array('7d' => 7, '14d' => 14, '30d' => 30, '90d' => 90);
-        return isset($map[$window]) ? $map[$window] : 7;
+        return Digispot_Google_Window::days($window, 7);
     }
 
     public function get_site_summary($window = '7d') {
@@ -250,8 +254,9 @@ class Digispot_GSC_Query_Helper {
         // phantom zero. Only compute deltas when the data actually spans both
         // periods; otherwise return null and let the UI show "—".
         $earliest = $daily->earliest_date();
-        $has_previous_period = $earliest !== null
-            && $earliest <= gmdate('Y-m-d', strtotime('-' . ($days * 2) . ' days'));
+        $coverage = $daily->coverage_through();
+        $has_previous_period = $earliest !== null && $coverage !== null
+            && $earliest <= gmdate('Y-m-d', strtotime($coverage . ' UTC') - (2 * $days - 1) * DAY_IN_SECONDS);
 
         $delta_clicks = null;
         $delta_impressions = null;
@@ -572,6 +577,329 @@ class Digispot_GSC_Query_Helper {
         );
     }
 
+    /**
+     * Resolve a Search Console page_key (Digispot_URL_Utils::get_slug_key) to a
+     * WordPress post. Unlike resolve_page() this does not depend on the
+     * page_metrics table, so query-level insights work right after a sync.
+     *
+     * Public so update impact and the pages report resolve keys the same way.
+     *
+     * @return array{post_id:?int,url:string,title:string}
+     */
+    public static function resolve_slug_key($page_key) {
+        static $memo = array();
+        if (isset($memo[$page_key])) {
+            return $memo[$page_key];
+        }
+        return $memo[$page_key] = self::resolve_slug_key_uncached($page_key);
+    }
+
+    private static function resolve_slug_key_uncached($page_key) {
+        if ('__homepage__' === $page_key) {
+            $front = (int) get_option('page_on_front');
+            return array(
+                'post_id' => $front ?: null,
+                'url'     => home_url('/'),
+                'title'   => $front ? wp_specialchars_decode(get_the_title($front), ENT_QUOTES) : get_bloginfo('name'),
+            );
+        }
+        $url = home_url('/' . ltrim((string) $page_key, '/') . '/');
+        if (!class_exists('Digispot_URL_Utils')) {
+            require_once plugin_dir_path(dirname(__FILE__)) . 'class-url-utils.php'; // loaded lazily by the sync services
+        }
+        $post_id = Digispot_URL_Utils::find_post_id($url, $page_key);
+        return array(
+            'post_id' => $post_id ? (int) $post_id : null,
+            'url'     => $post_id ? get_permalink($post_id) : $url,
+            'title'   => $post_id ? wp_specialchars_decode(get_the_title($post_id), ENT_QUOTES) : (string) $page_key,
+        );
+    }
+
+    /**
+     * Typical organic CTR by position (industry curve, 2025 desktop+mobile blend).
+     * Used as the "what a page at that position usually gets" reference — the
+     * score is a comparison, not a promise.
+     */
+    public static function expected_ctr($position) {
+        $p = max(1, (int) ceil((float) $position));
+        $curve = array(1 => 0.28, 2 => 0.15, 3 => 0.11, 4 => 0.08, 5 => 0.07, 6 => 0.05, 7 => 0.04, 8 => 0.03, 9 => 0.03, 10 => 0.025);
+        if (isset($curve[$p])) {
+            return $curve[$p];
+        }
+        return $p <= 20 ? 0.015 : 0.005;
+    }
+
+    /**
+     * Monthly search volume per query from Keyword Pulse (exact rows only), when
+     * a Digispot account is connected. Misses are null — never 0 — so the UI
+     * can say "unknown" instead of "nobody searches this".
+     *
+     * @param string[] $queries
+     * @return array<string,int|null> keyed by normalised query
+     */
+    private function keyword_volumes(array $queries, &$complete = true) {
+        $complete = true;
+        if (!class_exists('Digispot_Keyword_Pulse') || !class_exists('Digispot_Cloud_Client')) {
+            return array();
+        }
+        $client = new Digispot_Cloud_Client();
+        if (!$client->is_connected()) {
+            return array();
+        }
+        $pulse  = new Digispot_Keyword_Pulse($client);
+        $market = $pulse->effective_default_market();
+        $out    = array();
+        // This runs inside a dashboard request, so the enrichment is bounded: 3 batches
+        // at most (answers are cached for a month) with a 4 s timeout each, and the
+        // first failure stops it. Missing volumes stay null, never block the list.
+        foreach (array_chunk(array_slice($queries, 0, 60), Digispot_Keyword_Pulse::BATCH_MAX) as $chunk) {
+            $res = $pulse->batch($chunk, $market, 4);
+            foreach ((array) ($res['items'] ?? array()) as $item) {
+                $norm       = Digispot_Keyword_Pulse::normalize_keyword($item['keyword']);
+                $out[$norm] = (!empty($item['found']) && isset($item['metrics']['searchVolume']))
+                    ? (int) $item['metrics']['searchVolume']
+                    : null;
+            }
+            if (empty($res['ok'])) {
+                $complete = false;
+                break; // quota or outage: stop asking, keep what we have
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * ============================================
+     * SEO INSIGHT: Opportunity score ("what to fix first, worth N clicks")
+     * ============================================
+     *
+     * Query-level striking-distance rows (position 10–20, from gsc_query_daily)
+     * scored by the clicks a realistic 3-position push would add, weighted by
+     * dataset demand when known. Every input is returned so the UI can explain
+     * the number; nothing here is a black box.
+     *
+     * @return array<int, array{query:string,post_id:?int,url:string,title:string,position:float,position_prev:?float,clicks:int,impressions:int,ctr:float,volume:?int,target_position:int,expected_ctr:float,potential_clicks:int,score:int,reasons:string[]}>
+     */
+    public function get_opportunity_score($limit = 20, $window = '30d') {
+        $limit     = max(1, (int) $limit);
+        $cache_key = 'digispot_gsc_opportunity_' . $window;
+        $cached    = get_transient($cache_key);
+        if (is_array($cached)) {
+            return array_slice($cached, 0, $limit);
+        }
+
+        require_once plugin_dir_path(__FILE__) . 'class-gsc-daily-query.php';
+        $daily = new Digispot_GSC_Daily_Query();
+        $days  = self::window_to_days($window);
+        $rows  = $daily->striking_distance($days, 20, 200);
+        if (empty($rows)) {
+            set_transient($cache_key, array(), 15 * MINUTE_IN_SECONDS);
+            return array();
+        }
+
+        $queries  = array_column($rows, 'query');
+        $previous = $daily->query_previous_positions($days, $queries);
+        $complete = true;
+        $volumes  = $this->keyword_volumes($queries, $complete);
+        $scale    = 30 / max(1, $days); // impressions in the window → per month
+
+        $out = array();
+        foreach ($rows as $row) {
+            $position        = (float) $row['position'];
+            $impressions     = (int) $row['impressions'];
+            $ctr_now         = (float) $row['ctr'] / 100;
+            $target          = (int) max(3, floor($position) - 3);
+            $expected        = self::expected_ctr($target);
+            $monthly_impr    = $impressions * $scale;
+            $potential       = max(0, $monthly_impr * ($expected - $ctr_now));
+            $norm            = class_exists('Digispot_Keyword_Pulse') ? Digispot_Keyword_Pulse::normalize_keyword($row['query']) : strtolower(trim($row['query']));
+            $volume          = array_key_exists($norm, $volumes) ? $volumes[$norm] : null;
+            $demand_bonus    = ($volume !== null && $volume > 0) ? min(2.0, max(1.0, log10($volume) / 3)) : 1.0;
+            $score           = (int) round($potential * $demand_bonus);
+            $prev            = isset($previous[$row['query']]) ? (float) $previous[$row['query']] : null;
+
+            $reasons = array();
+            $reasons[] = $position <= 10 ? 'page 1' : ($position <= 20 ? 'page 2' : 'page 3+');
+            $reasons[] = sprintf('CTR %.1f%% vs %.0f%% at #%d', $ctr_now * 100, $expected * 100, $target);
+            if ($volume !== null) {
+                $reasons[] = $volume >= 1000 ? sprintf('%.1fK searches/mo', $volume / 1000) : sprintf('%d searches/mo', $volume);
+            }
+            if ($prev !== null) {
+                $delta = $position - $prev;
+                if ($delta >= 1.5) {
+                    $reasons[] = 'dropping';
+                } elseif ($delta <= -1.5) {
+                    $reasons[] = 'rising';
+                }
+            }
+
+            $page  = self::resolve_slug_key($row['page_key']);
+            $out[] = array(
+                'query'            => $row['query'],
+                'post_id'          => $page['post_id'],
+                'url'              => $page['url'],
+                'title'            => $page['title'],
+                'position'         => round($position, 1),
+                'position_prev'    => $prev !== null ? round($prev, 1) : null,
+                'clicks'           => (int) $row['clicks'],
+                'impressions'      => $impressions,
+                'ctr'              => round($ctr_now * 100, 2),
+                'volume'           => $volume,
+                'target_position'  => $target,
+                'expected_ctr'     => round($expected * 100, 1),
+                'potential_clicks' => (int) round($potential),
+                'score'            => $score,
+                'reasons'          => $reasons,
+            );
+        }
+
+        usort($out, function ($a, $b) {
+            return $b['score'] <=> $a['score'];
+        });
+
+        // A partial enrichment (Digispot slow/quota) is retried sooner than a full one.
+        set_transient($cache_key, $out, $complete ? HOUR_IN_SECONDS : 10 * MINUTE_IN_SECONDS);
+        return array_slice($out, 0, $limit);
+    }
+
+    /**
+     * ============================================
+     * SEO INSIGHT: Keyword cannibalization
+     * ============================================
+     *
+     * Queries where ≥2 of this site's pages each hold ≥20 % of the impressions.
+     * The keeper is the page with the better position, then CTR, then clicks;
+     * a pair whose loser already canonicals to the keeper is reported as
+     * resolved (and excluded unless $include_resolved).
+     *
+     * @return array<int, array{query:string,impressions:int,severity:string,recommended_post_id:?int,pages:array<int,array{post_id:?int,url:string,title:string,share:float,position:float,clicks:int,impressions:int,ctr:float}>}>
+     */
+    public function get_cannibalization($limit = 50, $window = '30d', $include_resolved = false) {
+        $limit     = max(1, (int) $limit);
+        $cache_key = 'digispot_gsc_cannibal_' . $window;
+        $cached    = get_transient($cache_key);
+        if (!is_array($cached)) {
+            require_once plugin_dir_path(__FILE__) . 'class-gsc-daily-query.php';
+            $daily  = new Digispot_GSC_Daily_Query();
+            $groups = $daily->cannibalized_queries(self::window_to_days($window), 30, 100);
+            $cached = array();
+            foreach ($groups as $query => $g) {
+                $total = max(1, (int) $g['impressions']);
+                $pages = array();
+                foreach ($g['pages'] as $p) {
+                    $share = $p['impressions'] / $total;
+                    if ($share < 0.2) {
+                        continue;
+                    }
+                    $resolved = self::resolve_slug_key($p['page_key']);
+                    $pages[]  = $resolved + array(
+                        'share'       => round($share, 3),
+                        'position'    => $p['position'],
+                        'clicks'      => $p['clicks'],
+                        'impressions' => $p['impressions'],
+                        'ctr'         => $p['impressions'] ? round($p['clicks'] / $p['impressions'] * 100, 2) : 0.0,
+                    );
+                }
+                if (count($pages) < 2) {
+                    continue;
+                }
+                // Keeper: best position, then CTR, then clicks.
+                usort($pages, function ($a, $b) {
+                    if ($a['position'] !== $b['position']) {
+                        return $a['position'] <=> $b['position'];
+                    }
+                    if ($a['ctr'] !== $b['ctr']) {
+                        return $b['ctr'] <=> $a['ctr'];
+                    }
+                    return $b['clicks'] <=> $a['clicks'];
+                });
+                $keeper   = $pages[0];
+                $severity = abs($pages[0]['position'] - $pages[1]['position']) <= 5 ? 'high' : 'medium';
+
+                // Already handled when every loser canonicals to the keeper.
+                $resolved_flag = $keeper['post_id'] !== null;
+                foreach (array_slice($pages, 1) as $loser) {
+                    $canon = $loser['post_id'] ? (string) get_post_meta($loser['post_id'], '_digispot_canonical_url', true) : '';
+                    if ('' === $canon || untrailingslashit($canon) !== untrailingslashit($keeper['url'])) {
+                        $resolved_flag = false;
+                    }
+                }
+
+                $cached[] = array(
+                    'query'               => (string) $query,
+                    'impressions'         => (int) $g['impressions'],
+                    'severity'            => $severity,
+                    'resolved'            => $resolved_flag,
+                    'recommended_post_id' => $keeper['post_id'],
+                    'pages'               => $pages,
+                );
+            }
+            set_transient($cache_key, $cached, HOUR_IN_SECONDS);
+        }
+        $rows = $include_resolved ? $cached : array_values(array_filter($cached, function ($r) { return empty($r['resolved']); }));
+        return array_slice($rows, 0, $limit);
+    }
+
+    /**
+     * ============================================
+     * SEO INSIGHT: Content decay (P3-03)
+     * ============================================
+     *
+     * Pages that lost ≥25 % of their clicks versus the previous 28 days (with at
+     * least 50 clicks before), plus the queries they lost impressions on and
+     * when they were last edited, so a refresh can be targeted.
+     */
+    public function get_decaying_pages($limit = 20, $window = '30d') {
+        $limit     = max(1, (int) $limit);
+        $days      = self::window_to_days($window) >= 28 ? 28 : self::window_to_days($window);
+        $cache_key = 'digispot_gsc_decay_' . $days;
+        $cached    = get_transient($cache_key);
+        if (!is_array($cached)) {
+            require_once plugin_dir_path(__FILE__) . 'class-gsc-daily-query.php';
+            $daily  = new Digispot_GSC_Daily_Query();
+            $cached = array();
+            foreach ($daily->decaying_pages($days, 50, 25.0, 50) as $row) {
+                $page     = self::resolve_slug_key($row['page_key']);
+                $cached[] = $page + $row + array(
+                    'last_modified'    => $page['post_id'] ? get_post_modified_time('c', true, $page['post_id']) : null,
+                    'top_lost_queries' => $daily->page_lost_queries($row['page_key'], $days, 3),
+                    'days'             => $days,
+                );
+            }
+            set_transient($cache_key, $cached, HOUR_IN_SECONDS);
+        }
+        return array_slice($cached, 0, $limit);
+    }
+
+    /** Cannibalization pairs in which $post_id is NOT the keeper (for the page-detail notice). */
+    public function get_page_cannibalization($post_id) {
+        $post_id = (int) $post_id;
+        $out     = array();
+        foreach ($this->get_cannibalization(100, '30d') as $row) {
+            if ((int) $row['recommended_post_id'] === $post_id) {
+                continue;
+            }
+            foreach ($row['pages'] as $p) {
+                if ((int) $p['post_id'] === $post_id) {
+                    $keeper = null;
+                    foreach ($row['pages'] as $k) {
+                        if ((int) $k['post_id'] === (int) $row['recommended_post_id']) {
+                            $keeper = $k;
+                        }
+                    }
+                    $out[] = array(
+                        'query'       => $row['query'],
+                        'severity'    => $row['severity'],
+                        'impressions' => $row['impressions'],
+                        'keeper'      => $keeper,
+                    );
+                    break;
+                }
+            }
+        }
+        return $out;
+    }
+
     public function get_low_hanging_fruit($limit = 10, $window = '30d') {
         // Window-aware and derived from the daily grain: CTR is computed per
         // page over the selected window rather than read from a stored average,
@@ -737,8 +1065,8 @@ class Digispot_GSC_Query_Helper {
             // Diagnose why this page isn't in Google
             $issues = [];
 
-            // 1. Check if noindex meta tag is set (check Digispot AI, Yoast, RankMath, AIOSEO)
-            $digispot_robots = get_post_meta($post_id, 'digispot_meta_robots', true);
+            // 1. noindex set in Digispot or in another SEO plugin's robots meta
+            $digispot_robots = get_post_meta($post_id, '_digispot_meta_robots', true);
             $yoast_robots = get_post_meta($post_id, '_yoast_wpseo_meta-robots-noindex', true);
             $rankmath_robots = get_post_meta($post_id, 'rank_math_robots', true);
             $aioseo_robots = get_post_meta($post_id, '_aioseo_robots_default', true);
@@ -751,19 +1079,19 @@ class Digispot_GSC_Query_Helper {
             );
 
             if ($is_noindex) {
-                $issues[] = ['type' => 'noindex', 'severity' => 'critical', 'message' => 'Blocked by noindex meta tag'];
+                $issues[] = ['type' => 'noindex', 'severity' => 'critical', 'message' => __( 'Blocked by noindex meta tag', 'digispot-ai' )];
             }
 
             // 2. Check if password protected
             if (!empty($page['post_password'])) {
-                $issues[] = ['type' => 'password', 'severity' => 'critical', 'message' => 'Password protected'];
+                $issues[] = ['type' => 'password', 'severity' => 'critical', 'message' => __( 'Password protected', 'digispot-ai' )];
             }
 
             // 3. Check age - recently published?
             $published_timestamp = strtotime($page['post_date']);
             $days_old = floor((time() - $published_timestamp) / 86400);
             if ($days_old <= 7) {
-                $issues[] = ['type' => 'new', 'severity' => 'info', 'message' => "Published {$days_old} days ago (Google needs time)"];
+                $issues[] = ['type' => 'new', 'severity' => 'info', 'message' => sprintf( /* translators: %s: days old */ __( 'Published %s days ago (Google needs time)', 'digispot-ai' ), $days_old )];
             }
 
             // 4. Check internal link count (check if table exists first)
@@ -780,7 +1108,7 @@ class Digispot_GSC_Query_Helper {
             }
 
             if ($table_exists && ($internal_links === null || $internal_links == 0)) {
-                $issues[] = ['type' => 'orphan', 'severity' => 'high', 'message' => 'No internal links (orphan page)'];
+                $issues[] = ['type' => 'orphan', 'severity' => 'high', 'message' => __( 'No internal links (orphan page)', 'digispot-ai' )];
             }
 
             // 5. Check if in sitemap (basic check - if published and not noindex, it should be)
@@ -803,7 +1131,7 @@ class Digispot_GSC_Query_Helper {
                 }
             } elseif ($days_old > 30) {
                 // Old page with no obvious issues - might be low quality or not crawled yet
-                $issues[] = ['type' => 'uncrawled', 'severity' => 'warning', 'message' => 'Not crawled by Google yet'];
+                $issues[] = ['type' => 'uncrawled', 'severity' => 'warning', 'message' => __( 'Not crawled by Google yet', 'digispot-ai' )];
                 $primary_issue = 'uncrawled';
                 $primary_severity = 'warning';
             }
@@ -899,4 +1227,40 @@ class Digispot_GSC_Query_Helper {
         );
     }
 
+}
+
+/**
+ * A canonical change resolves (or re-opens) a cannibalization pair, so the
+ * hour-long insight caches must not keep showing the old state after the user
+ * applies the fix. Cheap: only the canonical meta key triggers it.
+ */
+function digispot_gsc_flush_insight_caches_on_canonical($meta_id, $object_id, $meta_key) {
+    if ('_digispot_canonical_url' !== $meta_key) {
+        return;
+    }
+    foreach (Digispot_Google_Window::keys() as $window) {
+        delete_transient('digispot_gsc_cannibal_' . $window);
+    }
+}
+add_action('added_post_meta', 'digispot_gsc_flush_insight_caches_on_canonical', 10, 3);
+add_action('updated_post_meta', 'digispot_gsc_flush_insight_caches_on_canonical', 10, 3);
+add_action('deleted_post_meta', 'digispot_gsc_flush_insight_caches_on_canonical', 10, 3);
+
+/** Drop every query-level insight cache (called after a Search Console sync writes new rows). */
+function digispot_gsc_flush_all_insight_caches() {
+    foreach (Digispot_Google_Window::keys() as $window) {
+        delete_transient('digispot_gsc_opportunity_' . $window);
+        delete_transient('digispot_gsc_cannibal_' . $window);
+    }
+    // Pages report (its class is only loaded on REST requests; the helper lives in init.php).
+    if (function_exists('digispot_google_services_flush_pages_report')) {
+        digispot_google_services_flush_pages_report();
+    }
+    // Update-impact summaries read the same daily rows.
+    if (class_exists('Digispot_Google_Incidents')) {
+        Digispot_Google_Incidents::flush_impact_cache();
+    }
+    foreach (array(7, 14, 28) as $days) {
+        delete_transient('digispot_gsc_decay_' . $days);
+    }
 }

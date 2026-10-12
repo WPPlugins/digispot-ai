@@ -652,7 +652,7 @@ class Digispot_Page_Analyzer {
         }
 
         // The record the owner designated as the site schema wins.
-        $record_id = (int) get_option('_digispot_site_schema_record_id', 0);
+        $record_id = function_exists('digispot_local_seo_primary_id') ? digispot_local_seo_primary_id() : (int) get_option('_digispot_site_schema_record_id', 0);
         if ($record_id > 0) {
             $row = $wpdb->get_row(
                 $wpdb->prepare("SELECT * FROM {$table} WHERE id = %d", $record_id),

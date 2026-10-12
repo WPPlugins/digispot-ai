@@ -3,7 +3,7 @@
  * Elementor Inline AI Controls
  *
  * Adds inline AI buttons directly into widget control panels
- * (Like Rank Math's inline SEO controls)
+ * Inline SEO controls shown next to the Elementor widget being edited.
  *
  * @package    Digispot_AI
  * @subpackage Digispot_AI/includes/elementor-integration/ui-components

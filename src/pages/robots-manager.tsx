@@ -9,12 +9,17 @@ import { DEFAULT_CRAWLERS } from "../components/robots-txt/constants/crawlers"
 import { generateRobotsTxt } from "../components/robots-txt/utils/robots-generator"
 import { getRobotsConfig, saveRobotsConfig, getCurrentRobotsTxt, getRobotsInfo } from "../api/robotsAPI"
 import type { AppState, Crawler } from "../components/robots-txt/types/RobotsTypes"
-import { Button } from "../components/ui/button"
 import { PageHeader } from "../components/ui/page-header"
+import AppNotice, { type AppNoticeData } from "../components/ui/app-notice"
+import { toUserApiMessage } from "../api/apiErrors"
+import { __ } from '@wordpress/i18n';
 
 export default function Component() {
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  // Saving while the stored rules failed to load would overwrite them with defaults.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [notice, setNotice] = useState<AppNoticeData | null>(null)
   const [physicalFileExists, setPhysicalFileExists] = useState(false)
   const [currentRobotsTxt, setCurrentRobotsTxt] = useState("")
   const [state, setState] = useState<AppState>({
@@ -68,6 +73,7 @@ export default function Component() {
   const loadConfiguration = async () => {
     try {
       setLoading(true)
+      setLoadError(null)
       const config = await getRobotsConfig()
 
       // Merge saved config with latest DEFAULT_CRAWLERS to ensure new crawlers appear
@@ -99,7 +105,7 @@ export default function Component() {
 
     } catch (error) {
       console.error('Error loading robots configuration:', error)
-      // Keep default state on error
+      setLoadError(toUserApiMessage(error))
     } finally {
       setLoading(false)
     }
@@ -128,11 +134,10 @@ export default function Component() {
       // Automatically refresh the preview to show updated content
       await loadCurrentRobotsTxt()
 
-      // Show success message
-      alert('✅ Configuration saved and preview updated successfully!')
+      setNotice({ variant: 'success', message: __('Robots.txt saved. The preview shows the live file.', 'digispot-ai') })
     } catch (error) {
       console.error('Error saving robots configuration:', error)
-      alert('❌ Failed to save robots configuration. Please try again.')
+      setNotice({ variant: 'error', message: toUserApiMessage(error) })
     } finally {
       setSaving(false)
     }
@@ -162,29 +167,39 @@ export default function Component() {
       {/* Header with Controls */}
       <PageHeader
         title="Robots.txt"
-        description="Configure crawler access rules, crawl delays, and path permissions for search engines and AI bots."
+        description={__('Configure crawler access rules, crawl delays, and path permissions for search engines and AI bots.', 'digispot-ai')}
         icon={<Bot size={18} className="text-brand-600" />}
         actions={
           <button
             type="button"
             onClick={handleSave}
-            disabled={saving || loading}
+            disabled={saving || loading || !!loadError}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-semibold transition-all duration-150 bg-brand-500 text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs disabled:opacity-50 shadow-2xs cursor-pointer"
           >
             {saving ? (
               <>
                 <RefreshCw size={13} className="mr-1 animate-spin" />
-                Saving...
+                {__('Saving...', 'digispot-ai')}
               </>
             ) : (
               <>
                 <Save size={13} className="mr-1" />
-                Save Configuration
+                {__('Save Configuration', 'digispot-ai')}
               </>
             )}
           </button>
         }
       />
+
+      {loadError && (
+        <AppNotice
+          variant="error"
+          title={__('Your robots.txt rules could not be loaded', 'digispot-ai')}
+          message={`${loadError} ${__('Saving is paused so your current rules are not replaced with the defaults.', 'digispot-ai')}`}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: () => loadConfiguration() }}
+        />
+      )}
+      {notice && <AppNotice {...notice} onDismiss={() => setNotice(null)} />}
 
       {/* Physical File Warning */}
       {physicalFileExists && (
@@ -204,7 +219,7 @@ export default function Component() {
       {loading ? (
         <div className="flex items-center justify-center py-12">
           <RefreshCw className="h-8 w-8 animate-spin text-brand-600" />
-          <span className="ml-2 text-lg">Loading configuration...</span>
+          <span className="ml-2 text-lg">{__('Loading configuration...', 'digispot-ai')}</span>
         </div>
       ) : (
         <div className="grid lg:grid-cols-3 gap-4">

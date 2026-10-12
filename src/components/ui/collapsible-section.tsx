@@ -8,14 +8,15 @@ interface CollapsibleSectionProps {
   expanded: boolean;
   onToggle: () => void;
   children: React.ReactNode;
-  tone?: 'default' | 'critical' | 'warning' | 'info';
+  tone?: 'default' | 'critical' | 'warning' | 'info' | 'success';
 }
 
 const toneHeader: Record<NonNullable<CollapsibleSectionProps['tone']>, string> = {
   default: 'bg-gray-50 hover:bg-gray-100/80',
   critical: 'bg-red-50/80 hover:bg-red-50',
-  warning: 'bg-orange-50/80 hover:bg-orange-50',
+  warning: 'bg-amber-50/80 hover:bg-amber-50',
   info: 'bg-blue-50/80 hover:bg-blue-50',
+  success: 'bg-emerald-50/80 hover:bg-emerald-50',
 };
 
 export const CollapsibleSection: React.FC<CollapsibleSectionProps> = ({

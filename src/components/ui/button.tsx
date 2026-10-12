@@ -13,6 +13,8 @@ const buttonVariants = cva(
           "bg-brand-500 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
         destructive:
           "bg-red-600 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-red-600/25 hover:ring-2 hover:ring-red-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
+        success:
+          "bg-emerald-600 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-emerald-600/25 hover:ring-2 hover:ring-emerald-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
         outline:
           "border border-gray-300 bg-white text-gray-700 shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-sm hover:border-gray-400 hover:text-gray-900 active:scale-[0.98] active:translate-y-0 transition-all duration-150 ease-out",
         secondary:

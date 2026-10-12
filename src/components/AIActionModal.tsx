@@ -25,6 +25,14 @@ import {
 } from '../api/aiApi';
 import { getAITemplate } from '../constants/aiPromptTemplates';
 import { isNoOpSuggestion } from '../lib/ai-fix-checkers';
+import { classifyAiError } from '../lib/aiErrors';
+import { saveHeadCompat } from '../api/headCompatApi';
+import FixResultsList from './fix-verification/FixResultsList';
+import { outcomesSummary, type ApplyOutcome } from '../lib/fixVerification';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
+
+export type { ApplyOutcome } from '../lib/fixVerification';
 
 export interface AIActionItem {
   id: number | string;
@@ -39,7 +47,11 @@ export interface AIActionModalProps {
   onClose: () => void;
   templateId: string;
   items: AIActionItem[];
-  onApply: (results: Array<{ id: number | string; value: string }>) => Promise<void>;
+  /**
+   * Save the chosen suggestions. Return per-item outcomes (with the server's live
+   * check) to show a results step; return nothing to close the modal as before.
+   */
+  onApply: (results: Array<{ id: number | string; value: string }>) => Promise<void | ApplyOutcome[]>;
   title?: string;
   description?: string;
 }
@@ -69,6 +81,9 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
   const [isMissingProvider, setIsMissingProvider] = useState(false);
   const [checkingProvider, setCheckingProvider] = useState(false);
   const [banner, setBanner] = useState<{ type: 'error' | 'warning'; message: string } | null>(null);
+  const [outcomes, setOutcomes] = useState<Map<number | string, ApplyOutcome> | null>(null);
+  const [lastApplied, setLastApplied] = useState<Array<{ id: number | string; value: string }>>([]);
+  const [enablingRewrite, setEnablingRewrite] = useState(false);
 
   // False once the modal closes/unmounts
   const aliveRef = useRef(true);
@@ -90,6 +105,9 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
       setGenerated(false);
       setIsMissingProvider(false);
       setBanner(null);
+      setOutcomes(null);
+      setLastApplied([]);
+      setEnablingRewrite(false);
     } else {
       // Check if AI is configured upon opening
       checkAIConfiguration().then(status => {
@@ -114,9 +132,24 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
     }
   }, [isOpen, items]);
 
-  const isProviderError = (msg?: string): boolean => {
-    if (!msg) return false;
-    return /no ai provider|api key|not configured|choose a provider|invalid api key/i.test(msg);
+  /** Only "nothing configured" switches the modal to the guided connect-a-provider state. */
+  const isProviderError = (msg?: string, kind?: string): boolean => {
+    if (!msg && !kind) return false;
+    return classifyAiError(msg, kind).kind === 'setup';
+  };
+
+  /**
+   * Account-level problems get one clear banner instead of the same error on every row:
+   * out of Digispot credits, or a saved key the provider now rejects (the onboarding screen
+   * would loop there, because a key IS configured).
+   */
+  const flagCredits = (msg?: string, kind?: string) => {
+    const info = classifyAiError(msg, kind);
+    if (info.kind === 'credits') {
+      setBanner({ type: 'warning', message: info.text });
+    } else if (info.kind === 'auth') {
+      setBanner({ type: 'error', message: info.text });
+    }
   };
 
   /**
@@ -153,8 +186,11 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
           postId: typeof item.id === 'number' ? item.id : Number(item.id) || undefined,
         });
 
-        if (!response.success && isProviderError(response.error)) {
+        if (!response.success && isProviderError(response.error, response.error_kind)) {
           setIsMissingProvider(true);
+        }
+        if (!response.success) {
+          flagCredits(response.error, response.error_kind);
         }
 
         if (response.success && response.data) {
@@ -165,7 +201,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
               state: 'error',
               suggestion: response.data,
               error:
-                'AI returned the same value as Current — skipped to avoid wasting a fix. Edit manually or regenerate with clearer page context.',
+                __('AI returned the same value as Current — skipped to avoid wasting a fix. Edit manually or regenerate with clearer page context.', 'digispot-ai'),
             });
           } else {
             newResults.set(item.id, {
@@ -193,17 +229,35 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
           })),
           options: {
             parallel: true
-          }
+          },
+          // Rows fill in as each small batch returns instead of all at the very end.
+          onProgress: (partial) => {
+            if (!aliveRef.current) return;
+            const live = new Map(newResults);
+            partial.forEach((r) => {
+              const item = items.find((i) => i.id === r.id);
+              const current = String(item?.currentValue || '');
+              if (r.success && r.data && !isNoOpSuggestion(current, String(r.data))) {
+                live.set(r.id, { id: r.id, state: 'success', suggestion: r.data });
+              } else if (!r.success) {
+                live.set(r.id, { id: r.id, state: 'error', suggestion: r.data, error: r.error });
+              }
+            });
+            setResults(live);
+          },
         });
 
-        if (!response.success && isProviderError(response.error)) {
+        if (!response.success && isProviderError(response.error, response.error_kind)) {
           setIsMissingProvider(true);
         }
 
         if (response.success && response.results) {
           response.results.forEach(result => {
-            if (!result.success && isProviderError(result.error)) {
+            if (!result.success && isProviderError(result.error, result.error_kind)) {
               setIsMissingProvider(true);
+            }
+            if (!result.success) {
+              flagCredits(result.error, result.error_kind);
             }
             const item = items.find((i) => i.id === result.id);
             const current = String(item?.currentValue || '');
@@ -213,7 +267,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                 state: 'error',
                 suggestion: result.data,
                 error:
-                  'AI returned the same value as Current — skipped to avoid a no-op apply.',
+                  __('AI returned the same value as Current — skipped to avoid a no-op apply.', 'digispot-ai'),
               });
             } else {
               newResults.set(result.id, {
@@ -230,7 +284,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
             newResults.set(item.id, {
               id: item.id,
               state: 'error',
-              error: response.error || 'Bulk generation failed'
+              error: response.error || __('Bulk generation failed', 'digispot-ai')
             });
           });
         }
@@ -241,7 +295,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
       return newResults;
     } catch (error) {
       console.error('Generation error:', error);
-      const errMsg = error instanceof Error ? error.message : 'Unknown error';
+      const errMsg = error instanceof Error ? error.message : __('Unknown error', 'digispot-ai');
       if (isProviderError(errMsg)) {
         setIsMissingProvider(true);
       }
@@ -286,17 +340,22 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
 
       if (successfulResults.length === 0) {
         throw new Error(
-          'No useful suggestions to apply — AI output matched Current on every item. Try regenerating or edit the field manually.'
+          __('No useful suggestions to apply — AI output matched Current on every item. Try regenerating or edit the field manually.', 'digispot-ai')
         );
       }
 
-      await onApply(successfulResults);
-      onClose();
+      const applied = await onApply(successfulResults);
+      if (Array.isArray(applied) && applied.length > 0) {
+        setLastApplied(successfulResults);
+        setOutcomes(new Map(applied.map((o) => [o.id, o])));
+      } else {
+        onClose();
+      }
     } catch (error) {
       console.error('Apply error:', error);
       setBanner({
         type: 'error',
-        message: error instanceof Error ? error.message : 'Failed to apply changes',
+        message: error instanceof Error ? error.message : __('Failed to apply changes', 'digispot-ai'),
       });
     } finally {
       setApplying(false);
@@ -304,6 +363,26 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
   };
 
   const handleApplyAll = () => applyResults(results);
+
+  /** Theme hides the SEO title: turn on Title rewrite, then save again to re-check live. */
+  const handleEnableTitleRewrite = async () => {
+    setEnablingRewrite(true);
+    setBanner(null);
+    try {
+      await saveHeadCompat({ title_rewrite: true });
+      const again = await onApply(lastApplied);
+      if (Array.isArray(again) && again.length > 0) {
+        setOutcomes(new Map(again.map((o) => [o.id, o])));
+      }
+    } catch (error) {
+      setBanner({
+        type: 'error',
+        message: error instanceof Error ? error.message : __('Could not turn on Title rewrite.', 'digispot-ai'),
+      });
+    } finally {
+      setEnablingRewrite(false);
+    }
+  };
 
   const handleRetryAfterConfig = async () => {
     setCheckingProvider(true);
@@ -316,13 +395,13 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
       } else {
         setBanner({
           type: 'warning',
-          message: 'AI provider is not active yet. Save your API key in AI Provider and try again.',
+          message: __('AI provider is not active yet. Save your API key in AI Provider and try again.', 'digispot-ai'),
         });
       }
     } catch {
       setBanner({
         type: 'error',
-        message: 'Could not verify AI settings. Please check your API key.',
+        message: __('Could not verify AI settings. Please check your API key.', 'digispot-ai'),
       });
     } finally {
       setCheckingProvider(false);
@@ -353,7 +432,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
 
   return (
     <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs flex items-center justify-center z-50 p-4">
-      <div className="bg-white rounded-2xl shadow-xl border border-gray-200 max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card max-w-3xl w-full max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in-95 duration-200">
         {/* Header */}
         <div className="flex items-center justify-between p-5 sm:p-6 border-b border-gray-100 bg-gradient-to-r from-blue-50/80 via-indigo-50/30 to-white">
           <div className="flex items-center space-x-3">
@@ -361,11 +440,11 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
               <Sparkles className="w-5 h-5 text-white" />
             </div>
             <div>
-              <h2 className="text-lg font-bold text-gray-900">
-                {title || template?.name || 'AI Fix Generator'}
+              <h2 className="text-base font-semibold text-gray-900">
+                {title || template?.name || __('AI Fix Generator', 'digispot-ai')}
               </h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                {description || template?.description || `Processing ${items.length} item${items.length > 1 ? 's' : ''}`}
+                {description || template?.description || sprintf(_nx('Processing %s item', 'Processing %s items', items.length, '%s: items count', 'digispot-ai'), items.length)}
               </p>
             </div>
           </div>
@@ -394,14 +473,21 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                 type="button"
                 onClick={() => setBanner(null)}
                 className="shrink-0 rounded p-0.5 opacity-60 hover:opacity-100"
-                aria-label="Dismiss"
+                aria-label={__('Dismiss', 'digispot-ai')}
               >
                 <X size={14} />
               </button>
             </div>
           )}
           {/* Missing AI Provider Guided State */}
-          {isMissingProvider ? (
+          {outcomes ? (
+            <FixResultsList
+              items={items}
+              outcomes={outcomes}
+              onEnableTitleRewrite={handleEnableTitleRewrite}
+              enablingTitleRewrite={enablingRewrite}
+            />
+          ) : isMissingProvider ? (
             <div className="bg-gradient-to-br from-blue-50/60 via-indigo-50/30 to-white border border-brand-200/80 rounded-2xl p-6 shadow-xs space-y-5">
               <div className="flex items-start gap-4">
                 <div className="w-12 h-12 rounded-2xl bg-brand-500 text-white flex items-center justify-center shrink-0 shadow-md">
@@ -409,13 +495,13 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                 </div>
                 <div className="space-y-1">
                   <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-brand-100 text-brand-800 text-3xs font-bold uppercase tracking-wider">
-                    <Sparkles size={11} /> 1-Minute Quick Setup
+                    <Sparkles size={11} /> {__('1-Minute Quick Setup', 'digispot-ai')}
                   </div>
-                  <h3 className="text-base font-bold text-gray-900">
-                    Connect an AI Provider to Generate Fixes
+                  <h3 className="text-base font-semibold text-gray-900">
+                    {__('Connect an AI Provider to Generate Fixes', 'digispot-ai')}
                   </h3>
                   <p className="text-xs text-gray-600 leading-relaxed">
-                    Digispot AI connects directly with your preferred AI provider to generate high-ranking meta tags, fix headings, and optimize SEO in 1 click.
+                    {__('Use Digispot managed AI (AI actions included with your Digispot plan, no provider account needed) or bring your own key — requests then go straight from your site to that provider.', 'digispot-ai')}
                   </p>
                 </div>
               </div>
@@ -423,10 +509,10 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
               {/* Supported Providers Grid */}
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 pt-1">
                 {[
-                  { name: 'OpenAI', model: 'GPT-4o / mini', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-                  { name: 'Anthropic', model: 'Claude 3.5', color: 'bg-amber-50 text-amber-700 border-amber-200' },
-                  { name: 'Google Gemini', model: 'Gemini 2.0', color: 'bg-brand-50 text-brand-700 border-brand-200' },
-                  { name: 'DeepSeek', model: 'DeepSeek V3 / R1', color: 'bg-brand-50 text-brand-700 border-brand-200' },
+                  { name: 'Digispot AI', model: __('Managed · recommended', 'digispot-ai'), color: 'bg-brand-50 text-brand-700 border-brand-300' },
+                  { name: 'OpenAI', model: __('GPT-5.x (your key)', 'digispot-ai'), color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+                  { name: 'Anthropic', model: __('Claude 5 (your key)', 'digispot-ai'), color: 'bg-amber-50 text-amber-700 border-amber-200' },
+                  { name: __('Gemini · DeepSeek', 'digispot-ai'), model: __('Your key', 'digispot-ai'), color: 'bg-gray-50 text-gray-700 border-gray-200' },
                 ].map((prov) => (
                   <div key={prov.name} className={`p-2.5 rounded-xl border text-center ${prov.color}`}>
                     <p className="text-xs font-bold">{prov.name}</p>
@@ -439,15 +525,15 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
               <div className="bg-white/80 border border-gray-200/80 rounded-xl p-4 space-y-2 text-xs text-gray-700">
                 <div className="flex items-center gap-2 font-medium">
                   <span className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-3xs font-bold">1</span>
-                  <span>Open <strong>AI Provider Settings</strong> in a new tab</span>
+                  <span>{interpolate(__('Open <strong>AI Provider Settings</strong> in a new tab', 'digispot-ai'), { strong: (c) => <strong>{c}</strong> })}</span>
                 </div>
                 <div className="flex items-center gap-2 font-medium">
                   <span className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-3xs font-bold">2</span>
-                  <span>Select your preferred provider & paste your API key (stored securely with AES encryption)</span>
+                  <span>{__('Connect your Digispot account key, or pick a provider and paste its API key (keys are stored encrypted)', 'digispot-ai')}</span>
                 </div>
                 <div className="flex items-center gap-2 font-medium">
                   <span className="w-5 h-5 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-3xs font-bold">3</span>
-                  <span>Click <strong>"I've Added My Key"</strong> below to generate your fixes instantly</span>
+                  <span>{interpolate(__('Click <strong>"I\'ve Added My Key"</strong> below to generate your fixes instantly', 'digispot-ai'), { strong: (c) => <strong>{c}</strong> })}</span>
                 </div>
               </div>
 
@@ -459,7 +545,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                   className="inline-flex items-center gap-2 px-4 py-2.5 bg-brand-500 text-white hover:text-white text-xs font-bold rounded-xl hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 cursor-pointer"
                 >
                   <Key size={14} />
-                  Configure AI Provider
+                  {__('Configure AI Provider', 'digispot-ai')}
                   <ExternalLink size={13} />
                 </button>
 
@@ -470,7 +556,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                   className="inline-flex items-center gap-2 px-4 py-2.5 bg-white text-gray-700 border border-gray-300 text-xs font-bold rounded-xl hover:bg-gray-50 shadow-2xs transition-colors cursor-pointer disabled:opacity-50"
                 >
                   {checkingProvider ? <Loader size={14} className="animate-spin text-brand-600" /> : <RefreshCw size={14} />}
-                  I've Added My Key — Retry Fix
+                  {__('I\'ve Added My Key — Retry Fix', 'digispot-ai')}
                 </button>
               </div>
             </div>
@@ -499,7 +585,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                       <h3 className="text-xs font-bold text-gray-900">{item.title}</h3>
                       {item.currentValue && (
                         <div className="text-2xs text-gray-600 mt-0.5">
-                          <span className="font-semibold text-gray-500 uppercase tracking-wide">Current:</span> {item.currentValue}
+                          <span className="font-semibold text-gray-500 uppercase tracking-wide">{__('Current:', 'digispot-ai')}</span> {item.currentValue}
                         </div>
                       )}
                     </div>
@@ -519,7 +605,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                   {state === 'success' && result?.suggestion && (
                     <div className="mt-3">
                       <label className="text-3xs font-bold text-brand-700 uppercase tracking-wider mb-1.5 block">
-                        AI Recommended Fix
+                        {__('AI Recommended Fix', 'digispot-ai')}
                       </label>
                       <textarea
                         value={result.suggestion}
@@ -528,7 +614,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                         rows={Math.min(Math.ceil(result.suggestion.length / 60), 4)}
                       />
                       <p className="text-3xs text-gray-400 mt-1">
-                        {result.suggestion.length} characters · Click inside to edit if desired
+                        {sprintf(_x('%s characters · Click inside to edit if desired', '%s: suggestion count', 'digispot-ai'), result.suggestion.length)}
                       </p>
                     </div>
                   )}
@@ -548,32 +634,48 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
 
         {/* Footer */}
         <div className="border-t border-gray-100 p-4 sm:p-5 bg-gray-50/80">
-          {generated && !isMissingProvider && (
+          {outcomes ? (
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <span className="text-xs font-medium text-gray-700">
+                {outcomesSummary(outcomes) || __('Changes saved', 'digispot-ai')}
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={enablingRewrite}
+                className="px-5 py-2 bg-brand-500 text-white hover:text-white text-xs font-bold rounded-xl hover:bg-brand-600 transition-colors disabled:opacity-50 cursor-pointer"
+              >
+                {__('Done', 'digispot-ai')}
+              </button>
+            </div>
+          ) : null}
+
+          {!outcomes && generated && !isMissingProvider && (
             <div className="mb-3 flex items-center justify-between text-xs">
               <div className="flex items-center space-x-4">
                 <span className="text-emerald-700 font-bold">
-                  ✓ {successCount} suggestion{successCount !== 1 ? 's' : ''} generated
+                  ✓ {sprintf(_nx('%s suggestion generated', '%s suggestions generated', successCount, '%s: number of suggestions', 'digispot-ai'), successCount)}
                 </span>
                 {errorCount > 0 && (
                   <span className="text-rose-600 font-medium">
-                    ✗ {errorCount} failed
+                    {sprintf(_x('✗ %s failed', '%s: error count', 'digispot-ai'), errorCount)}
                   </span>
                 )}
               </div>
             </div>
           )}
 
-          {isMissingProvider ? (
+          {outcomes ? null : isMissingProvider ? (
             <div className="flex items-center justify-between">
               <span className="text-xs text-gray-500">
-                AI provider connection required to run fixes.
+                {__('AI provider connection required to run fixes.', 'digispot-ai')}
               </span>
               <button
                 type="button"
                 onClick={onClose}
                 className="px-4 py-2 border border-gray-300 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors cursor-pointer"
               >
-                Close
+                {__('Close', 'digispot-ai')}
               </button>
             </div>
           ) : (
@@ -583,7 +685,7 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                 disabled={applying}
                 className="px-4 py-2 border border-gray-300 rounded-xl text-xs font-semibold text-gray-700 hover:bg-gray-100 transition-colors disabled:opacity-50 cursor-pointer"
               >
-                Cancel
+                {__('Cancel', 'digispot-ai')}
               </button>
 
               {!generated && (
@@ -595,12 +697,12 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                   {generating ? (
                     <>
                       <Loader className="w-3.5 h-3.5 animate-spin" />
-                      <span>Generating suggestions…</span>
+                      <span>{__('Generating suggestions…', 'digispot-ai')}</span>
                     </>
                   ) : (
                     <>
                       <Sparkles className="w-3.5 h-3.5" />
-                      <span>Generate AI Fixes</span>
+                      <span>{__('Generate AI Fixes', 'digispot-ai')}</span>
                     </>
                   )}
                 </button>
@@ -615,12 +717,12 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
                   {applying ? (
                     <>
                       <Loader className="w-3.5 h-3.5 animate-spin" />
-                      <span>Applying changes…</span>
+                      <span>{__('Applying changes…', 'digispot-ai')}</span>
                     </>
                   ) : (
                     <>
                       <Check className="w-3.5 h-3.5" />
-                      <span>Apply All ({successCount})</span>
+                      <span>{sprintf(_x('Apply All (%s)', '%s: success count', 'digispot-ai'), successCount)}</span>
                     </>
                   )}
                 </button>

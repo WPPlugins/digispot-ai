@@ -48,7 +48,7 @@ class Digispot_GSC_Sync_Service {
 
         $property = $this->get_selected_property();
         if (!$property) {
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         // API Request: Get today's data
@@ -273,7 +273,7 @@ class Digispot_GSC_Sync_Service {
 
         if (!$property) {
             Digispot_Logger::error( 'GSC Sync ERROR: No property selected' );
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         // Date range: Last 7 days
@@ -315,7 +315,7 @@ class Digispot_GSC_Sync_Service {
          *       "position": 12.5
          *     },
          *     {
-         *       "keys": ["https://example.com/blog/post-1", "rank math alternative", "DESKTOP"],
+         *       "keys": ["https://example.com/blog/post-1", "best seo plugin", "DESKTOP"],
          *       "clicks": 28,
          *       "impressions": 650,
          *       "ctr": 0.043,
@@ -364,7 +364,7 @@ class Digispot_GSC_Sync_Service {
 
         $property = $this->get_selected_property();
         if (!$property) {
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         // GSC finalises data 2-3 days late; yesterday is the newest day worth asking for.
@@ -392,20 +392,29 @@ class Digispot_GSC_Sync_Service {
         $now    = current_time('mysql');
         $saved  = 0;
 
+        // Several Search Console addresses can share one page key (http/https,
+        // www, trailing slash, query strings): add them up, never overwrite.
+        $merged = array();
         foreach ($data['rows'] as $row) {
             $keys = isset($row['keys']) ? $row['keys'] : array();
             if (count($keys) < 4) {
                 continue;
             }
-
             list($date, $page, $device, $country) = $keys;
-
-            $page_key    = Digispot_URL_Utils::get_slug_key($page);
+            $grain = array($date, Digispot_URL_Utils::get_slug_key($page), strtolower($device), strtoupper($country));
+            $id    = implode("\0", $grain);
+            if (!isset($merged[$id])) {
+                $merged[$id] = array('grain' => $grain, 'clicks' => 0, 'impressions' => 0, 'position_sum' => 0.0);
+            }
             $impressions = (int) ($row['impressions'] ?? 0);
+            $merged[$id]['clicks'] += (int) ($row['clicks'] ?? 0);
+            $merged[$id]['impressions'] += $impressions;
             // Store the weighted numerator, never the average itself — an
             // average cannot be re-aggregated into a different window.
-            $position_sum = (float) ($row['position'] ?? 0) * $impressions;
+            $merged[$id]['position_sum'] += (float) ($row['position'] ?? 0) * $impressions;
+        }
 
+        foreach ($merged as $m) {
             $result = Digispot_Database_Helper::safe_query(
                 "INSERT INTO %i
                     (metric_date, page_key, device, country, clicks, impressions, position_sum, synced_at)
@@ -416,16 +425,7 @@ class Digispot_GSC_Sync_Service {
                     position_sum = VALUES(position_sum),
                     synced_at = VALUES(synced_at)",
                 $table,
-                array(
-                    $date,
-                    $page_key,
-                    strtolower($device),
-                    strtoupper($country),
-                    (int) ($row['clicks'] ?? 0),
-                    $impressions,
-                    $position_sum,
-                    $now,
-                )
+                array_merge($m['grain'], array($m['clicks'], $m['impressions'], $m['position_sum'], $now))
             );
 
             if ($result !== false) {
@@ -435,11 +435,17 @@ class Digispot_GSC_Sync_Service {
 
         Digispot_Logger::info( "GSC Daily: upserted $saved rows" );
 
+        // Page-level rows feed content decay; drop the cached insight lists.
+        if ($saved > 0 && function_exists('digispot_gsc_flush_all_insight_caches')) {
+            digispot_gsc_flush_all_insight_caches();
+        }
+
         return array(
             'status'     => 'success',
             'rows_saved' => $saved,
             'days'       => (int) $days,
             'timestamp'  => $now,
+            'partial'    => (string) ($data['partial'] ?? ''),
         );
     }
 
@@ -465,7 +471,7 @@ class Digispot_GSC_Sync_Service {
 
         $property = $this->get_selected_property();
         if (!$property) {
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         $end_date   = gmdate('Y-m-d', strtotime('-1 day'));
@@ -490,16 +496,25 @@ class Digispot_GSC_Sync_Service {
         $now   = current_time('mysql');
         $saved = 0;
 
+        $merged = array(); // Same page key from several addresses: add up (see sync_daily()).
         foreach ($data['rows'] as $row) {
             $keys = isset($row['keys']) ? $row['keys'] : array();
             if (count($keys) < 4) {
                 continue;
             }
-
             list($date, $query, $page, $device) = $keys;
-
+            $grain = array($date, mb_substr($query, 0, 255), Digispot_URL_Utils::get_slug_key($page), strtolower($device));
+            $id    = implode("\0", $grain);
+            if (!isset($merged[$id])) {
+                $merged[$id] = array('grain' => $grain, 'clicks' => 0, 'impressions' => 0, 'position_sum' => 0.0);
+            }
             $impressions = (int) ($row['impressions'] ?? 0);
+            $merged[$id]['clicks'] += (int) ($row['clicks'] ?? 0);
+            $merged[$id]['impressions'] += $impressions;
+            $merged[$id]['position_sum'] += (float) ($row['position'] ?? 0) * $impressions;
+        }
 
+        foreach ($merged as $m) {
             $result = Digispot_Database_Helper::safe_query(
                 "INSERT INTO %i
                     (metric_date, query, page_key, device, clicks, impressions, position_sum, synced_at)
@@ -510,16 +525,7 @@ class Digispot_GSC_Sync_Service {
                     position_sum = VALUES(position_sum),
                     synced_at = VALUES(synced_at)",
                 $table,
-                array(
-                    $date,
-                    mb_substr($query, 0, 255),
-                    Digispot_URL_Utils::get_slug_key($page),
-                    strtolower($device),
-                    (int) ($row['clicks'] ?? 0),
-                    $impressions,
-                    (float) ($row['position'] ?? 0) * $impressions,
-                    $now,
-                )
+                array_merge($m['grain'], array($m['clicks'], $m['impressions'], $m['position_sum'], $now))
             );
 
             if ($result !== false) {
@@ -529,11 +535,27 @@ class Digispot_GSC_Sync_Service {
 
         Digispot_Logger::info( "GSC Query Daily: upserted $saved rows" );
 
+        // New query rows invalidate the query-level insights (opportunity, cannibalization, decay).
+        if ($saved > 0 && function_exists('digispot_gsc_flush_all_insight_caches')) {
+            digispot_gsc_flush_all_insight_caches();
+        }
+
+        if ($saved > 0) {
+            /**
+             * Fires after query-level Search Console rows were refreshed.
+             *
+             * @param string $start_date First day fetched (Y-m-d).
+             * @param string $end_date   Last day fetched (Y-m-d).
+             */
+            do_action('digispot_gsc_query_daily_synced', $start_date, $end_date);
+        }
+
         return array(
             'status'     => 'success',
             'rows_saved' => $saved,
             'days'       => (int) $days,
             'timestamp'  => $now,
+            'partial'    => (string) ($data['partial'] ?? ''),
         );
     }
 
@@ -555,6 +577,7 @@ class Digispot_GSC_Sync_Service {
         $start_row = 0;
         $max_rows = 250000; // hard safety cap (~10 pages) so a runaway can't loop forever
         $all_rows = array();
+        $partial  = '';
 
         while (true) {
             $data = Digispot_Google_API_Client::post_json($url, array_merge($query_params, [
@@ -567,6 +590,7 @@ class Digispot_GSC_Sync_Service {
                 // than losing the whole sync to a late-page rate limit.
                 if (!empty($all_rows)) {
                     Digispot_Logger::warning( 'GSC Sync WARN: paging stopped early (' . $data->get_error_code() . ')' );
+                    $partial = $data->get_error_message();
                     break;
                 }
                 return $data;
@@ -578,7 +602,11 @@ class Digispot_GSC_Sync_Service {
                 $all_rows = array_merge($all_rows, $rows);
             }
             // Last page reached when GSC returns fewer than rowLimit rows.
-            if ($count < $row_limit || count($all_rows) >= $max_rows) {
+            if ($count < $row_limit) {
+                break;
+            }
+            if (count($all_rows) >= $max_rows) {
+                $partial = sprintf('stopped at the %d-row safety limit', $max_rows);
                 break;
             }
             $start_row += $row_limit;
@@ -587,7 +615,9 @@ class Digispot_GSC_Sync_Service {
             Digispot_Google_API_Client::throttle_gsc_page();
         }
 
-        return array('rows' => $all_rows);
+        // partial: why the long tail is missing (saved rows are still real); the
+        // sync reports it so the job isn't recorded as complete.
+        return array('rows' => $all_rows, 'partial' => $partial);
     }
 
     /**
@@ -858,7 +888,7 @@ class Digispot_GSC_Sync_Service {
 
         $property = $this->get_selected_property();
         if (!$property) {
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         // Date range based on window
@@ -938,7 +968,7 @@ class Digispot_GSC_Sync_Service {
             ]);
 
             if ($is_rate_limited) {
-                return new WP_Error('rate_limited', 'Google API rate limit exceeded. Try again in 15 minutes.', ['status' => $status_code]);
+                return new WP_Error('rate_limited', __( 'Google API rate limit exceeded. Try again in 15 minutes.', 'digispot-ai' ), ['status' => $status_code]);
             }
 
             return new WP_Error('api_error', $api_message, ['status' => $status_code, 'body' => $body]);
@@ -960,7 +990,7 @@ class Digispot_GSC_Sync_Service {
                 'duration_ms' => $duration_ms
             ]);
 
-            return new WP_Error('json_error', 'Failed to parse GSC API response');
+            return new WP_Error('json_error', __( 'Failed to parse GSC API response', 'digispot-ai' ));
         }
 
         $rows_received = isset($data['rows']) ? count($data['rows']) : 0;
@@ -1122,7 +1152,7 @@ class Digispot_GSC_Sync_Service {
 
         $property = $this->get_selected_property();
         if (!$property) {
-            return new WP_Error('no_property', 'No GSC property selected');
+            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
         }
 
         // GSC data has 2-3 day lag, so end date is yesterday
@@ -1157,7 +1187,7 @@ class Digispot_GSC_Sync_Service {
         if ($status_code !== 200) {
             $body = wp_remote_retrieve_body($response);
             Digispot_Logger::error( "GSC API ERROR: Status $status_code, Body: $body" );
-            return new WP_Error('api_error', "GSC API returned status $status_code");
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code */ __( 'GSC API returned status %s', 'digispot-ai' ), $status_code ));
         }
 
         $data = json_decode(wp_remote_retrieve_body($response), true);

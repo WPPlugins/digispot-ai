@@ -4,7 +4,7 @@
  *
  * Extracts the ACTUAL served <title>, meta description, canonical, robots,
  * and social tags from rendered HTML — i.e. what Google / social crawlers see,
- * regardless of which plugin (Yoast/RankMath/AIOSEO/Digispot/theme) produced them.
+ * regardless of which plugin or theme produced them.
  *
  * @package Digispot_AI
  */

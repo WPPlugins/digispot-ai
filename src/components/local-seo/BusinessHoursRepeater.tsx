@@ -4,6 +4,8 @@ import type React from "react"
 import { useState } from "react"
 import { Calendar, X, Users } from "lucide-react"
 import type { BusinessHours } from "./types"
+import { AppSelect } from "../ui/app-select"
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface BusinessHoursRepeaterProps {
   businessHours: BusinessHours
@@ -12,26 +14,26 @@ interface BusinessHoursRepeaterProps {
 }
 
 const days = [
-  { key: "monday", label: "Monday", short: "Mon", emoji: "💼" },
-  { key: "tuesday", label: "Tuesday", short: "Tue", emoji: "💼" },
-  { key: "wednesday", label: "Wednesday", short: "Wed", emoji: "💼" },
-  { key: "thursday", label: "Thursday", short: "Thu", emoji: "💼" },
-  { key: "friday", label: "Friday", short: "Fri", emoji: "💼" },
-  { key: "saturday", label: "Saturday", short: "Sat", emoji: "🎉" },
-  { key: "sunday", label: "Sunday", short: "Sun", emoji: "☀️" },
+  { key: "monday", label: __('Monday', 'digispot-ai'), short: "Mon", emoji: "💼" },
+  { key: "tuesday", label: __('Tuesday', 'digispot-ai'), short: "Tue", emoji: "💼" },
+  { key: "wednesday", label: __('Wednesday', 'digispot-ai'), short: "Wed", emoji: "💼" },
+  { key: "thursday", label: __('Thursday', 'digispot-ai'), short: "Thu", emoji: "💼" },
+  { key: "friday", label: __('Friday', 'digispot-ai'), short: "Fri", emoji: "💼" },
+  { key: "saturday", label: __('Saturday', 'digispot-ai'), short: "Sat", emoji: "🎉" },
+  { key: "sunday", label: __('Sunday', 'digispot-ai'), short: "Sun", emoji: "☀️" },
 ] as const
 
 const quickTimes = [
-  { label: "Early Bird", time: "6:00 AM", icon: "🌅" },
-  { label: "Morning", time: "8:00 AM", icon: "☀️" },
-  { label: "Standard", time: "9:00 AM", icon: "💼" },
-  { label: "Late Start", time: "10:00 AM", icon: "😴" },
-  { label: "Lunch", time: "12:00 PM", icon: "🍽️" },
-  { label: "Afternoon", time: "2:00 PM", icon: "☕" },
-  { label: "Evening", time: "6:00 PM", icon: "🌆" },
-  { label: "Dinner", time: "8:00 PM", icon: "🍷" },
-  { label: "Late Night", time: "10:00 PM", icon: "🌙" },
-  { label: "Midnight", time: "12:00 AM", icon: "🌃" },
+  { label: __('Early Bird', 'digispot-ai'), time: "6:00 AM", icon: "🌅" },
+  { label: __('Morning', 'digispot-ai'), time: "8:00 AM", icon: "☀️" },
+  { label: __('Standard', 'digispot-ai'), time: "9:00 AM", icon: "💼" },
+  { label: __('Late Start', 'digispot-ai'), time: "10:00 AM", icon: "😴" },
+  { label: __('Lunch', 'digispot-ai'), time: "12:00 PM", icon: "🍽️" },
+  { label: __('Afternoon', 'digispot-ai'), time: "2:00 PM", icon: "☕" },
+  { label: __('Evening', 'digispot-ai'), time: "6:00 PM", icon: "🌆" },
+  { label: __('Dinner', 'digispot-ai'), time: "8:00 PM", icon: "🍷" },
+  { label: __('Late Night', 'digispot-ai'), time: "10:00 PM", icon: "🌙" },
+  { label: __('Midnight', 'digispot-ai'), time: "12:00 AM", icon: "🌃" },
 ]
 
 export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ businessHours, onChange, errors }) => {
@@ -162,7 +164,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
         <div className="bg-gray-50 px-3 py-2 border-b border-gray-200">
           <h4 className="font-semibold text-gray-800 flex items-center text-sm">
             <Calendar className="w-4 h-4 mr-2 text-gray-600" />
-            Weekly Schedule
+            {__('Weekly Schedule', 'digispot-ai')}
           </h4>
         </div>
 
@@ -192,7 +194,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                           <span
                             className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-medium border ${getStatusColor(hours)}`}
                           >
-                            {hours || "Not set"}
+                            {hours || __('Not set', 'digispot-ai')}
                           </span>
                         </div>
                       </div>
@@ -209,7 +211,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                             : "bg-gray-200 text-gray-600 hover:bg-red-100 hover:text-red-600"
                         }`}
                       >
-                        Closed
+                        {__('Closed', 'digispot-ai')}
                       </button>
 
                       <button
@@ -229,7 +231,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                         onClick={() => openTimeEditor(day.key)}
                         className="px-2 py-1 text-xs bg-brand-500 text-white rounded hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 cursor-pointer"
                       >
-                        Set Hours
+                        {__('Set Hours', 'digispot-ai')}
                       </button>
 
                       {hours && (
@@ -237,10 +239,10 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                           type="button"
                           onClick={() => copyToAllDays(day.key)}
                           className="inline-flex items-center px-2 py-1 text-xs bg-brand-50 text-brand-700 rounded hover:bg-brand-100 transition-all duration-200 border border-brand-200"
-                          title="Apply these hours to all 7 days"
+                          title={__('Apply these hours to all 7 days', 'digispot-ai')}
                         >
                           <Users className="w-3 h-3 mr-1" />
-                          Apply All
+                          {__('Apply All', 'digispot-ai')}
                         </button>
                       )}
                     </div>
@@ -265,8 +267,8 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
         <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
           <div className="bg-white rounded-2xl p-6 max-w-2xl w-full max-h-[90vh] overflow-y-auto shadow-2xl">
             <div className="flex items-center justify-between mb-4">
-              <h3 className="text-lg font-bold text-gray-900">
-                Set Hours for {days.find((d) => d.key === editingDay)?.label}
+              <h3 className="text-base font-semibold text-gray-900">
+                {__('Set Hours for', 'digispot-ai')} {days.find((d) => d.key === editingDay)?.label}
               </h3>
               <button
                 onClick={() => setEditingDay(null)}
@@ -279,7 +281,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
             <div className="space-y-6">
               {/* Quick Time Presets */}
               <div>
-                <h4 className="font-medium text-gray-700 mb-3">Quick Times</h4>
+                <h4 className="font-medium text-gray-700 mb-3">{__('Quick Times', 'digispot-ai')}</h4>
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
                   {quickTimes.map((time) => (
                     <div key={time.time} className="space-y-1">
@@ -299,7 +301,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                         onClick={() => setQuickTime(time.time, false)}
                         className="w-full text-xs text-brand-600 hover:text-brand-700 transition-colors"
                       >
-                        Use as End
+                        {__('Use as End', 'digispot-ai')}
                       </button>
                     </div>
                   ))}
@@ -310,90 +312,72 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* Opening Time */}
                 <div className="space-y-3">
-                  <h4 className="font-medium text-gray-700">Opening Time</h4>
+                  <h4 className="font-medium text-gray-700">{__('Opening Time', 'digispot-ai')}</h4>
                   <div className="flex items-center space-x-2">
-                    <select
+                    <AppSelect
                       value={tempStartHour}
-                      onChange={(e) => setTempStartHour(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      {generateHours().map((hour) => (
-                        <option key={hour} value={hour}>
-                          {hour}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setTempStartHour(v)}
+                      className="w-20"
+                      options={generateHours().map((hour) => ({ value: hour, label: hour }))}
+                    />
                     <span className="text-gray-500">:</span>
-                    <select
+                    <AppSelect
                       value={tempStartMinute}
-                      onChange={(e) => setTempStartMinute(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      {generateMinutes().map((minute) => (
-                        <option key={minute} value={minute}>
-                          {minute}
-                        </option>
-                      ))}
-                    </select>
-                    <select
+                      onChange={(v) => setTempStartMinute(v)}
+                      className="w-20"
+                      options={generateMinutes().map((minute) => ({ value: minute, label: minute }))}
+                    />
+                    <AppSelect
                       value={tempStartPeriod}
-                      onChange={(e) => setTempStartPeriod(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      <option value="AM">AM</option>
-                      <option value="PM">PM</option>
-                    </select>
+                      onChange={(v) => setTempStartPeriod(v)}
+                      className="w-20"
+                      options={[
+                        { value: "AM", label: __('AM', 'digispot-ai') },
+                        { value: "PM", label: __('PM', 'digispot-ai') },
+                      ]}
+                    />
                   </div>
                   <div className="text-sm text-gray-600">
-                    Selected: {formatTime(tempStartHour, tempStartMinute, tempStartPeriod)}
+                    {sprintf(_x('Selected: %s', '%s: temp start hour', 'digispot-ai'), formatTime(tempStartHour, tempStartMinute, tempStartPeriod))}
                   </div>
                 </div>
 
                 {/* Closing Time */}
                 <div className="space-y-3">
-                  <h4 className="font-medium text-gray-700">Closing Time</h4>
+                  <h4 className="font-medium text-gray-700">{__('Closing Time', 'digispot-ai')}</h4>
                   <div className="flex items-center space-x-2">
-                    <select
+                    <AppSelect
                       value={tempEndHour}
-                      onChange={(e) => setTempEndHour(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      {generateHours().map((hour) => (
-                        <option key={hour} value={hour}>
-                          {hour}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={(v) => setTempEndHour(v)}
+                      className="w-20"
+                      options={generateHours().map((hour) => ({ value: hour, label: hour }))}
+                    />
                     <span className="text-gray-500">:</span>
-                    <select
+                    <AppSelect
                       value={tempEndMinute}
-                      onChange={(e) => setTempEndMinute(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      {generateMinutes().map((minute) => (
-                        <option key={minute} value={minute}>
-                          {minute}
-                        </option>
-                      ))}
-                    </select>
-                    <select
+                      onChange={(v) => setTempEndMinute(v)}
+                      className="w-20"
+                      options={generateMinutes().map((minute) => ({ value: minute, label: minute }))}
+                    />
+                    <AppSelect
                       value={tempEndPeriod}
-                      onChange={(e) => setTempEndPeriod(e.target.value)}
-                      className="px-3 py-2 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-500"
-                    >
-                      <option value="AM">AM</option>
-                      <option value="PM">PM</option>
-                    </select>
+                      onChange={(v) => setTempEndPeriod(v)}
+                      className="w-20"
+                      options={[
+                        { value: "AM", label: __('AM', 'digispot-ai') },
+                        { value: "PM", label: __('PM', 'digispot-ai') },
+                      ]}
+                    />
                   </div>
                   <div className="text-sm text-gray-600">
-                    Selected: {formatTime(tempEndHour, tempEndMinute, tempEndPeriod)}
+                    {sprintf(_x('Selected: %s', '%s: temp end hour', 'digispot-ai'), formatTime(tempEndHour, tempEndMinute, tempEndPeriod))}
                   </div>
                 </div>
               </div>
 
               {/* Preview */}
               <div className="bg-brand-50 border border-brand-200 rounded-lg p-4">
-                <h4 className="font-medium text-brand-800 mb-2">Preview</h4>
+                <h4 className="font-medium text-brand-800 mb-2">{__('Preview', 'digispot-ai')}</h4>
                 <p className="text-lg text-brand-900">
                   {formatTime(tempStartHour, tempStartMinute, tempStartPeriod)} -{" "}
                   {formatTime(tempEndHour, tempEndMinute, tempEndPeriod)}
@@ -407,14 +391,14 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
                 onClick={() => setEditingDay(null)}
                 className="flex-1 px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-all duration-200"
               >
-                Cancel
+                {__('Cancel', 'digispot-ai')}
               </button>
               <button
                 type="button"
                 onClick={saveTimeEdit}
                 className="flex-1 px-4 py-2 bg-brand-500 text-white rounded-lg hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150"
               >
-                Save Hours
+                {__('Save Hours', 'digispot-ai')}
               </button>
             </div>
           </div>
@@ -424,7 +408,7 @@ export const BusinessHoursRepeater: React.FC<BusinessHoursRepeaterProps> = ({ bu
       {/* Progress Indicator - Compact */}
       <div className="bg-white border border-gray-200 rounded-lg p-3">
         <div className="flex items-center justify-between">
-          <span className="text-sm text-gray-600">Hours Completed:</span>
+          <span className="text-sm text-gray-600">{__('Hours Completed:', 'digispot-ai')}</span>
           <span className="font-semibold text-brand-600">
             {Object.values(businessHours).filter((h) => h.trim()).length}/7 days
           </span>

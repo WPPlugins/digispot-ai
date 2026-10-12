@@ -3,6 +3,7 @@
 import type React from "react"
 import { forwardRef } from "react"
 import { useTooltipContent } from "../../hooks/use-tooltip-content"
+import { __ } from '@wordpress/i18n';
 
 interface TextareaProps extends React.TextareaHTMLAttributes<HTMLTextAreaElement> {
   label?: string
@@ -22,7 +23,7 @@ const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(
 
         {inputContent && (
           <div className="mb-2 rounded-md border border-gray-200 bg-gray-50 p-2">
-            <p className="mb-0.5 text-xs font-semibold text-gray-700">Recommended</p>
+            <p className="mb-0.5 text-xs font-semibold text-gray-700">{__('Recommended', 'digispot-ai')}</p>
             <p className="text-xs text-gray-500">{inputContent.recommendedText}</p>
           </div>
         )}

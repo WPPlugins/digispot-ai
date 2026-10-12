@@ -8,7 +8,7 @@ interface SeoScoreCardProps {
   description?: string;
 }
 
-const SeoScoreCard: React.FC<SeoScoreCardProps> = ({ score, category, title, description }) => {
+const SeoScoreCard: React.FC<SeoScoreCardProps> = ({ score, title, description }) => {
   // Determine color and grade based on score
   const getScoreDetails = (score: number) => {
     if (score >= 90) {

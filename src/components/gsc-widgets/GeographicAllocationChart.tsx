@@ -1,10 +1,13 @@
+import type { TimePeriod } from '../TimePeriodSelector';
 import React, { useState, useEffect } from 'react';
 import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { Globe, AlertCircle, RefreshCw } from 'lucide-react';
 import * as googleApi from '../../api/googleApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface GeographicAllocationChartProps {
-  window?: '7d' | '14d' | '30d' | '90d';
+  window?: TimePeriod;
 }
 
 const COLORS = [
@@ -36,7 +39,7 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
       const response = await googleApi.getGSCCountryStats(window, 7);
 
       if (response.requires_implementation) {
-        setError('Country data collection not yet implemented');
+        setError(__('Country data collection not yet implemented', 'digispot-ai'));
         setLoading(false);
         return;
       }
@@ -44,7 +47,7 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
       setData(response.countries);
       setTotalClicks(response.countries.reduce((sum, c) => sum + c.clicks, 0));
     } catch (err: any) {
-      setError(err.message || 'Failed to load geographic data');
+      setError(err.message || __('Failed to load geographic data', 'digispot-ai'));
     } finally {
       setLoading(false);
     }
@@ -52,10 +55,10 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
 
   if (loading) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-4">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-4">
         <div className="flex items-center justify-center h-48">
           <RefreshCw className="animate-spin text-blue-600" size={24} />
-          <span className="ml-2 text-sm text-gray-600">Loading geographic data...</span>
+          <span className="ml-2 text-sm text-gray-600">{__('Loading geographic data...', 'digispot-ai')}</span>
         </div>
       </div>
     );
@@ -63,10 +66,10 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
 
   if (error) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-4">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-4">
         <div className="flex items-center gap-2 mb-3">
           <Globe size={16} className="text-gray-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Geographic Allocation</h3>
+          <h3 className="text-sm font-semibold text-gray-900">{__('Geographic Allocation', 'digispot-ai')}</h3>
         </div>
         <div className="flex items-center text-amber-600 text-sm p-3 bg-amber-50 rounded-lg">
           <AlertCircle size={16} className="mr-2 flex-shrink-0" />
@@ -78,15 +81,13 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
 
   if (data.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-4">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-4">
         <div className="flex items-center gap-2 mb-3">
           <Globe size={16} className="text-gray-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Geographic Allocation</h3>
+          <h3 className="text-sm font-semibold text-gray-900">{__('Geographic Allocation', 'digispot-ai')}</h3>
         </div>
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          No country-level clicks for the last {parseInt(window, 10)} days yet. This clears once
-          Search Console has synced data for this window — try a shorter window or check back
-          after the next sync.
+          {sprintf(_x('No country-level clicks for the last %s days yet. This clears once Search Console has synced data for this window — try a shorter window or check back after the next sync.', '%s: number of days', 'digispot-ai'), parseInt(window, 10))}
         </div>
       </div>
     );
@@ -101,13 +102,13 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
   }));
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-4">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card p-4">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Globe size={16} className="text-gray-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Geographic Allocation</h3>
+          <h3 className="text-sm font-semibold text-gray-900">{__('Geographic Allocation', 'digispot-ai')}</h3>
         </div>
-        <div className="text-xs text-gray-500">Last {parseInt(window, 10)} days</div>
+        <div className="text-xs text-gray-500">{sprintf(_x('Last %s days', '%s: number of days', 'digispot-ai'), parseInt(window, 10))}</div>
       </div>
 
       {/* Donut Chart + Legend Layout */}
@@ -162,7 +163,7 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
           ))}
           {chartData.length > 5 && (
             <div className="text-xs text-gray-500 italic pt-1">
-              +{chartData.length - 5} more
+              {sprintf(_x('+%s more', '%s: chart data count', 'digispot-ai'), chartData.length - 5)}
             </div>
           )}
         </div>
@@ -178,7 +179,7 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
                 {(data[idx].clicks ?? 0).toLocaleString()}
               </div>
               <div className="text-xs text-gray-500">
-                {country.percentage.toFixed(1)}% of clicks
+                {sprintf(_x('%s%% of clicks', '%s: percentage', 'digispot-ai'), country.percentage.toFixed(1))}
               </div>
             </div>
           ))}
@@ -188,11 +189,11 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
       {/* Summary Row */}
       <div className="grid grid-cols-2 gap-4 mt-3 pt-3 border-t border-gray-100">
         <div className="text-center">
-          <div className="text-xs text-gray-500 mb-0.5">Total Clicks</div>
+          <div className="text-xs text-gray-500 mb-0.5">{__('Total Clicks', 'digispot-ai')}</div>
           <div className="text-base font-bold text-gray-900">{totalClicks.toLocaleString()}</div>
         </div>
         <div className="text-center">
-          <div className="text-xs text-gray-500 mb-0.5">Countries</div>
+          <div className="text-xs text-gray-500 mb-0.5">{__('Countries', 'digispot-ai')}</div>
           <div className="text-base font-bold text-gray-900">{chartData.length}</div>
         </div>
       </div>
@@ -201,9 +202,8 @@ const GeographicAllocationChart: React.FC<GeographicAllocationChartProps> = ({
       {chartData.length > 0 && (
         <div className="mt-3 p-2.5 bg-blue-50 rounded-lg">
           <div className="text-xs text-blue-900">
-            <strong>Insight:</strong>{' '}
-            {chartData[0].name} is your top market with {chartData[0].percentage.toFixed(1)}% of search traffic.
-            {chartData.length > 1 && ` Other ${chartData.length - 1} countries contribute ${(100 - chartData[0].percentage).toFixed(1)}%.`}
+            {interpolate(sprintf(_x('<strong>Insight:</strong> %1$s is your top market with %2$s%% of search traffic.', '%1$s: name, %2$s: percentage', 'digispot-ai'), chartData[0].name, chartData[0].percentage.toFixed(1)), { strong: (c) => <strong>{c}</strong> })}
+            {chartData.length > 1 && ' ' + sprintf(_x('Other %1$s countries contribute %2$s%%.', '%1$s: number of other countries, %2$s: their share of traffic', 'digispot-ai'), chartData.length - 1, (100 - chartData[0].percentage).toFixed(1))}
           </div>
         </div>
       )}

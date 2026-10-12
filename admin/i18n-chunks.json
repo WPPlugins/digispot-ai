@@ -1,0 +1,26 @@
+{
+  "admin/js/digispot-ai-app.js": [
+    "admin/assets/aiApi-DYmHmJme.js",
+    "admin/assets/audit-packs-CmCLyKLe.js",
+    "admin/assets/cjs-helpers-CqkleIqs.js",
+    "admin/assets/colors-D0rXUt_u.js",
+    "admin/assets/graphRenderer-GvhKtA1K.js"
+  ],
+  "admin/js/digispot-ai-builder-panel.js": [
+    "admin/assets/SeoPanelCore-yD6cHb0l.js",
+    "admin/assets/acf-CJZA3ees.js",
+    "admin/assets/aiApi-DYmHmJme.js",
+    "admin/assets/colors-D0rXUt_u.js"
+  ],
+  "admin/js/digispot-ai-classic-editor.js": [
+    "admin/assets/acf-CJZA3ees.js",
+    "admin/assets/audit-packs-CmCLyKLe.js",
+    "admin/assets/colors-D0rXUt_u.js"
+  ],
+  "admin/js/digispot-ai-gutenberg-editor.js": [
+    "admin/assets/SeoPanelCore-yD6cHb0l.js",
+    "admin/assets/acf-CJZA3ees.js",
+    "admin/assets/aiApi-DYmHmJme.js",
+    "admin/assets/colors-D0rXUt_u.js"
+  ]
+}

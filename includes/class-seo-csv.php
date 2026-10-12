@@ -4,7 +4,7 @@
  *
  * Bulk round-trips the per-post SEO fields (title, description, canonical,
  * robots, focus keyword, secondary keywords) so site owners can edit metadata
- * in a spreadsheet — the workflow Rank Math offers via CSV import.
+ * in a spreadsheet and re-import them in bulk.
  *
  * Export streams a CSV; import parses CSV text and writes the recognized
  * columns back to post meta (keyed by post_id), skipping unknown/blank cells.
@@ -129,7 +129,7 @@ class Digispot_SEO_CSV {
             if ( ! $post_id ) {
                 continue; // skip blank trailing lines
             }
-            if ( ! get_post( $post_id ) || ! current_user_can( 'edit_post', $post_id ) ) {
+            if ( ! get_post( $post_id ) || ! Digispot_Role_Manager::can_edit_post_seo( $post_id ) ) {
                 $result['skipped']++;
                 $result['errors'][] = "Row " . ( $line + 2 ) . ": post {$post_id} not found or not editable.";
                 continue;
@@ -173,6 +173,30 @@ class Digispot_SEO_CSV {
     }
 
     // ---- CSV helpers (no temp files; pure string in/out) -----------------
+
+    /**
+     * CSV text from rows (first row = header), formula-injection guarded.
+     * Shared by other exports (e.g. the AI agent activity log).
+     */
+    public static function build( array $rows ) {
+        return ( new self() )->rows_to_csv( $rows );
+    }
+
+    /**
+     * Rows from CSV text (empty lines skipped). Shared by other imports
+     * (e.g. redirects).
+     *
+     * @return array<int,array<int,string|null>>
+     */
+    public static function parse( $text ) {
+        return ( new self() )->parse_csv( (string) $text );
+    }
+
+    /** Undo the export's formula guard: "'=x" → "=x" (a leading apostrophe before = + - @). */
+    public static function unguard( $value ) {
+        $value = (string) $value;
+        return ( strlen( $value ) > 1 && "'" === $value[0] && in_array( $value[1], array( '=', '+', '-', '@', "\t", "\r" ), true ) ) ? substr( $value, 1 ) : $value;
+    }
 
     private function rows_to_csv( array $rows ) {
         // phpcs:ignore WordPress.WP.AlternativeFunctions.file_system_operations_fopen -- php://temp is an in-memory stream, not the filesystem; WP_Filesystem cannot handle it.

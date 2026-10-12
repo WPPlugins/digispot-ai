@@ -26,23 +26,23 @@ class Digispot_FixPlan_Validator {
         // Protocol version.
         $version = isset( $payload['protocol_version'] ) ? (int) $payload['protocol_version'] : 0;
         if ( $version !== self::PROTOCOL_VERSION ) {
-            return new WP_Error( 'bad_protocol', 'Unsupported FixPlan protocol version.' );
+            return new WP_Error( 'bad_protocol', __( 'Unsupported FixPlan protocol version.', 'digispot-ai' ) );
         }
 
         // Required top-level fields.
         foreach ( array( 'fix_plan_id', 'site_id', 'issued_at', 'expires_at', 'signature', 'fixes' ) as $field ) {
             if ( ! isset( $payload[ $field ] ) ) {
-                return new WP_Error( 'missing_field', "Missing FixPlan field: {$field}" );
+                return new WP_Error( 'missing_field', sprintf( /* translators: %s: field */ __( 'Missing FixPlan field: %s', 'digispot-ai' ), $field ) );
             }
         }
         if ( ! is_array( $payload['fixes'] ) ) {
-            return new WP_Error( 'bad_fixes', 'fixes must be an array.' );
+            return new WP_Error( 'bad_fixes', __( 'fixes must be an array.', 'digispot-ai' ) );
         }
 
         // Expiry.
         $expires = strtotime( $payload['expires_at'] );
         if ( false === $expires || $expires < time() ) {
-            return new WP_Error( 'expired', 'FixPlan has expired.' );
+            return new WP_Error( 'expired', __( 'FixPlan has expired.', 'digispot-ai' ) );
         }
 
         // Site identity. Fail closed: the old guard was `if ( $site_id && ... )`
@@ -52,7 +52,7 @@ class Digispot_FixPlan_Validator {
         // provisions on first use so there is always something to compare.
         $site_id = self::ensure_site_id();
         if ( ! hash_equals( $site_id, (string) $payload['site_id'] ) ) {
-            return new WP_Error( 'site_mismatch', 'FixPlan site_id does not match this site.' );
+            return new WP_Error( 'site_mismatch', __( 'FixPlan site_id does not match this site.', 'digispot-ai' ) );
         }
 
         // Signature.
@@ -78,38 +78,38 @@ class Digispot_FixPlan_Validator {
      */
     private static function validate_fix( $fix, array $ops, int $i ) {
         if ( ! is_array( $fix ) ) {
-            return new WP_Error( 'bad_fix', "Fix #{$i} is not an object." );
+            return new WP_Error( 'bad_fix', sprintf( /* translators: %s: i */ __( 'Fix #%s is not an object.', 'digispot-ai' ), $i ) );
         }
         foreach ( array( 'fix_id', 'operation', 'params', 'risk' ) as $field ) {
             if ( ! isset( $fix[ $field ] ) ) {
-                return new WP_Error( 'fix_missing_field', "Fix #{$i} missing: {$field}" );
+                return new WP_Error( 'fix_missing_field', sprintf( /* translators: 1: i, 2: field */ __( 'Fix #%1$s missing: %2$s', 'digispot-ai' ), $i, $field ) );
             }
         }
 
         $op = $fix['operation'];
         if ( ! isset( $ops[ $op ] ) ) {
-            return new WP_Error( 'unknown_operation', "Fix #{$i} uses non-whitelisted operation: {$op}" );
+            return new WP_Error( 'unknown_operation', sprintf( /* translators: 1: i, 2: op */ __( 'Fix #%1$s uses non-whitelisted operation: %2$s', 'digispot-ai' ), $i, $op ) );
         }
 
         // Risk must be valid and >= the operation's risk floor.
         if ( ! in_array( $fix['risk'], array( 'low', 'medium', 'high' ), true ) ) {
-            return new WP_Error( 'bad_risk', "Fix #{$i} has invalid risk." );
+            return new WP_Error( 'bad_risk', sprintf( /* translators: %s: i */ __( 'Fix #%s has invalid risk.', 'digispot-ai' ), $i ) );
         }
         if ( digispot_fix_risk_rank( $fix['risk'] ) < digispot_fix_risk_rank( $ops[ $op ]['risk_floor'] ) ) {
-            return new WP_Error( 'risk_below_floor', "Fix #{$i} risk below operation floor." );
+            return new WP_Error( 'risk_below_floor', sprintf( /* translators: %s: i */ __( 'Fix #%s risk below operation floor.', 'digispot-ai' ), $i ) );
         }
 
         // Required params present.
         $params = is_array( $fix['params'] ) ? $fix['params'] : array();
         foreach ( $ops[ $op ]['required_params'] as $req ) {
             if ( ! array_key_exists( $req, $params ) ) {
-                return new WP_Error( 'missing_param', "Fix #{$i} ({$op}) missing param: {$req}" );
+                return new WP_Error( 'missing_param', sprintf( /* translators: 1: i, 2: op, 3: req */ __( 'Fix #%1$s (%2$s) missing param: %3$s', 'digispot-ai' ), $i, $op, $req ) );
             }
         }
 
         // meta_key must be a digispot key.
         if ( isset( $params['meta_key'] ) && ! preg_match( '/^_digispot_[a-z_]+$/', (string) $params['meta_key'] ) ) {
-            return new WP_Error( 'bad_meta_key', "Fix #{$i} meta_key not permitted: {$params['meta_key']}" );
+            return new WP_Error( 'bad_meta_key', sprintf( /* translators: 1: i, 2: meta key */ __( 'Fix #%1$s meta_key not permitted: %2$s', 'digispot-ai' ), $i, $params['meta_key'] ) );
         }
 
         return true;
@@ -123,7 +123,7 @@ class Digispot_FixPlan_Validator {
     private static function verify_signature( array $payload ) {
         $key = self::signing_key();
         if ( '' === $key ) {
-            return new WP_Error( 'no_signing_key', 'No FixPlan signing key configured.' );
+            return new WP_Error( 'no_signing_key', __( 'No FixPlan signing key configured.', 'digispot-ai' ) );
         }
 
         $provided  = (string) $payload['signature'];
@@ -131,7 +131,7 @@ class Digispot_FixPlan_Validator {
         $expected  = base64_encode( hash_hmac( 'sha256', $canonical, $key, true ) );
 
         if ( ! hash_equals( $expected, $provided ) ) {
-            return new WP_Error( 'bad_signature', 'FixPlan signature verification failed.' );
+            return new WP_Error( 'bad_signature', __( 'FixPlan signature verification failed.', 'digispot-ai' ) );
         }
         return true;
     }

@@ -265,6 +265,50 @@ class Digispot_Referral_Store {
             KEY last_seen (last_seen)
         ) {$charset_collate};";
 
-        dbDelta( $sql );
+        Digispot_Database_Helper::delta( $sql );
+        $this->align_collation();
+    }
+
+    /**
+     * Older installs created this table as utf8mb4_general_ci while every other
+     * Digispot table uses the connection collation (usually unicode_520_ci).
+     * CONVERT TO keeps existing rows; it is skipped once they already match.
+     */
+    public function align_collation() {
+        global $wpdb;
+        $charset = preg_replace( '/[^a-z0-9]/', '', (string) $wpdb->charset );
+        $collate = preg_replace( '/[^a-z0-9_]/', '', (string) $wpdb->collate );
+        if ( '' === $charset || '' === $collate ) {
+            return;
+        }
+        if ( get_option( 'digispot_crawl_referrals_collation' ) === $collate ) {
+            return;
+        }
+        $exists = $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $this->table ) );
+        if ( $exists !== $this->table ) {
+            return;
+        }
+        $current = (string) $wpdb->get_var(
+            $wpdb->prepare(
+                'SELECT TABLE_COLLATION FROM information_schema.TABLES WHERE TABLE_SCHEMA = %s AND TABLE_NAME = %s',
+                DB_NAME,
+                $this->table
+            )
+        );
+        if ( $current === $collate ) {
+            update_option( 'digispot_crawl_referrals_collation', $collate, false );
+            return;
+        }
+        $before = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$this->table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- charset and collate are sanitized above.
+        $ok = $wpdb->query( "ALTER TABLE `{$this->table}` CONVERT TO CHARACTER SET {$charset} COLLATE {$collate}" );
+        $after = (int) $wpdb->get_var( "SELECT COUNT(*) FROM `{$this->table}`" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        if ( false === $ok || $before !== $after ) {
+            if ( class_exists( 'Digispot_Logger' ) ) {
+                Digispot_Logger::error( 'Crawl referrals collation was not changed', array( 'error' => $wpdb->last_error, 'before' => $before, 'after' => $after ) );
+            }
+            return;
+        }
+        update_option( 'digispot_crawl_referrals_collation', $collate, false );
     }
 }

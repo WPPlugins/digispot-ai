@@ -81,7 +81,7 @@ class Digispot_Gemini_Provider extends Digispot_AI_Provider_Base {
             }
         }
         if ( '' === trim( $text ) ) {
-            return new WP_Error( 'ai_bad_response', 'Gemini: empty response.' );
+            return new WP_Error( 'ai_bad_response', __( 'Gemini: empty response.', 'digispot-ai' ) );
         }
         return trim( $text );
     }
@@ -116,6 +116,6 @@ class Digispot_Gemini_Provider extends Digispot_AI_Provider_Base {
         }
         $data = json_decode( wp_remote_retrieve_body( $res ), true );
         $msg  = $this->friendly_http_error( $code, $this->extract_error( $data ) ?: "HTTP {$code}" );
-        return new WP_Error( 'ai_invalid_key', 'Gemini key rejected: ' . $msg );
+        return new WP_Error( 'ai_invalid_key', sprintf( /* translators: %s: error message from the provider */ __( 'Gemini key rejected: %s', 'digispot-ai' ), $msg ) );
     }
 }

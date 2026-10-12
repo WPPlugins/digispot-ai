@@ -20,6 +20,7 @@ import {
   ExternalLink,
 } from "lucide-react"
 import type { SiteSettingsProps } from "./types"
+import { __, _nx, sprintf } from '@wordpress/i18n';
 
 interface ExtendedSiteSettingsProps extends SiteSettingsProps {
   onAddCustomPlatform: (name: string, url: string) => void
@@ -49,42 +50,42 @@ export function SocialMediaUrls({
   const primaryPlatforms = [
     {
       key: "facebook_url",
-      label: "Facebook Page",
+      label: __('Facebook Page', 'digispot-ai'),
       icon: Facebook,
       color: "text-brand-600",
       placeholder: "https://facebook.com/yourpage",
     },
     {
       key: "twitter_url",
-      label: "Twitter Profile",
+      label: __('Twitter Profile', 'digispot-ai'),
       icon: Twitter,
       color: "text-sky-500",
       placeholder: "https://twitter.com/yourusername",
     },
     {
       key: "linkedin_url",
-      label: "LinkedIn Page",
+      label: __('LinkedIn Page', 'digispot-ai'),
       icon: Linkedin,
       color: "text-brand-700",
       placeholder: "https://linkedin.com/company/yourcompany",
     },
     {
       key: "instagram_url",
-      label: "Instagram Profile",
+      label: __('Instagram Profile', 'digispot-ai'),
       icon: Instagram,
       color: "text-pink-600",
       placeholder: "https://instagram.com/yourusername",
     },
     {
       key: "youtube_url",
-      label: "YouTube Channel",
+      label: __('YouTube Channel', 'digispot-ai'),
       icon: Youtube,
       color: "text-red-600",
       placeholder: "https://youtube.com/c/yourchannel",
     },
     {
       key: "crunchbase_url",
-      label: "Crunchbase Profile",
+      label: __('Crunchbase Profile', 'digispot-ai'),
       icon: Building2,
       color: "text-brand-800",
       placeholder: "https://crunchbase.com/organization/yourcompany",
@@ -117,14 +118,14 @@ export function SocialMediaUrls({
         <div className="mb-8">
           <div className="flex items-center justify-between mb-4">
             <div className="flex items-center gap-3">
-              <div className="p-3 bg-gradient-to-br from-blue-600 to-brand-600 rounded-xl shadow-lg">
-                <CheckCircle2 className="h-6 w-6 text-white" />
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-600">
+                <CheckCircle2 className="h-4 w-4" />
               </div>
               <div>
-                <h2 className="text-2xl font-bold text-gray-900">Social Media URLs</h2>
-                <p className="text-brand-600 mt-1 font-medium flex items-center gap-2">
-                  <CheckCircle2 className="h-4 w-4" />
-                  {allPlatforms.length} Platform{allPlatforms.length !== 1 ? "s" : ""} Connected
+                <h2 className="text-base font-semibold text-gray-900">{__('Social Media URLs', 'digispot-ai')}</h2>
+                <p className="text-xs text-brand-700 mt-0.5 font-medium flex items-center gap-1.5">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  {sprintf(_nx('%s Platform Connected', '%s Platforms Connected', allPlatforms.length, '%s: all platforms count', 'digispot-ai'), allPlatforms.length)}
                 </p>
               </div>
             </div>
@@ -134,16 +135,16 @@ export function SocialMediaUrls({
               className="hover:bg-brand-50 hover:border-brand-300 transition-all duration-200 bg-transparent"
             >
               <Edit3 className="h-4 w-4 mr-2" />
-              Edit Platforms
+              {__('Edit Platforms', 'digispot-ai')}
             </Button>
           </div>
         </div>
 
         <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
           <CardHeader className="pb-4">
-            <CardTitle className="text-lg font-semibold text-gray-900">Connected Platforms</CardTitle>
+            <CardTitle className="text-lg font-semibold text-gray-900">{__('Connected Platforms', 'digispot-ai')}</CardTitle>
             <CardDescription className="text-gray-600">
-              Your social media profiles are configured and ready for SEO optimization
+              {__('Your social media profiles are configured and ready for SEO optimization', 'digispot-ai')}
             </CardDescription>
           </CardHeader>
           <CardContent>
@@ -184,7 +185,7 @@ export function SocialMediaUrls({
             ) : (
               <div className="text-center py-8">
                 <Sparkles className="h-12 w-12 text-gray-400 mx-auto mb-4" />
-                <p className="text-gray-600">No social media platforms configured yet</p>
+                <p className="text-gray-600">{__('No social media platforms configured yet', 'digispot-ai')}</p>
               </div>
             )}
           </CardContent>
@@ -197,12 +198,12 @@ export function SocialMediaUrls({
     <div className="space-y-8">
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-4">
-          <div className="p-3 bg-gradient-to-br from-blue-600 to-brand-600 rounded-xl shadow-lg">
-            <Sparkles className="h-6 w-6 text-white" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-600">
+            <Sparkles className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-gray-900">Social Media URLs</h2>
-            <p className="text-gray-600 mt-1">Connect your social media profiles for better SEO</p>
+            <h2 className="text-base font-semibold text-gray-900">{__('Social Media URLs', 'digispot-ai')}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">{__('Connect your social media profiles for better SEO', 'digispot-ai')}</p>
           </div>
         </div>
       </div>
@@ -211,9 +212,9 @@ export function SocialMediaUrls({
         <CardHeader className="pb-6">
           <div className="flex items-center justify-between">
             <div>
-              <CardTitle className="text-lg font-semibold text-gray-900">Social Media Platforms</CardTitle>
+              <CardTitle className="text-lg font-semibold text-gray-900">{__('Social Media Platforms', 'digispot-ai')}</CardTitle>
               <CardDescription className="text-gray-600">
-                These URLs are used for OpenGraph tags and Schema markup to improve social sharing
+                {__('These URLs are used for OpenGraph tags and Schema markup to improve social sharing', 'digispot-ai')}
               </CardDescription>
             </div>
             <Button
@@ -223,7 +224,7 @@ export function SocialMediaUrls({
               className="hover:bg-brand-50 hover:border-brand-300 transition-all duration-200"
             >
               <Plus className="h-4 w-4 mr-2" />
-              Add Social URL
+              {__('Add Social URL', 'digispot-ai')}
             </Button>
           </div>
         </CardHeader>
@@ -255,24 +256,24 @@ export function SocialMediaUrls({
             <div className="border-2 border-dashed border-brand-200 rounded-xl p-6 bg-brand-50/30">
               <h4 className="text-sm font-semibold text-gray-900 mb-4 flex items-center gap-2">
                 <Plus className="h-4 w-4 text-brand-600" />
-                Add Custom Social Platform
+                {__('Add Custom Social Platform', 'digispot-ai')}
               </h4>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 mb-4">
                 <div className="space-y-2">
                   <Label htmlFor="new-platform-name" className="text-sm font-medium text-gray-700">
-                    Platform Name
+                    {__('Platform Name', 'digispot-ai')}
                   </Label>
                   <Input
                     id="new-platform-name"
                     value={newPlatformName}
                     onChange={(e) => setNewPlatformName(e.target.value)}
-                    placeholder="e.g., TikTok, Pinterest, Discord"
+                    placeholder={__('e.g., TikTok, Pinterest, Discord', 'digispot-ai')}
                     className="border-gray-200 focus:border-brand-500 focus:ring-brand-500/20 transition-all duration-200 h-11"
                   />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="new-platform-url" className="text-sm font-medium text-gray-700">
-                    Profile URL
+                    {__('Profile URL', 'digispot-ai')}
                   </Label>
                   <Input
                     id="new-platform-url"
@@ -290,10 +291,10 @@ export function SocialMediaUrls({
                   className="bg-brand-500 text-white hover:text-white focus:text-white active:text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150"
                   disabled={!newPlatformName.trim() || !newPlatformUrl.trim()}
                 >
-                  Add Platform
+                  {__('Add Platform', 'digispot-ai')}
                 </Button>
                 <Button onClick={handleCancelAdd} variant="outline" size="sm">
-                  Cancel
+                  {__('Cancel', 'digispot-ai')}
                 </Button>
               </div>
             </div>
@@ -304,7 +305,7 @@ export function SocialMediaUrls({
             <div className="space-y-4">
               <div className="flex items-center gap-2 pt-4 border-t border-gray-200">
                 <div className="h-2 w-2 bg-gradient-to-r from-blue-600 to-brand-600 rounded-full"></div>
-                <h4 className="text-sm font-semibold text-gray-700">Custom Platforms</h4>
+                <h4 className="text-sm font-semibold text-gray-700">{__('Custom Platforms', 'digispot-ai')}</h4>
               </div>
               <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {formData.custom_social_platforms.map((platform) => (
@@ -318,7 +319,7 @@ export function SocialMediaUrls({
                           value={platform.name}
                           onChange={(e) => onUpdateCustomPlatform(platform.id, "name", e.target.value)}
                           className="border-none p-0 h-auto bg-transparent text-sm font-medium text-gray-700 focus:ring-0 focus:border-none"
-                          placeholder="Platform name"
+                          placeholder={__('Platform name', 'digispot-ai')}
                         />
                       </Label>
                       <Button
@@ -350,7 +351,7 @@ export function SocialMediaUrls({
               className="bg-brand-500 text-white hover:text-white focus:text-white active:text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 shadow-xs px-8 disabled:opacity-50 disabled:pointer-events-none"
             >
               <CheckCircle2 className="h-5 w-5 mr-2" />
-              {isSaving ? "Saving…" : "Complete Social Setup"}
+              {isSaving ? __('Saving…', 'digispot-ai') : __('Complete Social Setup', 'digispot-ai')}
             </Button>
           </div>
         </CardContent>

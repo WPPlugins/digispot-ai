@@ -4,6 +4,7 @@ import { GeneralSettings } from '../components/sitemap-settings/general-settings
 import { PostTypes } from '../components/sitemap-settings/post-types';
 import { Taxonomy } from '../components/sitemap-settings/taxonomy';
 import { ActionButtons } from '../components/sitemap-settings/action-buttons';
+import { HtmlSitemapCard } from '../components/sitemap-settings/html-sitemap';
 import {
   SitemapSectionTabs,
   type SitemapSectionId,
@@ -18,23 +19,25 @@ import {
   handleRegenerateSitemap,
   defaultSettings,
 } from '../utils/sitemap-utils';
+import { __ } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
 
 const DEFAULT_SUB_SITEMAPS = [
-  { name: 'posts-sitemap.xml', desc: 'Published blog posts' },
-  { name: 'pages-sitemap.xml', desc: 'Published site pages' },
-  { name: 'categories-sitemap.xml', desc: 'Post categories' },
-  { name: 'tags-sitemap.xml', desc: 'Post tags' },
+  { name: 'posts-sitemap.xml', desc: __('Published blog posts', 'digispot-ai') },
+  { name: 'pages-sitemap.xml', desc: __('Published site pages', 'digispot-ai') },
+  { name: 'categories-sitemap.xml', desc: __('Post categories', 'digispot-ai') },
+  { name: 'tags-sitemap.xml', desc: __('Post tags', 'digispot-ai') },
 ];
 
 function describeSitemapFile(filename: string): string {
   const labels: Record<string, string> = {
-    'posts-sitemap.xml': 'Published blog posts',
-    'pages-sitemap.xml': 'Published site pages',
-    'categories-sitemap.xml': 'Post categories',
-    'tags-sitemap.xml': 'Post tags',
-    'local-sitemap.xml': 'Local SEO locations',
-    'news-sitemap.xml': 'Google News',
-    'video-sitemap.xml': 'Video content',
+    'posts-sitemap.xml': __('Published blog posts', 'digispot-ai'),
+    'pages-sitemap.xml': __('Published site pages', 'digispot-ai'),
+    'categories-sitemap.xml': __('Post categories', 'digispot-ai'),
+    'tags-sitemap.xml': __('Post tags', 'digispot-ai'),
+    'local-sitemap.xml': __('Local SEO locations', 'digispot-ai'),
+    'news-sitemap.xml': __('Google News', 'digispot-ai'),
+    'video-sitemap.xml': __('Video content', 'digispot-ai'),
   };
   if (labels[filename]) return labels[filename];
   return filename.replace(/-sitemap(?:-\d+)?\.xml$/i, '').replace(/[-_]/g, ' ');
@@ -89,8 +92,8 @@ export default function SitemapSettings() {
     const ok = await handleSaveSettings(settings, setOriginalSettings, setIsSaving);
     setNotice(
       ok
-        ? { variant: 'success', message: 'Sitemap settings saved. Your XML sitemap will automatically regenerate.' }
-        : { variant: 'error', message: 'Could not save settings. Please try again.' },
+        ? { variant: 'success', message: __('Sitemap settings saved. Your XML sitemap will automatically regenerate.', 'digispot-ai') }
+        : { variant: 'error', message: __('Could not save settings. Please try again.', 'digispot-ai') },
     );
   };
 
@@ -99,8 +102,8 @@ export default function SitemapSettings() {
     const ok = await handleResetSettings(setSettings, setOriginalSettings, setIsSaving);
     setNotice(
       ok
-        ? { variant: 'success', message: 'Settings reset to defaults.' }
-        : { variant: 'error', message: 'Could not reset settings. Please try again.' },
+        ? { variant: 'success', message: __('Settings reset to defaults.', 'digispot-ai') }
+        : { variant: 'error', message: __('Could not reset settings. Please try again.', 'digispot-ai') },
     );
   };
 
@@ -138,8 +141,8 @@ export default function SitemapSettings() {
     return (
       <div className="space-y-4">
         <PageHeader
-          title="XML Sitemap"
-          description="Control what goes into your sitemap and how it is submitted to search engines."
+          title={__('Sitemaps', 'digispot-ai')}
+          description={__('Control what goes into your sitemap and how it is submitted to search engines.', 'digispot-ai')}
           icon={<Map size={16} />}
         />
         <div className="bg-white rounded-card border border-gray-200 p-6 shadow-card">
@@ -152,8 +155,8 @@ export default function SitemapSettings() {
   return (
     <div className="space-y-4 w-full">
       <PageHeader
-        title="XML Sitemap"
-        description="Control what goes into your sitemap and how it is submitted to search engines."
+        title={__('Sitemaps', 'digispot-ai')}
+        description={__('Control what goes into your sitemap and how it is submitted to search engines.', 'digispot-ai')}
         icon={<Map size={16} />}
       />
 
@@ -166,8 +169,9 @@ export default function SitemapSettings() {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Main Settings Card */}
-        <div className="lg:col-span-8 bg-white rounded-xl border border-gray-200/90 p-5 sm:p-6 shadow-xs space-y-4">
+        {/* Main Settings Card + HTML sitemap */}
+        <div className="lg:col-span-8 space-y-4">
+        <div className="bg-white rounded-xl border border-gray-200/90 p-5 sm:p-6 shadow-xs space-y-4">
           <SitemapSectionTabs activeSection={activeSection} onSectionChange={setActiveSection} />
           <div className="w-full pt-2">{renderActiveSection()}</div>
           <div className="pt-4 border-t border-gray-100">
@@ -181,6 +185,8 @@ export default function SitemapSettings() {
             />
           </div>
         </div>
+        <HtmlSitemapCard />
+        </div>
 
         {/* Live Sitemap Index Hub */}
         <div className="lg:col-span-4 space-y-4">
@@ -189,18 +195,18 @@ export default function SitemapSettings() {
               <div className="flex items-center gap-2">
                 <Globe size={16} className="text-brand-600" />
                 <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">
-                  Live Sitemap Index
+                  {__('Live Sitemap Index', 'digispot-ai')}
                 </h3>
               </div>
               <span className="text-3xs font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
-                Auto-Generated
+                {__('Auto-Generated', 'digispot-ai')}
               </span>
             </div>
 
             {/* Sitemap URL Box */}
             <div className="space-y-1.5">
               <span className="text-3xs font-semibold text-gray-500 uppercase tracking-wider block">
-                Primary Index URL:
+                {__('Primary Index URL:', 'digispot-ai')}
               </span>
               <div className="flex items-center gap-1.5 p-2 rounded-lg bg-gray-50 border border-gray-200">
                 <code className="text-2xs text-gray-800 flex-1 truncate font-mono">{sitemapUrl}</code>
@@ -208,7 +214,7 @@ export default function SitemapSettings() {
                   type="button"
                   onClick={copySitemapUrl}
                   className="shrink-0 p-1 text-gray-500 hover:text-brand-600 rounded"
-                  title="Copy Sitemap URL"
+                  title={__('Copy Sitemap URL', 'digispot-ai')}
                 >
                   {copied ? <CheckCircle2 size={13} className="text-emerald-600" /> : <Copy size={13} />}
                 </button>
@@ -217,7 +223,7 @@ export default function SitemapSettings() {
                   target="_blank"
                   rel="noopener noreferrer"
                   className="shrink-0 p-1 text-gray-500 hover:text-brand-600 rounded"
-                  title="Open in new window"
+                  title={__('Open in new window', 'digispot-ai')}
                 >
                   <ExternalLink size={13} />
                 </a>
@@ -227,7 +233,7 @@ export default function SitemapSettings() {
             {/* Sub-sitemaps — Digispot real filenames under /uploads/sitemap/ */}
             <div className="space-y-2 pt-2 border-t border-gray-100">
               <span className="text-3xs font-semibold text-gray-500 uppercase tracking-wider block">
-                Active Sub-Sitemaps:
+                {__('Active Sub-Sitemaps:', 'digispot-ai')}
               </span>
               {subSitemaps.map((sub) => (
                 <div
@@ -243,7 +249,7 @@ export default function SitemapSettings() {
                     target="_blank"
                     rel="noopener noreferrer"
                     className="text-gray-400 hover:text-brand-600 p-1"
-                    title="View XML"
+                    title={__('View XML', 'digispot-ai')}
                   >
                     <ExternalLink size={12} />
                   </a>
@@ -256,8 +262,7 @@ export default function SitemapSettings() {
               <div className="flex items-start gap-2">
                 <ShieldCheck size={14} className="text-emerald-600 mt-0.5 shrink-0" />
                 <p className="text-3xs text-emerald-900 leading-relaxed">
-                  Sitemap files are rebuilt automatically whenever published content changes; enable IndexNow to notify search engines instantly.
-                  Use <strong>Regenerate now</strong> after plugin updates to rebuild posts + pages into the index.
+                  {interpolate(__('Sitemap files are rebuilt automatically whenever published content changes; enable IndexNow to notify search engines instantly. Use <strong>Regenerate now</strong> after plugin updates to rebuild posts + pages into the index.', 'digispot-ai'), { strong: (c) => <strong>{c}</strong> })}
                 </p>
               </div>
             </div>

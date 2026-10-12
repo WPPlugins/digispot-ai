@@ -518,7 +518,7 @@ export const mockFetchPageDetail = async (pageId: number): Promise<PageDetail> =
   });
 };
 
-export const mockUpdateApiKey = async (apiKey: string): Promise<boolean> => {
+export const mockUpdateApiKey = async (_apiKey: string): Promise<boolean> => {
   return new Promise((resolve) => {
     setTimeout(() => resolve(true), 600);
   });

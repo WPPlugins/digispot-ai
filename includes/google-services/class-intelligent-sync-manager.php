@@ -26,6 +26,97 @@ class Digispot_Intelligent_Sync_Manager {
     const RATE_LIMIT_WAIT = 900; // 15 minutes in seconds
     const LOCK_TIMEOUT = 300; // 5 minutes max lock time (reduced from 1 hour to prevent stuck locks)
 
+    /**
+     * Clock for digispot_sync_jobs.started_at, paused_at, and completed_at.
+     *
+     * Those columns are site-local current_time('mysql') with no offset, for
+     * rows already stored and for rows written after this fix. Do not compare
+     * them to MySQL NOW() or UTC_TIMESTAMP(): the plugin never sets the
+     * session time zone, so NOW() is a different clock on non-UTC sites.
+     * Storage stays site-local so old rows keep reading correctly (no mixed
+     * UTC/local values in one column). Absolute age for clients is
+     * mysql_local_to_unix(), the same get_gmt_from_date() conversion the
+     * start_sync mutex already uses.
+     */
+    public static function site_mysql_now() {
+        return current_time('mysql');
+    }
+
+    /**
+     * @param string|null $mysql_local Site-local DATETIME from current_time('mysql').
+     * @return int|null Unix timestamp (UTC), or null when the value is empty.
+     */
+    public static function mysql_local_to_unix($mysql_local) {
+        if (!is_string($mysql_local) || '' === $mysql_local || '0000-00-00 00:00:00' === $mysql_local) {
+            return null;
+        }
+        $gmt = get_gmt_from_date($mysql_local);
+        if (!is_string($gmt) || '' === $gmt) {
+            return null;
+        }
+        $unix = strtotime($gmt . ' UTC');
+        return $unix ? (int) $unix : null;
+    }
+
+    /**
+     * Insert a single running job for one service, or return 0 if one exists.
+     *
+     * GET_LOCK serializes overlapping cron and REST starts. The existence
+     * check plus INSERT is the claim. A UNIQUE (job_type, status) key is not
+     * used: completed and failed history shares those values, and adding one
+     * would reject existing rows or fail the upgrade when two running rows
+     * are already present. History is not deleted.
+     *
+     * @param string $service job_type (gsc|ga4|gbp|full|manual).
+     * @param string $window  window_type enum value.
+     * @param array  $columns Extra column values. started_at is always site-local.
+     * @return int New job id, or 0 when another running job holds the service.
+     */
+    public static function claim_running_job($service, $window, array $columns = []) {
+        global $wpdb;
+        $table = $wpdb->prefix . 'digispot_sync_jobs';
+        $service = (string) $service;
+        $lock = 'digispot_sync_' . preg_replace('/[^A-Za-z0-9_]/', '', $service);
+        if ('digispot_sync_' === $lock) {
+            return 0;
+        }
+        // Re-entrant on this connection (MySQL 5.7.5+): start_sync may already hold it.
+        $got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock, 5));
+        if ('1' !== (string) $got) {
+            return 0;
+        }
+        try {
+            $running = $wpdb->get_var($wpdb->prepare(
+                "SELECT id FROM {$table} WHERE job_type = %s AND status = 'running' LIMIT 1",
+                $service
+            ));
+            if ($running) {
+                return 0;
+            }
+            $data = array_merge(
+                $columns,
+                [
+                    'job_type' => $service,
+                    'window_type' => $window,
+                    'status' => 'running',
+                    'started_at' => self::site_mysql_now(),
+                ]
+            );
+            $formats = [];
+            foreach ($data as $value) {
+                $formats[] = is_int($value) ? '%d' : '%s';
+            }
+            $ok = $wpdb->insert($table, $data, $formats);
+            if (false === $ok) {
+                Digispot_Logger::error('Digispot: failed to claim sync job for ' . $service . ' — ' . $wpdb->last_error);
+                return 0;
+            }
+            return (int) $wpdb->insert_id;
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
     private $sync_service;
     private $jobs_table;
     private $metrics_table;
@@ -45,12 +136,41 @@ class Digispot_Intelligent_Sync_Manager {
      * @return array|WP_Error
      */
     public function start_sync($service, $window = '7d') {
+        global $wpdb;
+        // Hold the same per-service lock as claim_running_job for the whole
+        // check (stale fail, paused resume, or insert) so two callers cannot
+        // both pass get_running_job before either inserts. GET_LOCK is
+        // re-entrant; claim_running_job releases one level, this releases the last.
+        $lock = 'digispot_sync_' . preg_replace('/[^A-Za-z0-9_]/', '', (string) $service);
+        $got = $wpdb->get_var($wpdb->prepare('SELECT GET_LOCK(%s, %d)', $lock, 5));
+        if ('1' !== (string) $got) {
+            return new WP_Error(
+                'sync_in_progress',
+                __('Another sync for this service is starting. Try again in a moment.', 'digispot-ai')
+            );
+        }
+        try {
+            return $this->start_sync_locked($service, $window);
+        } finally {
+            $wpdb->get_var($wpdb->prepare('SELECT RELEASE_LOCK(%s)', $lock));
+        }
+    }
+
+    /**
+     * Start or resume a sync job. Caller must hold the service GET_LOCK.
+     *
+     * @param string $service gsc|ga4|gbp
+     * @param string $window today|7d|30d
+     * @return array|WP_Error
+     */
+    private function start_sync_locked($service, $window = '7d') {
         // Check for existing running job (mutex)
         $existing_job = $this->get_running_job($service);
 
         if ($existing_job) {
             // Check if job is stale (stuck)
-            $started = strtotime($existing_job['started_at']);
+            // started_at is site time (current_time('mysql')); compare in UTC.
+            $started = strtotime(get_gmt_from_date($existing_job['started_at']) . ' UTC');
             $elapsed = time() - $started;
 
             if ($elapsed > self::LOCK_TIMEOUT) {
@@ -61,7 +181,7 @@ class Digispot_Intelligent_Sync_Manager {
                 $remaining = ceil((self::LOCK_TIMEOUT - $elapsed) / 60);
                 return new WP_Error(
                     'sync_in_progress',
-                    "Sync started {$remaining}m ago is still running. It will auto-timeout in {$remaining}m if stuck.",
+                    sprintf( /* translators: 1: minutes since the sync started, 2: minutes until it times out */ __( 'Sync started %1$sm ago is still running. It will auto-timeout in %2$sm if stuck.', 'digispot-ai' ), max(0, (int) round($elapsed / 60)), $remaining ),
                     [
                         'job_id' => $existing_job['id'],
                         'progress' => $this->get_job_progress($existing_job['id']),
@@ -83,7 +203,7 @@ class Digispot_Intelligent_Sync_Manager {
                 $wait_time = $this->get_wait_time($paused_job['id']);
                 return new WP_Error(
                     'rate_limited',
-                    "Rate limited. Sync will auto-resume in {$wait_time}.",
+                    sprintf( /* translators: %s: wait time */ __( 'Rate limited. Sync will auto-resume in %s.', 'digispot-ai' ), $wait_time ),
                     ['retry_after' => $wait_time, 'job_id' => $paused_job['id']]
                 );
             }
@@ -104,26 +224,23 @@ class Digispot_Intelligent_Sync_Manager {
         $total_urls = count($urls);
 
         if ($total_urls === 0) {
-            return new WP_Error('no_urls', 'No published pages/posts found');
+            return new WP_Error('no_urls', __( 'No published pages/posts found', 'digispot-ai' ));
         }
 
-        // Create job record
-        $wpdb->insert(
-            $this->jobs_table,
-            [
-                'job_type' => $service,
-                'window_type' => $window,
-                'status' => 'running',
-                'target_urls' => json_encode($urls),
-                'total' => $total_urls,
-                'processed' => 0,
-                'pages_synced' => 0,
-                'started_at' => current_time('mysql')
-            ],
-            ['%s', '%s', '%s', '%s', '%d', '%d', '%d', '%s']
-        );
+        // Claim the single running row for this service (GET_LOCK + conditional insert).
+        $job_id = self::claim_running_job($service, $window, [
+            'target_urls' => json_encode($urls),
+            'total' => $total_urls,
+            'processed' => 0,
+            'pages_synced' => 0,
+        ]);
 
-        $job_id = $wpdb->insert_id;
+        if (!$job_id) {
+            return new WP_Error(
+                'sync_in_progress',
+                __('Sync is already running for this service.', 'digispot-ai')
+            );
+        }
 
         Digispot_Logger::info( "Digispot: Created sync job ID: $job_id ($service/$window) - {$total_urls} URLs to process" );
 
@@ -146,7 +263,7 @@ class Digispot_Intelligent_Sync_Manager {
         );
 
         if (!$job) {
-            return new WP_Error('job_not_found', 'Sync job not found');
+            return new WP_Error('job_not_found', __( 'Sync job not found', 'digispot-ai' ));
         }
 
         $all_urls = json_decode($job['target_urls'], true);
@@ -228,7 +345,7 @@ class Digispot_Intelligent_Sync_Manager {
                 $status = isset($error_data['status']) ? (int) $error_data['status'] : 0;
                 $body = isset($error_data['body']) ? $error_data['body'] : '';
                 if (Digispot_Google_API_Client::is_rate_limited_response($status, $body)) {
-                    return new WP_Error('rate_limited', 'Google API rate limit exceeded. Try again in 15 minutes.', $error_data);
+                    return new WP_Error('rate_limited', __( 'Google API rate limit exceeded. Try again in 15 minutes.', 'digispot-ai' ), $error_data);
                 }
                 return $result;
             }
@@ -486,7 +603,7 @@ class Digispot_Intelligent_Sync_Manager {
         );
 
         // Use paused_at if available, otherwise fall back to started_at
-        $reference_time = $job['paused_at'] ? strtotime($job['paused_at']) : strtotime($job['started_at']);
+        $reference_time = strtotime(get_gmt_from_date($job['paused_at'] ? $job['paused_at'] : $job['started_at']) . ' UTC'); // Site time → UTC.
         $elapsed = time() - $reference_time;
         $remaining = max(0, self::RATE_LIMIT_WAIT - $elapsed);
 

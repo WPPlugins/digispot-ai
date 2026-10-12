@@ -1,6 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Search, AlertCircle, RefreshCw, TrendingUp, TrendingDown, ExternalLink, Info } from 'lucide-react';
 import * as googleApi from '../../api/googleApi';
+import { useKeywordVolumes } from '../keywords/useKeywordVolumes';
+import { formatVolume, normalizeKeyword } from '../../api/keywordPulseApi';
+import { decodeEntities } from '../../lib/utils';
+import { TrackKeywordButton } from '../keywords/TrackKeywordButton';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface TopKeywordsTableProps {
   limit?: number;
@@ -15,6 +20,10 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
   const [sortField, setSortField] = useState<'clicks' | 'impressions' | 'ctr' | 'position'>('clicks');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('desc');
   const [searchTerm, setSearchTerm] = useState('');
+  // Digispot demand (free) beside GSC impressions: impressions ≈ your share of the searches.
+  const volumes = useKeywordVolumes(data.map((k) => k.query));
+  // Only worth a column when at least one query has an exact dataset row (batch = exact matches only).
+  const showVolume = volumes.connected && Object.values(volumes.byKeyword).some((m) => m !== null);
 
   useEffect(() => {
     loadData();
@@ -29,7 +38,7 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
       const response = await googleApi.getGSCTopKeywords('7d', limit);
       setData(response.keywords);
     } catch (err: any) {
-      setError(err.message || 'Failed to load keywords');
+      setError(err.message || __('Failed to load keywords', 'digispot-ai'));
     } finally {
       setLoading(false);
     }
@@ -64,10 +73,10 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
 
   if (loading) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="flex items-center justify-center h-64">
           <RefreshCw className="animate-spin text-blue-600" size={32} />
-          <span className="ml-3 text-gray-600">Loading keywords...</span>
+          <span className="ml-3 text-gray-600">{__('Loading keywords...', 'digispot-ai')}</span>
         </div>
       </div>
     );
@@ -75,11 +84,11 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
 
   if (error) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card">
         <div className="p-4 border-b border-gray-200">
           <div className="flex items-center">
             <Search size={20} className="text-blue-600 mr-2" />
-            <h3 className="text-base font-semibold text-gray-900">Top Keywords</h3>
+            <h3 className="text-base font-semibold text-gray-900">{__('Top Keywords', 'digispot-ai')}</h3>
           </div>
         </div>
         <div className="p-6">
@@ -94,21 +103,20 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
 
   if (data.length === 0 && !loading) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card">
         <div className="p-4 border-b border-gray-200">
           <div className="flex items-center">
             <Search size={20} className="text-blue-600 mr-2" />
-            <h3 className="text-base font-semibold text-gray-900">Top Keywords</h3>
+            <h3 className="text-base font-semibold text-gray-900">{__('Top Keywords', 'digispot-ai')}</h3>
           </div>
         </div>
         <div className="flex flex-col items-center justify-center py-12 text-center px-6">
           <div className="w-16 h-16 bg-gray-100 rounded-full flex items-center justify-center mb-4">
             <Search size={32} className="text-gray-400" />
           </div>
-          <p className="text-gray-900 font-medium mb-1">No keyword rankings yet</p>
+          <p className="text-gray-900 font-medium mb-1">{__('No keyword rankings yet', 'digispot-ai')}</p>
           <p className="text-sm text-gray-500 max-w-md">
-            Your pages haven't ranked for any search queries yet, or haven't received clicks.
-            Check back after Google indexes your content and it starts appearing in search results.
+            {__('Your pages haven\'t ranked for any search queries yet, or haven\'t received clicks. Check back after Google indexes your content and it starts appearing in search results.', 'digispot-ai')}
           </p>
         </div>
       </div>
@@ -116,16 +124,16 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card">
       <div className="p-4 border-b border-gray-200">
         <div className="flex items-center justify-between">
           <div className="flex items-center">
             <Search size={20} className="text-blue-600 mr-2" />
-            <h3 className="text-base font-semibold text-gray-900">Top Keywords</h3>
-            <span className="ml-2 text-xs text-gray-500">({sortedData.length} keywords)</span>
+            <h3 className="text-base font-semibold text-gray-900">{__('Top Keywords', 'digispot-ai')}</h3>
+            <span className="ml-2 text-xs text-gray-500">{sprintf(_x('(%s keywords)', '%s: sorted data count', 'digispot-ai'), sortedData.length)}</span>
             <span
               className="ml-1.5 inline-flex"
-              title="Always shows the last 7 days — Google Search Console doesn't provide keyword-level data for longer windows."
+              title={__('Always shows the last 7 days — Google Search Console doesn\'t provide keyword-level data for longer windows.', 'digispot-ai')}
             >
               <Info size={13} className="text-gray-400" />
             </span>
@@ -133,10 +141,10 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
           <div className="relative">
             <input
               type="search"
-              placeholder="Search keywords..."
+              placeholder={__('Search keywords...', 'digispot-ai')}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              aria-label="Search keywords"
+              aria-label={__('Search keywords', 'digispot-ai')}
               className="digispot-search-input-trailing px-3 py-1.5 text-xs border border-gray-300 rounded-md focus:ring-1 focus:ring-blue-500 focus:border-blue-500"
             />
             <Search size={14} className="pointer-events-none absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -149,14 +157,14 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
           <thead className="bg-gray-50 border-b border-gray-200">
             <tr>
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-700">
-                Keyword
+                {__('Keyword', 'digispot-ai')}
               </th>
               <th
                 className="text-right px-4 py-3 text-xs font-semibold text-gray-700 cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('clicks')}
               >
                 <div className="flex items-center justify-end">
-                  Clicks
+                  {__('Clicks', 'digispot-ai')}
                   {sortField === 'clicks' && (
                     sortDirection === 'desc' ? <TrendingDown size={12} className="ml-1" /> : <TrendingUp size={12} className="ml-1" />
                   )}
@@ -167,18 +175,26 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                 onClick={() => handleSort('impressions')}
               >
                 <div className="flex items-center justify-end">
-                  Impressions
+                  {__('Impressions', 'digispot-ai')}
                   {sortField === 'impressions' && (
                     sortDirection === 'desc' ? <TrendingDown size={12} className="ml-1" /> : <TrendingUp size={12} className="ml-1" />
                   )}
                 </div>
               </th>
+              {showVolume && (
+                <th
+                  className="text-right px-4 py-3 text-xs font-semibold text-gray-700"
+                  title={__('Monthly searches in your market (Digispot estimate). Compare with your 7-day impressions to see how much of the demand you already reach.', 'digispot-ai')}
+                >
+                  Demand/mo
+                </th>
+              )}
               <th
                 className="text-right px-4 py-3 text-xs font-semibold text-gray-700 cursor-pointer hover:bg-gray-100"
                 onClick={() => handleSort('ctr')}
               >
                 <div className="flex items-center justify-end">
-                  CTR
+                  {__('CTR', 'digispot-ai')}
                   {sortField === 'ctr' && (
                     sortDirection === 'desc' ? <TrendingDown size={12} className="ml-1" /> : <TrendingUp size={12} className="ml-1" />
                   )}
@@ -189,29 +205,32 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                 onClick={() => handleSort('position')}
               >
                 <div className="flex items-center justify-end">
-                  Position
+                  {__('Position', 'digispot-ai')}
                   {sortField === 'position' && (
                     sortDirection === 'desc' ? <TrendingDown size={12} className="ml-1" /> : <TrendingUp size={12} className="ml-1" />
                   )}
                 </div>
               </th>
               <th className="text-left px-4 py-3 text-xs font-semibold text-gray-700">
-                Top Pages
+                {__('Top Pages', 'digispot-ai')}
               </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
             {sortedData.length === 0 ? (
               <tr>
-                <td colSpan={6} className="px-4 py-8 text-center text-gray-500">
-                  {searchTerm ? 'No keywords match your search' : 'No keywords found'}
+                <td colSpan={showVolume ? 7 : 6} className="px-4 py-8 text-center text-gray-500">
+                  {searchTerm ? __('No keywords match your search', 'digispot-ai') : __('No keywords found', 'digispot-ai')}
                 </td>
               </tr>
             ) : (
               sortedData.map((keyword, idx) => (
                 <tr key={idx} className="hover:bg-gray-50 transition-colors">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-gray-900">{keyword.query}</div>
+                    <div className="flex items-center gap-2">
+                      <span className="font-medium text-gray-900">{keyword.query}</span>
+                      <TrackKeywordButton keyword={keyword.query} source="suggested" />
+                    </div>
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-gray-900">
                     {(keyword.clicks ?? 0).toLocaleString()}
@@ -219,6 +238,11 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                   <td className="px-4 py-3 text-right text-gray-600">
                     {(keyword.impressions ?? 0).toLocaleString()}
                   </td>
+                  {showVolume && (
+                    <td className="px-4 py-3 text-right tabular-nums text-gray-700">
+                      {formatVolume(volumes.byKeyword[normalizeKeyword(keyword.query)])}
+                    </td>
+                  )}
                   <td className="px-4 py-3 text-right text-gray-600">
                     {keyword.ctr.toFixed(2)}%
                   </td>
@@ -243,7 +267,7 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                           className="flex items-center text-xs text-blue-600 hover:text-blue-800"
                         >
                           <span className="truncate max-w-[200px]">
-                            {page.title || page.url}
+                            {decodeEntities(page.title || '') || page.url}
                           </span>
                           <ExternalLink size={10} className="ml-1 flex-shrink-0" />
                           <span className="ml-1 text-gray-400">#{page.position.toFixed(0)}</span>
@@ -251,7 +275,7 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                       ))}
                       {keyword.pages.length > 2 && (
                         <span className="text-xs text-gray-500">
-                          +{keyword.pages.length - 2} more
+                          {sprintf(_x('+%s more', '%s: pages count', 'digispot-ai'), keyword.pages.length - 2)}
                         </span>
                       )}
                     </div>

@@ -125,3 +125,45 @@
     scrollbar-width: none;  /* Firefox */
   }
 }
+
+/* Feature highlights and load progress. Highlight effects are short and play a
+   fixed number of times; only the progress bar moves for as long as data loads.
+   Reduced-motion users get none of it. */
+@keyframes ds-ping {
+  75%, 100% { transform: scale(2.2); opacity: 0; }
+}
+@keyframes ds-sheen {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(100%); }
+}
+@keyframes ds-glow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(32, 95, 151, 0); }
+  50% { box-shadow: 0 0 0 6px rgba(32, 95, 151, 0.12); }
+}
+@keyframes ds-fade-up {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes ds-progress-shine {
+  from { background-position: -200px 0; }
+  to { background-position: 200px 0; }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  #digispot-ai-app .ds-ping-twice { animation: ds-ping 1.4s cubic-bezier(0, 0, 0.2, 1) 0.6s 2; }
+  #digispot-ai-app .ds-sheen::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.85), transparent);
+    animation: ds-sheen 1.6s ease-out 0.4s 1 both;
+    pointer-events: none;
+  }
+  #digispot-ai-app .ds-glow-once { animation: ds-glow 1.8s ease-in-out 0.8s 2; }
+  #digispot-ai-app .ds-fade-up { animation: ds-fade-up 0.35s ease-out both; }
+  #digispot-ai-app .ds-progress-fill {
+    background-size: 200px 100%;
+    background-image: linear-gradient(90deg, #3c79b3, #205f97 40%, #a0c0df 50%, #205f97 60%, #1b5589);
+    animation: ds-progress-shine 1.2s linear infinite;
+  }
+}

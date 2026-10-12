@@ -1,4 +1,5 @@
-import { getAPIBase, getDefaultHeaders } from './apiConfig';
+import { getApi } from './getApi';
+import { _x, sprintf } from '@wordpress/i18n';
 
 export type PageType = 'homepage' | 'service_page' | 'about_page' | 'contact_page';
 
@@ -45,6 +46,15 @@ export interface GeneratePageResult {
   };
 }
 
+/** A generator failure with the server's failure code (e.g. `not_configured`). */
+export class GenerationError extends Error {
+  code?: string;
+  constructor(message: string, code?: string) {
+    super(message);
+    this.code = code;
+  }
+}
+
 /**
  * Generate an Elementor page via the backend AI generator.
  * POST /digispot-ai/v1/elementor/generate — see class-elementor-integration.php.
@@ -53,24 +63,22 @@ export interface GeneratePageResult {
  * URL is correct under both pretty and plain permalinks.
  */
 export async function generatePage(payload: GeneratePageRequest): Promise<GeneratePageResult> {
-  const response = await fetch(`${getAPIBase()}/elementor/generate`, {
-    method: 'POST',
-    headers: getDefaultHeaders(),
-    body: JSON.stringify(payload),
-  });
+  const response = await getApi('/elementor/generate', { method: 'POST', body: JSON.stringify(payload) });
 
   // The endpoint returns a WP_Error (JSON { code, message, data:{status} }) on
   // failure — surface its message so the UI can show something actionable
   // (e.g. "DigiSpot AI not configured. Please add your API key in Settings.").
   if (!response.ok) {
-    let message = `Generation failed (${response.status})`;
+    let message = sprintf(_x('Generation failed (%s)', '%s: status', 'digispot-ai'), response.status);
+    let code: string | undefined;
     try {
       const err = await response.json();
       if (err?.message) message = err.message;
+      if (typeof err?.data?.code === 'string') code = err.data.code;
     } catch {
       /* non-JSON error body — keep the status-based message */
     }
-    throw new Error(message);
+    throw new GenerationError(message, code);
   }
 
   return response.json();

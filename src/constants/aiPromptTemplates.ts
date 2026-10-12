@@ -8,6 +8,7 @@
  * Legacy getFilledPrompt remains for schema-markup freeform until callers migrate.
  */
 
+import { __ } from '@wordpress/i18n';
 export interface AIPromptTemplate {
   id: string;
   name: string;
@@ -27,8 +28,8 @@ const empty = { systemPrompt: '', userPromptTemplate: '' };
 export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   'meta-title': {
     id: 'meta-title',
-    name: 'Generate Meta Title',
-    description: 'Generate SEO-optimized meta title (≤60 characters)',
+    name: __('Generate Meta Title', 'digispot-ai'),
+    description: __('Generate SEO-optimized meta title (≤60 characters)', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 120,
@@ -36,8 +37,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'meta-description': {
     id: 'meta-description',
-    name: 'Generate Meta Description',
-    description: 'Generate SEO-optimized meta description (≤155 characters)',
+    name: __('Generate Meta Description', 'digispot-ai'),
+    description: __('Generate SEO-optimized meta description (≤155 characters)', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 200,
@@ -45,8 +46,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'h1-tag': {
     id: 'h1-tag',
-    name: 'Generate H1 Heading',
-    description: 'Generate a single H1 that matches page intent and focus keyword',
+    name: __('Generate H1 Heading', 'digispot-ai'),
+    description: __('Generate a single H1 that matches page intent and focus keyword', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 100,
@@ -54,8 +55,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'focus-keyword': {
     id: 'focus-keyword',
-    name: 'Suggest Focus Keyword',
-    description: 'Suggest one primary page-target keyword',
+    name: __('Suggest Focus Keyword', 'digispot-ai'),
+    description: __('Suggest one primary page-target keyword', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 80,
@@ -63,8 +64,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'content-rephrase': {
     id: 'content-rephrase',
-    name: 'Rephrase Content',
-    description: 'Rephrase content while maintaining meaning and SEO value',
+    name: __('Rephrase Content', 'digispot-ai'),
+    description: __('Rephrase content while maintaining meaning and SEO value', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 500,
@@ -72,8 +73,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'content-expand': {
     id: 'content-expand',
-    name: 'Expand Content',
-    description: 'Expand short content to meet minimum length requirements',
+    name: __('Expand Content', 'digispot-ai'),
+    description: __('Expand short content to meet minimum length requirements', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 1000,
@@ -81,8 +82,8 @@ export const AI_PROMPT_TEMPLATES: Record<string, AIPromptTemplate> = {
   },
   'schema-markup': {
     id: 'schema-markup',
-    name: 'Generate Schema Markup',
-    description: 'Deprecated — use Schema AI filler. Legacy freeform JSON-LD only.',
+    name: __('Generate Schema Markup', 'digispot-ai'),
+    description: __('Deprecated — use Schema AI filler. Legacy freeform JSON-LD only.', 'digispot-ai'),
     systemPrompt: `You are a structured data expert. Generate valid JSON-LD schema markup following schema.org standards.
 Rules: appropriate @type; required properties; valid JSON; no comments.`,
     userPromptTemplate: `Generate schema markup for this page:
@@ -98,8 +99,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'alt-text': {
     id: 'alt-text',
-    name: 'Generate Image Alt Text',
-    description: 'Suggest alt text from filename and page context (no vision)',
+    name: __('Generate Image Alt Text', 'digispot-ai'),
+    description: __('Suggest alt text from filename and page context (no vision)', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 60,
@@ -107,8 +108,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'og-title': {
     id: 'og-title',
-    name: 'Generate Open Graph Title',
-    description: 'Generate social media share title',
+    name: __('Generate Open Graph Title', 'digispot-ai'),
+    description: __('Generate social media share title', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 80,
@@ -116,8 +117,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'og-description': {
     id: 'og-description',
-    name: 'Generate Open Graph Description',
-    description: 'Generate social media share description',
+    name: __('Generate Open Graph Description', 'digispot-ai'),
+    description: __('Generate social media share description', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 120,
@@ -125,8 +126,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'slug-optimization': {
     id: 'slug-optimization',
-    name: 'Optimize URL Slug',
-    description: 'Create SEO-friendly URL slug',
+    name: __('Optimize URL Slug', 'digispot-ai'),
+    description: __('Create SEO-friendly URL slug', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 30,
@@ -134,8 +135,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'bulk-meta-title': {
     id: 'bulk-meta-title',
-    name: 'Bulk Generate Meta Titles',
-    description: 'Generate meta titles for multiple pages (itemized via meta-title)',
+    name: __('Bulk Generate Meta Titles', 'digispot-ai'),
+    description: __('Generate meta titles for multiple pages (itemized via meta-title)', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 120,
@@ -143,8 +144,8 @@ Generate ONLY the JSON-LD markup.`,
   },
   'bulk-meta-description': {
     id: 'bulk-meta-description',
-    name: 'Bulk Generate Meta Descriptions',
-    description: 'Generate meta descriptions for multiple pages',
+    name: __('Bulk Generate Meta Descriptions', 'digispot-ai'),
+    description: __('Generate meta descriptions for multiple pages', 'digispot-ai'),
     ...empty,
     responseFormat: 'text',
     maxTokens: 200,

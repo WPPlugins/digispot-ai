@@ -5,6 +5,12 @@ interface ScoreGaugeProps {
   /** Outer diameter in px. Compact default suits dense admin cards. */
   size?: number;
   strokeWidth?: number;
+  /**
+   * Optional rendered diameter as a CSS length (e.g. `clamp(72px, 11vh, 120px)`)
+   * so the dial can grow with the screen. `size`/`strokeWidth` then only set
+   * the ring's proportions (the SVG scales via its viewBox).
+   */
+  diameter?: string;
   label?: string;
 }
 
@@ -20,18 +26,23 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
   score,
   size = 90,
   strokeWidth = 8,
+  diameter,
   label,
 }) => {
   const radius = (size - strokeWidth) / 2;
   const circumference = 2 * Math.PI * radius; // full circle
   const center = size / 2;
+  const box = diameter ?? `${size}px`;
+  // Number scales with the dial so it never crowds the ring at small sizes
+  // or looks lost in a large one.
+  const fontSize = `max(11px, calc(${box} * 0.3))`;
 
   // Un-analyzed state: a muted full ring with N/A centered.
   if (score === null) {
     return (
       <div className="flex flex-col items-center justify-center">
-        <div className="relative" style={{ width: size, height: size }}>
-          <svg width={size} height={size} className="absolute inset-0">
+        <div className="relative" style={{ width: box, height: box }}>
+          <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 h-full w-full">
             <circle
               cx={center}
               cy={center}
@@ -42,7 +53,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
             />
           </svg>
           <div className="absolute inset-0 flex items-center justify-center">
-            <span className="text-sm font-semibold text-gray-400">N/A</span>
+            <span className="font-semibold text-gray-400" style={{ fontSize: `max(11px, calc(${box} * 0.22))` }}>N/A</span>
           </div>
         </div>
         {label && <span className="mt-1.5 text-2xs font-medium uppercase tracking-wide text-gray-500">{label}</span>}
@@ -69,9 +80,9 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
 
   return (
     <div className="flex flex-col items-center justify-center">
-      <div className="relative" style={{ width: size, height: size }}>
+      <div className="relative" style={{ width: box, height: box }}>
         {/* Rotated so the arc starts at 12 o'clock and fills clockwise. */}
-        <svg width={size} height={size} className="absolute inset-0 -rotate-90">
+        <svg viewBox={`0 0 ${size} ${size}`} className="absolute inset-0 h-full w-full -rotate-90">
           {/* Track */}
           <circle
             cx={center}
@@ -96,7 +107,7 @@ export const ScoreGauge: React.FC<ScoreGaugeProps> = ({
           />
         </svg>
         <div className="absolute inset-0 flex items-center justify-center">
-          <span className={`text-2xl font-bold leading-none tabular-nums ${textClass}`}>{display}</span>
+          <span className={`font-bold leading-none tabular-nums ${textClass}`} style={{ fontSize }}>{display}</span>
         </div>
       </div>
       {label && <span className="mt-1.5 text-2xs font-medium uppercase tracking-wide text-gray-500">{label}</span>}

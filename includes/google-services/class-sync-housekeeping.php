@@ -32,6 +32,16 @@ class Digispot_Sync_Housekeeping {
     }
 
     /**
+     * Site-local DATETIME. started_at and paused_at are stored with
+     * current_time('mysql'), not the MySQL session clock. See
+     * Digispot_Intelligent_Sync_Manager::site_mysql_now().
+     */
+    private function site_now() {
+        require_once plugin_dir_path(__FILE__) . 'class-intelligent-sync-manager.php';
+        return Digispot_Intelligent_Sync_Manager::site_mysql_now();
+    }
+
+    /**
      * Register housekeeping cron job
      */
     public function register_housekeeping() {
@@ -93,15 +103,18 @@ class Digispot_Sync_Housekeeping {
      */
     private function clear_stuck_jobs() {
         global $wpdb;
+        $site_now = $this->site_now();
 
-        // Find stuck jobs
+        // Find stuck jobs. Compare site-local started_at to site-local now.
         $stuck_jobs = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT id, job_type, started_at,
-                        TIMESTAMPDIFF(MINUTE, started_at, NOW()) as running_minutes
+                        TIMESTAMPDIFF(MINUTE, started_at, %s) as running_minutes
                  FROM {$this->jobs_table}
                  WHERE status = 'running'
-                   AND TIMESTAMPDIFF(SECOND, started_at, NOW()) > %d",
+                   AND TIMESTAMPDIFF(SECOND, started_at, %s) > %d",
+                $site_now,
+                $site_now,
                 self::STUCK_JOB_THRESHOLD
             ),
             ARRAY_A
@@ -116,11 +129,13 @@ class Digispot_Sync_Housekeeping {
             $wpdb->prepare(
                 "UPDATE {$this->jobs_table}
                  SET status = 'failed',
-                     completed_at = NOW(),
+                     completed_at = %s,
                      error_message = 'Auto-cleared by housekeeping (stuck > %d seconds)'
                  WHERE status = 'running'
-                   AND TIMESTAMPDIFF(SECOND, started_at, NOW()) > %d",
+                   AND TIMESTAMPDIFF(SECOND, started_at, %s) > %d",
+                $site_now,
                 self::STUCK_JOB_THRESHOLD,
+                $site_now,
                 self::STUCK_JOB_THRESHOLD
             )
         );
@@ -148,13 +163,15 @@ class Digispot_Sync_Housekeeping {
         $paused_jobs = $wpdb->get_results(
             $wpdb->prepare(
                 "SELECT id, job_type, paused_at,
-                        TIMESTAMPDIFF(SECOND, paused_at, NOW()) as elapsed_seconds
+                        TIMESTAMPDIFF(SECOND, paused_at, %s) as elapsed_seconds
                  FROM {$this->jobs_table}
                  WHERE status = 'pending'
                    AND paused_at IS NOT NULL
-                   AND TIMESTAMPDIFF(SECOND, paused_at, NOW()) >= %d
+                   AND TIMESTAMPDIFF(SECOND, paused_at, %s) >= %d
                  ORDER BY paused_at ASC
                  LIMIT 5",
+                $this->site_now(),
+                $this->site_now(),
                 self::RATE_LIMIT_WAIT
             ),
             ARRAY_A
@@ -213,14 +230,19 @@ class Digispot_Sync_Housekeeping {
 
         // Jobs stuck in pending WITHOUT paused_at for more than 1 hour are orphaned
         // Jobs WITH paused_at are rate-limited and should NOT be cleaned up
+        $site_now = $this->site_now();
         $orphaned = $wpdb->query(
-            "UPDATE {$this->jobs_table}
-             SET status = 'failed',
-                 completed_at = NOW(),
-                 error_message = 'Auto-cleared by housekeeping (orphaned - no paused_at timestamp)'
-             WHERE status = 'pending'
-               AND paused_at IS NULL
-               AND TIMESTAMPDIFF(HOUR, started_at, NOW()) > 1"
+            $wpdb->prepare(
+                "UPDATE {$this->jobs_table}
+                 SET status = 'failed',
+                     completed_at = %s,
+                     error_message = 'Auto-cleared by housekeeping (orphaned - no paused_at timestamp)'
+                 WHERE status = 'pending'
+                   AND paused_at IS NULL
+                   AND TIMESTAMPDIFF(HOUR, started_at, %s) > 1",
+                $site_now,
+                $site_now
+            )
         );
 
         if ($orphaned > 0) {
@@ -260,6 +282,7 @@ class Digispot_Sync_Housekeeping {
 
         $next_run = wp_next_scheduled('digispot_housekeeping');
 
+        $site_now = $this->site_now();
         $stats = [
             'next_run' => $next_run ? gmdate('Y-m-d H:i:s', $next_run) : 'Not scheduled',
             'next_run_in_seconds' => $next_run ? ($next_run - time()) : null,
@@ -267,7 +290,8 @@ class Digispot_Sync_Housekeeping {
                 $wpdb->prepare(
                     "SELECT COUNT(*) FROM {$this->jobs_table}
                      WHERE status = 'running'
-                       AND TIMESTAMPDIFF(SECOND, started_at, NOW()) > %d",
+                       AND TIMESTAMPDIFF(SECOND, started_at, %s) > %d",
+                    $site_now,
                     self::STUCK_JOB_THRESHOLD
                 )
             ),
@@ -276,7 +300,8 @@ class Digispot_Sync_Housekeeping {
                     "SELECT COUNT(*) FROM {$this->jobs_table}
                      WHERE status = 'pending'
                        AND paused_at IS NOT NULL
-                       AND TIMESTAMPDIFF(SECOND, paused_at, NOW()) >= %d",
+                       AND TIMESTAMPDIFF(SECOND, paused_at, %s) >= %d",
+                    $site_now,
                     self::RATE_LIMIT_WAIT
                 )
             ),
@@ -285,15 +310,19 @@ class Digispot_Sync_Housekeeping {
                     "SELECT COUNT(*) FROM {$this->jobs_table}
                      WHERE status = 'pending'
                        AND paused_at IS NOT NULL
-                       AND TIMESTAMPDIFF(SECOND, paused_at, NOW()) < %d",
+                       AND TIMESTAMPDIFF(SECOND, paused_at, %s) < %d",
+                    $site_now,
                     self::RATE_LIMIT_WAIT
                 )
             ),
             'orphaned_jobs' => $wpdb->get_var(
-                "SELECT COUNT(*) FROM {$this->jobs_table}
-                 WHERE status = 'pending'
-                   AND paused_at IS NULL
-                   AND TIMESTAMPDIFF(HOUR, started_at, NOW()) > 1"
+                $wpdb->prepare(
+                    "SELECT COUNT(*) FROM {$this->jobs_table}
+                     WHERE status = 'pending'
+                       AND paused_at IS NULL
+                       AND TIMESTAMPDIFF(HOUR, started_at, %s) > 1",
+                    $site_now
+                )
             )
         ];
 

@@ -31,6 +31,17 @@ class Digispot_AI_Generator {
 				'error'   => 'Post not found',
 			);
 		}
+		// Only the SEO fields this writes; anything else would be a freeform
+		// prompt spending the site's AI credits.
+		if ( ! $this->get_meta_key( (string) $field ) ) {
+			return array(
+				'success' => false,
+				'error'   => __( 'This field cannot be generated.', 'digispot-ai' ),
+			);
+		}
+		if ( ! current_user_can( 'manage_options' ) ) {
+			unset( $context['custom_prompt'] );
+		}
 
 		// Route through the multi-provider AI Manager. Any configured provider
 		// (OpenAI/Anthropic/Gemini/DeepSeek BYOK, or Digispot managed) handles it.
@@ -47,9 +58,12 @@ class Digispot_AI_Generator {
 				'content'       => mb_substr( $content, 0, 8000 ),
 				'custom_prompt' => $context['custom_prompt'] ?? '',
 			);
-			$value = $manager->run( $field, $ai_context );
+			$value = $manager->run( $field, $ai_context, array( 'language_post_id' => (int) $post_id ) );
 			if ( is_wp_error( $value ) ) {
 				$generated = array( 'success' => false, 'error' => $value->get_error_message() );
+			} elseif ( '' === trim( (string) $value ) ) {
+				// Never save an empty answer over what the page has.
+				$generated = array( 'success' => false, 'error' => __( 'The AI returned an empty answer. Nothing was changed.', 'digispot-ai' ) );
 			} else {
 				$generated = array( 'success' => true, 'value' => $value, 'method' => $manager->selected_provider() );
 			}
@@ -61,7 +75,12 @@ class Digispot_AI_Generator {
 			// Save to post meta
 			$meta_key = $this->get_meta_key( $field );
 			if ( $meta_key ) {
-				update_post_meta( $post_id, $meta_key, $generated['value'] );
+				Digispot_Fix_Log_Recorder::run(
+					array( 'source' => 'ai' ),
+					static function () use ( $post_id, $meta_key, $generated ) {
+						update_post_meta( $post_id, $meta_key, $generated['value'] );
+					}
+				);
 			}
 
 			// Queue re-analysis

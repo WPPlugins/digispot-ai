@@ -1,0 +1,7 @@
+.wp-block-digispot-faq .digispot-faq__item { margin: 0 0 1.25em; }
+.wp-block-digispot-faq .digispot-faq__question { margin: 0 0 .4em; }
+.wp-block-digispot-faq .digispot-faq__answer > :last-child { margin-bottom: 0; }
+.wp-block-digispot-faq details.digispot-faq__item { border-bottom: 1px solid currentColor; border-color: rgba(0, 0, 0, .12); padding: .6em 0; margin: 0; }
+.wp-block-digispot-faq details.digispot-faq__item > summary { cursor: pointer; list-style-position: outside; }
+.wp-block-digispot-faq details.digispot-faq__item > summary .digispot-faq__question { display: inline; font-size: inherit; margin: 0; }
+.wp-block-digispot-faq details.digispot-faq__item .digispot-faq__answer { padding-top: .5em; }

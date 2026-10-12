@@ -37,9 +37,6 @@ class Digispot_Crawl_Logger {
     /** @var string hot (detailed, short-lived) table */
     private $hot_table;
 
-    /** Hard cap on hot rows as a second bound beyond the time window. */
-    const MAX_HOT_ROWS = 20000;
-
     public function __construct() {
         global $wpdb;
         $this->hot_table = $wpdb->prefix . 'digispot_crawl_hot';
@@ -126,12 +123,7 @@ class Digispot_Crawl_Logger {
      * @return array|null matched crawler entry, or null.
      */
     public function match_crawler( $ua ) {
-        foreach ( digispot_crawler_dictionary() as $crawler ) {
-            if ( false !== stripos( $ua, $crawler['ua'] ) ) {
-                return $crawler;
-            }
-        }
-        return null;
+        return digispot_match_crawler( (string) $ua );
     }
 
     /**
@@ -153,6 +145,7 @@ class Digispot_Crawl_Logger {
                  ON DUPLICATE KEY UPDATE
                    hits = hits + 1,
                    last_seen = %s,
+                   verification = IF(ip = VALUES(ip), verification, 'pending'),
                    ip = VALUES(ip),
                    user_agent = VALUES(user_agent)",
                 $bot_id,
@@ -205,23 +198,30 @@ class Digispot_Crawl_Logger {
     /**
      * Best-effort client IP. Default: REMOTE_ADDR only (forwarded headers are
      * spoofable). When the admin has explicitly opted in (they know their proxy
-     * is trustworthy), honor the first X-Forwarded-For / CF-Connecting-IP value.
+     * is trustworthy), honor the address that proxy reports.
      */
     public function client_ip() {
         $remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
 
         if ( get_option( 'digispot_crawl_trust_proxy', false ) ) {
-            if ( ! empty( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) {
-                $cf = trim( sanitize_text_field( wp_unslash( $_SERVER['HTTP_CF_CONNECTING_IP'] ) ) );
-                if ( $this->is_ip( $cf ) ) {
-                    return $cf;
-                }
+            // Proxies named in AI Agent → Guardrails: only their forwarded headers count (not spoofable).
+            $guard = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings() : array();
+            if ( ! empty( $guard['cloudflare'] ) || ! empty( $guard['trusted_proxies'] ) ) {
+                return Digispot_Client_Ip::resolve( (array) ( $guard['trusted_proxies'] ?? array() ), ! empty( $guard['cloudflare'] ) );
+            }
+            // No proxies named. CF-Connecting-IP counts only from a Cloudflare edge,
+            // and X-Forwarded-For only by its last hop (the one the site's own
+            // proxy appended). The first hop is whatever the client sent, so a
+            // fake "Googlebot" sending a Google IP there would read as verified.
+            $cf = Digispot_Client_Ip::resolve( array(), true );
+            if ( '' !== $cf && $cf !== $remote ) {
+                return $cf;
             }
             if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
                 $parts = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-                $first = trim( $parts[0] );
-                if ( $this->is_ip( $first ) ) {
-                    return $first;
+                $last  = trim( (string) end( $parts ) );
+                if ( $this->is_ip( $last ) ) {
+                    return $last;
                 }
             }
         }
@@ -290,11 +290,12 @@ class Digispot_Crawl_Logger {
             UNIQUE KEY bot_path_day (bot_id, path, day),
             KEY day (day),
             KEY bot_id (bot_id),
+            KEY bot_ip (bot_id, ip),
             KEY verification (verification),
             KEY last_seen (last_seen)
         ) {$charset_collate};";
 
-        dbDelta( $sql );
+        Digispot_Database_Helper::delta( $sql );
     }
 
     public function hot_table() {

@@ -14,11 +14,14 @@ if (!defined('ABSPATH')) {
 }
 
 // Load all service classes
+require_once plugin_dir_path(__FILE__) . 'queries/class-google-window.php';
 require_once plugin_dir_path(__FILE__) . 'class-google-api-client.php';
 require_once plugin_dir_path(__FILE__) . 'class-database-installer.php';
 require_once plugin_dir_path(__FILE__) . 'class-sync-orchestrator.php';
 require_once plugin_dir_path(__FILE__) . 'class-sync-housekeeping.php';
 require_once plugin_dir_path(__FILE__) . 'class-rest-api.php';
+require_once plugin_dir_path(__FILE__) . 'class-gsc-index-inspector.php';
+require_once plugin_dir_path(__FILE__) . 'class-google-incidents.php';
 require_once plugin_dir_path(__FILE__) . 'class-dashboard-widgets.php';
 require_once plugin_dir_path(__FILE__) . 'class-page-performance-card.php';
 
@@ -29,7 +32,8 @@ function digispot_google_services_cron_schedules($schedules)
 {
     $schedules['digispot_5min'] = [
         'interval' => 300,
-        'display' => __('Every 5 Minutes (Digispot Housekeeping)', 'digispot-ai')
+        // Translate only once translations may load (schedules can be read early).
+        'display' => did_action('after_setup_theme') ? __('Every 5 Minutes (Digispot Housekeeping)', 'digispot-ai') : 'Every 5 Minutes (Digispot Housekeeping)'
     ];
     return $schedules;
 }
@@ -56,6 +60,12 @@ function digispot_google_services_activate()
     $housekeeping = new Digispot_Sync_Housekeeping();
     $housekeeping->register_housekeeping();
 
+    // Google Search status is public: fetch it right away so a fresh install
+    // shows it within a minute, then hourly via digispot_google_services_ensure_schedules().
+    if (!wp_next_scheduled(Digispot_Google_Incidents::CRON_HOOK)) {
+        wp_schedule_single_event(time() + 30, Digispot_Google_Incidents::CRON_HOOK);
+    }
+
     Digispot_Logger::debug( 'Digispot: Google Services module activated successfully' );
 }
 
@@ -73,6 +83,10 @@ function digispot_google_services_deactivate()
     // Clear housekeeping cron
     $housekeeping = new Digispot_Sync_Housekeeping();
     $housekeeping->unregister_housekeeping();
+
+    // URL-inspection cron (re-scheduled on the next admin load after reactivation)
+    wp_clear_scheduled_hook('digispot_index_inspect');
+    wp_clear_scheduled_hook(Digispot_Google_Incidents::CRON_HOOK);
 
     Digispot_Logger::debug( 'Digispot: Google Services module deactivated (database preserved)' );
 }
@@ -187,76 +201,22 @@ function digispot_google_services_reset_connection_cache()
     digispot_google_service_is_connected(null, true);
 }
 
-/**
- * Add metrics column to posts/pages list table.
- *
- * The "Performance (7d)" column is ONLY displayed if Google Search Console (GSC)
- * or Google Analytics 4 (GA4) is actively connected. If neither is connected,
- * the column is completely omitted.
- */
-function digispot_google_services_add_columns($columns)
-{
-    if (!digispot_google_services_is_gsc_connected() && !digispot_google_services_is_ga4_connected()) {
-        return $columns;
-    }
-
-    $columns['google_metrics'] = 'Performance (7d)';
-    return $columns;
-}
 if (digispot_module_enabled('google_services')) {
-    add_filter('manage_posts_columns', 'digispot_google_services_add_columns');
-    add_filter('manage_pages_columns', 'digispot_google_services_add_columns');
-    add_action('manage_posts_custom_column', 'digispot_google_services_render_column', 10, 2);
-    add_action('manage_pages_custom_column', 'digispot_google_services_render_column', 10, 2);
     add_action('wp_dashboard_setup', 'digispot_google_services_register_dashboard_widgets');
     add_action('add_meta_boxes', 'digispot_google_services_add_meta_box');
     add_action('init', 'digispot_google_services_check_db_version', 5);
     add_action('init', 'digispot_google_services_init_housekeeping');
     add_action('init', 'digispot_google_services_register_sync_hooks');
+    add_action('init', 'digispot_google_services_ensure_schedules', 20);
+    add_action(Digispot_Google_Incidents::CRON_HOOK, array('Digispot_Google_Incidents', 'sync'));
+    // A new audit score changes the pages report's score column.
+    add_action('digispot_seo_analysis_complete', 'digispot_google_services_flush_pages_report');
 }
 
-/**
- * Render metrics column
- */
-function digispot_google_services_render_column($column, $post_id)
+function digispot_google_services_flush_pages_report()
 {
-    if ($column !== 'google_metrics') {
-        return;
-    }
-
-    $gsc_connected = digispot_google_services_is_gsc_connected();
-    $ga4_connected = digispot_google_services_is_ga4_connected();
-
-    if (!$gsc_connected && !$ga4_connected) {
-        return;
-    }
-
-    global $wpdb;
-    $metrics_table = $wpdb->prefix . 'digispot_page_metrics';
-
-    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- table name is built from $wpdb->prefix; all values are bound via $wpdb->prepare().
-    $metrics = $wpdb->get_row($wpdb->prepare(
-        "SELECT gsc_clicks_7d, ga4_sessions_7d, synced_7d_at
-         FROM $metrics_table
-         WHERE post_id = %d",
-        $post_id
-    ), ARRAY_A);
-
-    if ($metrics && !empty($metrics['synced_7d_at'])) {
-        echo '<div style="font-size: 11px;">';
-        if ($gsc_connected) {
-            printf('<div><strong>%d</strong> clicks</div>', (int) ($metrics['gsc_clicks_7d'] ?? 0));
-        }
-        if ($ga4_connected) {
-            printf('<div><strong>%d</strong> sessions</div>', (int) ($metrics['ga4_sessions_7d'] ?? 0));
-        }
-        printf(
-            '<div style="color: #888; margin-top: 2px;">%s</div>',
-            esc_html( human_time_diff(strtotime($metrics['synced_7d_at']), current_time('timestamp')) . ' ago' )
-        );
-        echo '</div>';
-    } else {
-        echo '<span style="color: #888; font-size: 11px;">No data</span>';
+    foreach (Digispot_Google_Window::keys() as $window) {
+        delete_transient('digispot_pages_perf_' . $window);
     }
 }
 
@@ -369,3 +329,25 @@ function digispot_google_services_register_sync_hooks()
 }
 
 // Log initialization — activation/deactivation messages are logged in their hooks.
+
+/**
+ * Keep recurring Google jobs present with the intended recurrence. Activation
+ * never runs on a WordPress.org update, so schedule changes land here. Runs on
+ * admin and cron requests only; the cron option is autoloaded, so it's cheap.
+ */
+function digispot_google_services_ensure_schedules()
+{
+    if (!is_admin() && !wp_doing_cron()) {
+        return;
+    }
+    // Raw GSC + GA4 daily grain: every 12 hours (was once a day at 3 AM).
+    if (wp_get_schedule('digispot_sync_30day') !== 'twicedaily') {
+        wp_clear_scheduled_hook('digispot_sync_30day');
+        wp_schedule_event(time() + 300, 'twicedaily', 'digispot_sync_30day');
+    }
+    // Google Search status feed: hourly (replaces the one-off activation run).
+    if (!wp_get_schedule(Digispot_Google_Incidents::CRON_HOOK)) {
+        wp_clear_scheduled_hook(Digispot_Google_Incidents::CRON_HOOK);
+        wp_schedule_event(time() + 60, 'hourly', Digispot_Google_Incidents::CRON_HOOK);
+    }
+}

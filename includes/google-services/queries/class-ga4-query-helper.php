@@ -14,6 +14,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once __DIR__ . '/class-google-window.php';
+
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-database-helper.php';
 
 class Digispot_GA4_Query_Helper {
@@ -40,8 +42,7 @@ class Digispot_GA4_Query_Helper {
      */
     /** Every window is a slice of the same daily table — no special cases. */
     public static function window_to_days($window) {
-        $map = array('today' => 1, '7d' => 7, '14d' => 14, '30d' => 30, '90d' => 90);
-        return isset($map[$window]) ? $map[$window] : 7;
+        return 'today' === $window ? 1 : Digispot_Google_Window::days($window, 7);
     }
 
     public function get_summary($window = '7d') {

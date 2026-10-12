@@ -3,7 +3,8 @@
  * Step done-states are derived server-side from real signals (audit run, AI
  * provider chosen, site identity set, Google connected).
  */
-import { getAPIBase, getDefaultHeaders } from './apiConfig'
+import { apiJson, apiSend } from './getApi'
+import type { MigrationSource } from './migrationApi'
 
 export interface OnboardingStep {
   id: string
@@ -36,6 +37,8 @@ export interface OnboardingState {
   wizard_step?: number
   complete: boolean
   steps: OnboardingStep[]
+  /** Other SEO plugins with importable data (absent on older servers). */
+  migration_sources?: MigrationSource[]
 }
 
 export type OnboardingUpdate = {
@@ -49,6 +52,8 @@ export type OnboardingUpdate = {
   /** Record that the wizard CTA was shown (wizard prompts only). */
   wizard_shown?: boolean
   migration_done?: boolean
+  /** Record that the import from this source finished. */
+  migration_source_done?: string
   /** Persist Setup Wizard progress (0–4). */
   wizard_step?: number
 }
@@ -88,21 +93,13 @@ export function syncSetupPanelLocalHide(state: OnboardingState) {
 }
 
 export async function getOnboarding(): Promise<OnboardingState> {
-  const res = await fetch(`${getAPIBase()}/onboarding`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`onboarding ${res.status}`)
-  const state = (await res.json()) as OnboardingState
+  const state = await apiJson<OnboardingState>('/onboarding')
   syncSetupPanelLocalHide(state)
   return state
 }
 
 export async function updateOnboarding(body: OnboardingUpdate): Promise<OnboardingState> {
-  const res = await fetch(`${getAPIBase()}/onboarding`, {
-    method: 'POST',
-    headers: getDefaultHeaders(),
-    body: JSON.stringify(body),
-  })
-  if (!res.ok) throw new Error(`onboarding ${res.status}`)
-  const state = (await res.json()) as OnboardingState
+  const state = await apiSend<OnboardingState>('/onboarding', body)
   if (body.wizard_remind_later || body.wizard_suppressed || body.dismissed) {
     broadcastSetupPanelHide()
   }

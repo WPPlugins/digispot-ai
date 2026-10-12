@@ -1,5 +1,3 @@
-import React from 'react';
-
 /** Base shimmer block — matches existing animate-pulse patterns in the app. */
 export function Skeleton({ className = '' }: { className?: string }) {
   return <div className={`animate-pulse rounded-md bg-gray-200/80 ${className}`.trim()} />;
@@ -18,7 +16,7 @@ export function TableSkeleton({
   columns?: number;
 }) {
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
       {showSearch && (
         <div className="p-4 border-b border-gray-200">
           <Skeleton className="h-9 w-full max-w-md" />
@@ -67,7 +65,7 @@ export function ServiceTabSkeleton({ metrics = 4 }: { metrics?: number }) {
       </div>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
         {Array.from({ length: metrics }).map((_, i) => (
-          <div key={i} className="rounded-lg border border-gray-200 bg-white p-4 space-y-2">
+          <div key={i} className="bg-white border border-gray-200 rounded-card shadow-card p-4 space-y-2">
             <Skeleton className="h-3 w-20" />
             <Skeleton className="h-7 w-16" />
             <Skeleton className="h-3 w-24" />

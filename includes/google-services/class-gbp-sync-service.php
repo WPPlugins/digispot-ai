@@ -38,7 +38,7 @@ class Digispot_GBP_Sync_Service {
         // businessprofileperformance scope isn't authorized on this OAuth
         // client's consent screen, so this endpoint always 403s. Short-circuit
         // rather than burn an API call that can never succeed.
-        return new WP_Error('scope_not_authorized', 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized');
+        return new WP_Error('scope_not_authorized', __( 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized', 'digispot-ai' ));
 
         $access_token = $this->oauth->get_access_token('gbp');
         if (is_wp_error($access_token)) {
@@ -46,7 +46,7 @@ class Digispot_GBP_Sync_Service {
         }
 
         if (!$this->location_name) {
-            return new WP_Error('no_location', 'No GBP location selected');
+            return new WP_Error('no_location', __( 'No GBP location selected', 'digispot-ai' ));
         }
 
         $today = gmdate('Y-m-d');
@@ -266,7 +266,7 @@ class Digispot_GBP_Sync_Service {
         // businessprofileperformance scope isn't authorized on this OAuth
         // client's consent screen, so this endpoint always 403s. Short-circuit
         // rather than burn an API call that can never succeed.
-        return new WP_Error('scope_not_authorized', 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized');
+        return new WP_Error('scope_not_authorized', __( 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized', 'digispot-ai' ));
 
         $access_token = $this->oauth->get_access_token('gbp');
         if (is_wp_error($access_token)) {
@@ -435,7 +435,7 @@ class Digispot_GBP_Sync_Service {
         // businessprofileperformance scope isn't authorized on this OAuth
         // client's consent screen, so this endpoint always 403s. Short-circuit
         // rather than burn an API call that can never succeed.
-        return new WP_Error('scope_not_authorized', 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized');
+        return new WP_Error('scope_not_authorized', __( 'GBP performance metrics require the businessprofileperformance scope, which is not yet authorized', 'digispot-ai' ));
 
         Digispot_Logger::debug( 'GBP Sync: Starting 30-day window sync (includes 14d)' );
 
@@ -447,7 +447,7 @@ class Digispot_GBP_Sync_Service {
 
         if (!$this->location_name) {
             Digispot_Logger::error( 'GBP Sync ERROR: No location selected' );
-            return new WP_Error('no_location', 'No GBP location selected');
+            return new WP_Error('no_location', __( 'No GBP location selected', 'digispot-ai' ));
         }
 
         Digispot_Logger::debug( 'GBP Sync: Location = ' . $this->location_name );
@@ -505,14 +505,14 @@ class Digispot_GBP_Sync_Service {
 
         if ($status_code_14d !== 200) {
             Digispot_Logger::error( "GBP Sync ERROR: 14d API returned status $status_code_14d. Body: $body_14d" );
-            return new WP_Error('api_error', "GBP API returned status $status_code_14d", ['body' => $body_14d]);
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code 14d */ __( 'GBP API returned status %s', 'digispot-ai' ), $status_code_14d ), ['body' => $body_14d]);
         }
 
         $data_14d = json_decode($body_14d, true);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
             Digispot_Logger::error( 'GBP Sync ERROR: 14d JSON decode failed - ' . json_last_error_msg() );
-            return new WP_Error('json_error', 'Failed to parse GBP 14d API response');
+            return new WP_Error('json_error', __( 'Failed to parse GBP 14d API response', 'digispot-ai' ));
         }
 
         // Save 14-day data
@@ -570,14 +570,14 @@ class Digispot_GBP_Sync_Service {
 
         if ($status_code_30d !== 200) {
             Digispot_Logger::error( "GBP Sync ERROR: 30d API returned status $status_code_30d. Body: $body_30d" );
-            return new WP_Error('api_error', "GBP API returned status $status_code_30d", ['body' => $body_30d]);
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code 30d */ __( 'GBP API returned status %s', 'digispot-ai' ), $status_code_30d ), ['body' => $body_30d]);
         }
 
         $data_30d = json_decode($body_30d, true);
 
         if (json_last_error() !== JSON_ERROR_NONE) {
             Digispot_Logger::error( 'GBP Sync ERROR: 30d JSON decode failed - ' . json_last_error_msg() );
-            return new WP_Error('json_error', 'Failed to parse GBP 30d API response');
+            return new WP_Error('json_error', __( 'Failed to parse GBP 30d API response', 'digispot-ai' ));
         }
 
         // Save 30-day data

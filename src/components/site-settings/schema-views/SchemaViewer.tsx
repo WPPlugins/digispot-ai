@@ -9,6 +9,7 @@ import { SchemaRawView } from "./SchemaRawView"
 import { SchemaListView } from "./SchemaListView"
 import { SchemaGraphView } from "./SchemaGraphView"
 import type { FormData } from "../types"
+import { __ } from '@wordpress/i18n';
 
 interface SchemaViewerProps {
   formData: FormData
@@ -27,7 +28,7 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
         return JSON.parse(formData.schema_raw_json)
       } catch (error) {
         console.error('Error parsing imported JSON:', error)
-        return { error: 'Invalid JSON format' }
+        return { error: __('Invalid JSON format', 'digispot-ai') }
       }
     }
     // Create professional schema format (same as what's stored in database)
@@ -153,14 +154,14 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
       <div className="mb-8">
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-3">
-            <div className="p-3 bg-gradient-to-br from-blue-600 to-indigo-600 rounded-xl shadow-lg">
-              <CheckCircle2 className="h-6 w-6 text-white" />
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-600">
+              <CheckCircle2 className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-2xl font-bold text-gray-900">Schema Markup</h2>
-              <p className="text-indigo-600 mt-1 font-medium flex items-center gap-2">
-                <CheckCircle2 className="h-4 w-4" />
-                Schema Generated Successfully
+              <h2 className="text-base font-semibold text-gray-900">{__('Schema Markup', 'digispot-ai')}</h2>
+              <p className="text-xs text-indigo-700 mt-0.5 font-medium flex items-center gap-1.5">
+                <CheckCircle2 className="h-3.5 w-3.5" />
+                {__('Schema Generated Successfully', 'digispot-ai')}
               </p>
             </div>
           </div>
@@ -172,7 +173,7 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
               className="hover:bg-indigo-50 hover:border-indigo-300 transition-all duration-200 bg-transparent"
             >
               <Copy className="h-4 w-4 mr-2" />
-              Copy JSON-LD
+              {__('Copy JSON-LD', 'digispot-ai')}
             </Button>
             <Button
               onClick={onEdit}
@@ -180,7 +181,7 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
               className="hover:bg-blue-50 hover:border-blue-300 transition-all duration-200 bg-transparent"
             >
               <Edit3 className="h-4 w-4 mr-2" />
-              Edit Schema
+              {__('Edit Schema', 'digispot-ai')}
             </Button>
           </div>
         </div>
@@ -188,25 +189,25 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
 
       <Card className="border-0 shadow-lg bg-white/80 backdrop-blur-sm">
         <CardHeader className="pb-4">
-          <CardTitle className="text-lg font-semibold text-gray-900">Schema Visualization</CardTitle>
-          <CardDescription className="text-gray-600">View your structured data in different formats</CardDescription>
+          <CardTitle className="text-lg font-semibold text-gray-900">{__('Schema Visualization', 'digispot-ai')}</CardTitle>
+          <CardDescription className="text-gray-600">{__('View your structured data in different formats', 'digispot-ai')}</CardDescription>
         </CardHeader>
         <CardContent>
           <Tabs value={activeView} onValueChange={setActiveView} className="w-full">
             <TabsList className={`grid w-full mb-6 ${isImported ? 'grid-cols-1' : 'grid-cols-3'}`}>
               <TabsTrigger value="raw" className="flex items-center gap-2">
                 <Code2 className="h-4 w-4" />
-                Raw Mode
+                {__('Raw Mode', 'digispot-ai')}
               </TabsTrigger>
               {!isImported && (
                 <>
                   <TabsTrigger value="list" className="flex items-center gap-2">
                     <List className="h-4 w-4" />
-                    List View
+                    {__('List View', 'digispot-ai')}
                   </TabsTrigger>
                   <TabsTrigger value="graph" className="flex items-center gap-2">
                     <Network className="h-4 w-4" />
-                    Graph View
+                    {__('Graph View', 'digispot-ai')}
                   </TabsTrigger>
                 </>
               )}
@@ -219,10 +220,9 @@ export function SchemaViewer({ formData, onEdit }: SchemaViewerProps) {
                   <div className="flex items-start gap-3">
                     <Code2 className="h-5 w-5 text-blue-600 mt-0.5" />
                     <div>
-                      <h4 className="font-medium text-blue-800 mb-1">Imported JSON-LD Schema</h4>
+                      <h4 className="font-medium text-blue-800 mb-1">{__('Imported JSON-LD Schema', 'digispot-ai')}</h4>
                       <p className="text-sm text-blue-700">
-                        List View and Graph View are only available for schemas created using our guided form. 
-                        Your imported schema is displayed exactly as provided in Raw Mode.
+                        {__('List View and Graph View are only available for schemas created using our guided form. Your imported schema is displayed exactly as provided in Raw Mode.', 'digispot-ai')}
                       </p>
                     </div>
                   </div>

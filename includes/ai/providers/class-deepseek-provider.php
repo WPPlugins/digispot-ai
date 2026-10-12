@@ -68,7 +68,7 @@ class Digispot_DeepSeek_Provider extends Digispot_AI_Provider_Base {
             $text = (string) ( $message['reasoning_content'] ?? '' );
         }
         if ( '' === trim( $text ) ) {
-            return new WP_Error( 'ai_bad_response', 'DeepSeek: empty response.' );
+            return new WP_Error( 'ai_bad_response', __( 'DeepSeek: empty response.', 'digispot-ai' ) );
         }
         return trim( $text );
     }

@@ -41,6 +41,10 @@ function digispot_create_local_seo_table() {
         google_business_profile_url varchar(500) DEFAULT NULL,
         google_maps_url varchar(500) DEFAULT NULL,
         google_place_id varchar(255) DEFAULT NULL,
+        service_mode varchar(20) NOT NULL DEFAULT 'storefront',
+        areas_served text NULL,
+        services text NULL,
+        audience varchar(255) NOT NULL DEFAULT '',
         created_at datetime DEFAULT CURRENT_TIMESTAMP,
         updated_at datetime DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
         PRIMARY KEY (id),
@@ -51,6 +55,54 @@ function digispot_create_local_seo_table() {
     dbDelta($sql);
 }
 
+require_once __DIR__ . '/local-seo/class-business-profile.php';
+add_action('init', array('Digispot_Business_Profile', 'maybe_upgrade'), 5);
+add_action('rest_api_init', array('Digispot_Business_Profile', 'register_routes'));
+
+/**
+ * Local SEO locations for pickers (id => business name), plus the one the
+ * site-wide schema entity uses. A page can name another location as its
+ * branch (post meta _digispot_local_location; see Digispot_Schema_Renderer).
+ *
+ * @return array{list: array<int,string>, site: int}
+ */
+function digispot_local_locations() {
+    static $cache = null;
+    if (null !== $cache) {
+        return $cache;
+    }
+    global $wpdb;
+    $cache = array('list' => array(), 'site' => 0);
+    $table = $wpdb->prefix . 'digispot_local_seo_data';
+    if ($table !== $wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table))) {
+        return $cache;
+    }
+    // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+    foreach ((array) $wpdb->get_results("SELECT id, business_name FROM {$table} ORDER BY id ASC", ARRAY_A) as $row) {
+        $cache['list'][(int) $row['id']] = html_entity_decode((string) $row['business_name'], ENT_QUOTES, 'UTF-8');
+    }
+    $config = get_option('digispot_schema_config');
+    if (is_array($config) && 'local-seo' === ($config['schema_source'] ?? '')) {
+        $cache['site'] = (int) ($config['local_seo_profile_id'] ?? 0);
+    }
+    return $cache;
+}
+
+/**
+ * Save (or clear, with 0) the branch location a page represents.
+ *
+ * @param int $post_id     Post ID
+ * @param int $location_id Local SEO profile id; 0 = site default
+ */
+function digispot_set_page_location($post_id, $location_id) {
+    $location_id = (int) $location_id;
+    if ($location_id > 0 && isset(digispot_local_locations()['list'][$location_id])) {
+        update_post_meta($post_id, '_digispot_local_location', $location_id);
+    } else {
+        delete_post_meta($post_id, '_digispot_local_location');
+    }
+}
+
 /**
  * Get all local SEO data for a user
  */
@@ -59,26 +111,13 @@ function digispot_get_local_seo_data($user_id) {
     
     $table_name = $wpdb->prefix . 'digispot_local_seo_data';
     
-    $results = $wpdb->get_results(
-        $wpdb->prepare(
-            "SELECT * FROM $table_name WHERE user_id = %d ORDER BY created_at DESC",
-            $user_id
-        ),
-        ARRAY_A
-    );
+    // Site-wide: every admin manages the same business locations ($user_id kept for callers).
+    $results = $wpdb->get_results("SELECT * FROM $table_name ORDER BY created_at DESC", ARRAY_A); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name only.
+
     
     if ($results) {
-        // Prefer the live renderer config; fall back to the legacy option.
-        $site_profile_id = 0;
-        $config = get_option('digispot_schema_config', array());
-        if (is_array($config)
-            && ($config['schema_source'] ?? '') === 'local-seo'
-            && ! empty($config['local_seo_profile_id'])
-        ) {
-            $site_profile_id = (int) $config['local_seo_profile_id'];
-        } else {
-            $site_profile_id = (int) get_option('_digispot_site_schema_record_id', 0);
-        }
+        // The live renderer config is the one source of truth for "primary".
+        $site_profile_id = digispot_local_seo_primary_id();
 
         $formatted_results = array();
         foreach ($results as $result) {
@@ -103,6 +142,10 @@ function digispot_get_local_seo_data($user_id) {
                 'googleBusinessProfileUrl' => $result['google_business_profile_url'] ?? '',
                 'googleMapsUrl' => $result['google_maps_url'] ?? '',
                 'googlePlaceId' => $result['google_place_id'] ?? '',
+                'serviceMode' => Digispot_Business_Profile::sanitize_service_mode($result['service_mode'] ?? 'storefront'),
+                'areasServed' => json_decode((string) ($result['areas_served'] ?? ''), true) ?: array(),
+                'services' => json_decode((string) ($result['services'] ?? ''), true) ?: array(),
+                'audience' => (string) ($result['audience'] ?? ''),
                 'createdAt' => $result['created_at'],
                 'updatedAt' => $result['updated_at'],
                 'isSiteSchema' => ((int) $result['id'] === $site_profile_id),
@@ -127,24 +170,47 @@ function digispot_save_local_seo_data($data, $user_id) {
     $db_data = array(
         'user_id' => $user_id,
         'business_name' => sanitize_text_field($data['businessName']),
-        'street_address' => sanitize_textarea_field($data['streetAddress']),
-        'city' => sanitize_text_field($data['city']),
-        'state_province' => sanitize_text_field($data['stateProvince']),
-        'country' => sanitize_text_field($data['country']),
+        'street_address' => sanitize_textarea_field($data['streetAddress'] ?? ''),
+        'city' => sanitize_text_field($data['city'] ?? ''),
+        'state_province' => sanitize_text_field($data['stateProvince'] ?? ''),
+        'country' => sanitize_text_field($data['country'] ?? ''),
         'postal_code' => sanitize_text_field($data['postalCode'] ?? ''),
         'latitude' => !empty($data['latitude']) ? floatval($data['latitude']) : null,
         'longitude' => !empty($data['longitude']) ? floatval($data['longitude']) : null,
-        'phone_numbers' => wp_json_encode($data['phoneNumbers']),
-        'website_url' => esc_url_raw($data['websiteUrl']),
-        'email' => sanitize_email($data['email']),
-        'business_type' => sanitize_text_field($data['businessType']),
-        'description' => sanitize_textarea_field($data['description']),
+        'phone_numbers' => wp_json_encode(is_array($data['phoneNumbers'] ?? null) ? $data['phoneNumbers'] : array()),
+        'website_url' => esc_url_raw($data['websiteUrl'] ?? ''),
+        'email' => sanitize_email($data['email'] ?? ''),
+        'business_type' => sanitize_text_field($data['businessType'] ?? ''),
+        'description' => sanitize_textarea_field($data['description'] ?? ''),
         'price_range' => sanitize_text_field($data['priceRange'] ?? ''),
-        'business_hours' => wp_json_encode($data['businessHours']),
+        'business_hours' => wp_json_encode(is_array($data['businessHours'] ?? null) ? $data['businessHours'] : array()),
         'google_business_profile_url' => !empty($data['googleBusinessProfileUrl']) ? esc_url_raw($data['googleBusinessProfileUrl']) : null,
         'google_maps_url' => !empty($data['googleMapsUrl']) ? esc_url_raw($data['googleMapsUrl']) : null,
-        'google_place_id' => !empty($data['googlePlaceId']) ? sanitize_text_field($data['googlePlaceId']) : null
+        'google_place_id' => !empty($data['googlePlaceId']) ? sanitize_text_field($data['googlePlaceId']) : null,
+        'service_mode' => Digispot_Business_Profile::sanitize_service_mode($data['serviceMode'] ?? 'storefront'),
+        'areas_served' => wp_json_encode(Digispot_Business_Profile::sanitize_list($data['areasServed'] ?? array())),
+        'services' => wp_json_encode(Digispot_Business_Profile::sanitize_list($data['services'] ?? array())),
+        'audience' => mb_substr(sanitize_text_field((string) ($data['audience'] ?? '')), 0, 255)
     );
+
+    // Read the pin from the Google Maps link when no coordinates were typed in,
+    // or when the link changed and the coordinates are still the old link's.
+    $maps_changed = false;
+    if (!empty($data['id']) && !empty($db_data['google_maps_url'])) {
+        $stored = $wpdb->get_row($wpdb->prepare("SELECT google_maps_url, latitude, longitude FROM $table_name WHERE id = %d", intval($data['id'])), ARRAY_A);
+        if ($stored && (string) $stored['google_maps_url'] !== (string) $db_data['google_maps_url']) {
+            $same_coords = null === $db_data['latitude'] || null === $db_data['longitude']
+                || ((float) $stored['latitude'] === (float) $db_data['latitude'] && (float) $stored['longitude'] === (float) $db_data['longitude']);
+            $maps_changed = $same_coords;
+        }
+    }
+    if ((null === $db_data['latitude'] || null === $db_data['longitude'] || $maps_changed) && !empty($db_data['google_maps_url'])) {
+        $coords = Digispot_Business_Profile::coordinates_from_any_maps_url((string) $db_data['google_maps_url']);
+        if ($coords) {
+            $db_data['latitude'] = $coords['latitude'];
+            $db_data['longitude'] = $coords['longitude'];
+        }
+    }
 
     $format = array(
         '%d', // user_id
@@ -165,7 +231,11 @@ function digispot_save_local_seo_data($data, $user_id) {
         '%s', // business_hours
         '%s', // google_business_profile_url
         '%s', // google_maps_url
-        '%s'  // google_place_id
+        '%s', // google_place_id
+        '%s', // service_mode
+        '%s', // areas_served
+        '%s', // services
+        '%s'  // audience
     );
     
     // Check if this is an update (ID provided) or insert (new record)
@@ -181,11 +251,12 @@ function digispot_save_local_seo_data($data, $user_id) {
             )
         );
         
-        if (!$existing_record || $existing_record->user_id != $user_id) {
-            Digispot_Logger::debug( 'Digispot AI: Unauthorized attempt to update record ID: ' . $record_id );
-            return array('success' => false, 'error' => 'Unauthorized or record not found');
+        if (!$existing_record) {
+            return array('success' => false, 'error' => 'Record not found');
         }
-        
+        // Site-wide record: keep whoever created it as its owner.
+        $db_data['user_id'] = (int) $existing_record->user_id;
+
         // Update the record
         $result = $wpdb->update(
             $table_name,
@@ -205,9 +276,17 @@ function digispot_save_local_seo_data($data, $user_id) {
         $result = $wpdb->insert($table_name, $db_data, $format);
         
         if ($result !== false) {
+            // Read the id before the hook: listeners write to other tables and move insert_id.
+            $new_id = (int) $wpdb->insert_id;
+            // The first location becomes the primary one when the site has no
+            // business schema yet, so saving it puts the schema live.
+            $config = get_option('digispot_schema_config', array());
+            if (!is_array($config) || empty($config['schema_source'])) {
+                digispot_set_site_schema($new_id, $user_id);
+            }
             do_action('digispot_local_seo_data_updated');
-            Digispot_Logger::info( 'Digispot AI: Local SEO data created successfully with ID: ' . $wpdb->insert_id );
-            return array('success' => true, 'id' => $wpdb->insert_id, 'action' => 'created');
+            Digispot_Logger::info( 'Digispot AI: Local SEO data created successfully with ID: ' . $new_id );
+            return array('success' => true, 'id' => $new_id, 'action' => 'created');
         }
     }
     
@@ -248,19 +327,40 @@ function digispot_delete_local_seo_record($record_id, $user_id) {
         )
     );
     
-    if (!$existing_record || $existing_record->user_id != $user_id) {
-        Digispot_Logger::debug( 'Digispot AI: Unauthorized attempt to delete record ID: ' . $record_id );
+    if (!$existing_record) {
         return false;
     }
-    
+
     $result = $wpdb->delete(
         $table_name,
-        array('id' => $record_id, 'user_id' => $user_id),
-        array('%d', '%d')
+        array('id' => $record_id),
+        array('%d')
     );
     
     if ($result !== false) {
         Digispot_Logger::info( 'Digispot AI: Local SEO record deleted successfully: ' . $record_id );
+        // Pages assigned to this location fall back to the primary one.
+        delete_metadata('post', 0, '_digispot_local_location', (string) (int) $record_id, true);
+        // Deleting the primary location promotes the newest remaining one, or
+        // clears the site schema, instead of pointing at a missing record.
+        if ((int) $record_id === digispot_local_seo_primary_id()) {
+            $next = (int) $wpdb->get_var("SELECT id FROM $table_name ORDER BY created_at DESC, id DESC LIMIT 1");
+            if ($next) {
+                digispot_set_site_schema($next, $user_id);
+            } else {
+                update_option('digispot_schema_config', array(
+                    'schema_source'        => '',
+                    'local_seo_profile_id' => null,
+                    'manual_schema'        => null,
+                    'imported_schema'      => null,
+                ));
+                delete_option('_digispot_site_schema');
+                delete_option('_digispot_site_schema_record_id');
+                if (class_exists('Digispot_Schema_Renderer')) {
+                    Digispot_Schema_Renderer::clear_site_schema_cache();
+                }
+            }
+        }
         do_action('digispot_local_seo_data_updated');
     }
     
@@ -272,66 +372,58 @@ function digispot_delete_local_seo_record($record_id, $user_id) {
  */
 function digispot_validate_local_seo_data($data) {
     $errors = array();
-    
-    // Required fields validation
-    $required_fields = array(
-        'businessName' => 'Business name is required',
-        'streetAddress' => 'Street address is required',
-        'city' => 'City is required',
-        'stateProvince' => 'State/Province is required',
-        'country' => 'Country is required',
-        'postalCode' => 'Postal code is required',
-        'websiteUrl' => 'Website URL is required',
-        'email' => 'Email address is required',
-        'businessType' => 'Business type is required',
-        'description' => 'Business description is required',
-        'priceRange' => 'Price range is required'
-    );
-    
-    foreach ($required_fields as $field => $message) {
-        if (empty($data[$field]) || trim($data[$field]) === '') {
-            $errors[$field] = $message;
-        }
+    $mode   = Digispot_Business_Profile::sanitize_service_mode($data['serviceMode'] ?? 'storefront');
+    $blank  = static function ($key) use ($data) {
+        return !isset($data[$key]) || !is_scalar($data[$key]) || '' === trim((string) $data[$key]);
+    };
+
+    // Only what search engines need to place the business; everything else is optional.
+    if ($blank('businessName')) {
+        $errors['businessName'] = __('Business name is required', 'digispot-ai');
     }
-    
-    // Validate phone numbers
-    if (empty($data['phoneNumbers']) || !is_array($data['phoneNumbers'])) {
-        $errors['phoneNumbers'] = 'At least one phone number is required';
-    } else {
-        $hasValidPhone = false;
-        foreach ($data['phoneNumbers'] as $phone) {
-            if (!empty($phone['number']) && trim($phone['number']) !== '') {
-                $hasValidPhone = true;
+    if ($blank('businessType')) {
+        $errors['businessType'] = __('Business type is required', 'digispot-ai');
+    }
+    if ($blank('country')) {
+        $errors['country'] = __('Country is required', 'digispot-ai');
+    }
+    if ('storefront' === $mode) {
+        if ($blank('streetAddress')) {
+            $errors['streetAddress'] = __('Street address is required for a business customers visit', 'digispot-ai');
+        }
+        if ($blank('city')) {
+            $errors['city'] = __('City is required', 'digispot-ai');
+        }
+    } elseif ('service_area' === $mode && $blank('city') && array() === Digispot_Business_Profile::sanitize_list($data['areasServed'] ?? array())) {
+        $errors['areasServed'] = __('Add at least one city or area you serve', 'digispot-ai');
+    }
+
+    if ('online' !== $mode) {
+        $has_phone = false;
+        foreach ((array) ($data['phoneNumbers'] ?? array()) as $phone) {
+            if (is_array($phone) && !empty($phone['number']) && '' !== trim((string) $phone['number'])) {
+                $has_phone = true;
                 break;
             }
         }
-        if (!$hasValidPhone) {
-            $errors['phoneNumbers'] = 'At least one phone number is required';
+        if (!$has_phone) {
+            $errors['phoneNumbers'] = __('At least one phone number is required', 'digispot-ai');
         }
     }
-    
-    // Validate email format
-    if (!empty($data['email']) && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
-        $errors['email'] = 'Please enter a valid email address';
+
+    // Format checks on whatever was filled in.
+    if (!$blank('email') && !filter_var($data['email'], FILTER_VALIDATE_EMAIL)) {
+        $errors['email'] = __('Please enter a valid email address', 'digispot-ai');
     }
-    
-    // Validate URL format
-    if (!empty($data['websiteUrl']) && !filter_var($data['websiteUrl'], FILTER_VALIDATE_URL)) {
-        $errors['websiteUrl'] = 'Please enter a valid URL (starting with http:// or https://)';
+    if (!$blank('websiteUrl') && !filter_var($data['websiteUrl'], FILTER_VALIDATE_URL)) {
+        $errors['websiteUrl'] = __('Please enter a valid URL (starting with http:// or https://)', 'digispot-ai');
     }
-    
-    // Validate business hours
-    if (empty($data['businessHours']) || !is_array($data['businessHours'])) {
-        $errors['businessHours'] = 'Business hours are required';
-    } else {
-        $days = array('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday');
-        foreach ($days as $day) {
-            if (empty($data['businessHours'][$day]) || trim($data['businessHours'][$day]) === '') {
-                $errors['businessHours'][$day] = ucfirst($day) . ' hours are required';
-            }
+    foreach (array('latitude' => 90, 'longitude' => 180) as $key => $max) {
+        if (!$blank($key) && (!is_numeric($data[$key]) || abs((float) $data[$key]) > $max)) {
+            $errors[$key] = __('Enter a number, or paste your Google Maps link instead', 'digispot-ai');
         }
     }
-    
+
     return $errors;
 }
 
@@ -342,7 +434,7 @@ function digispot_local_seo_get_callback($request) {
     // Check user authentication
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
     
     $data = digispot_get_local_seo_data($current_user->ID);
@@ -352,7 +444,8 @@ function digispot_local_seo_get_callback($request) {
     return new WP_REST_Response(array(
         'success' => true,
         'data' => $data,
-        'count' => is_array($data) ? count($data) : 0
+        'count' => is_array($data) ? count($data) : 0,
+        'businessTypes' => Digispot_Business_Profile::type_options()
     ), 200);
 }
 
@@ -363,13 +456,13 @@ function digispot_local_seo_post_callback($request) {
     // Check user authentication
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
     
     $data = $request->get_json_params();
     
     if (empty($data)) {
-        return new WP_Error('no_data', 'No data provided', array('status' => 400));
+        return new WP_Error('no_data', __( 'No data provided', 'digispot-ai' ), array('status' => 400));
     }
     
     // Validate data
@@ -393,12 +486,12 @@ function digispot_local_seo_post_callback($request) {
 
         return new WP_REST_Response(array(
             'success' => true,
-            'message' => 'Local SEO data saved successfully',
+            'message' => __( 'Local SEO data saved successfully', 'digispot-ai' ),
             'id' => $result['id'],
             'action' => $result['action']
         ), 200);
     } else {
-        return new WP_Error('save_failed', 'Failed to save data: ' . $result['error'], array('status' => 500));
+        return new WP_Error('save_failed', sprintf( /* translators: %s: error */ __( 'Failed to save data: %s', 'digispot-ai' ), $result['error'] ), array('status' => 500));
     }
 }
 
@@ -409,7 +502,7 @@ function digispot_local_seo_delete_callback($request) {
     // Check user authentication
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
     
     // Check if specific record ID is provided
@@ -422,10 +515,10 @@ function digispot_local_seo_delete_callback($request) {
         if ($result) {
             return new WP_REST_Response(array(
                 'success' => true,
-                'message' => 'Local SEO record deleted successfully'
+                'message' => __( 'Local SEO record deleted successfully', 'digispot-ai' )
             ), 200);
         } else {
-            return new WP_Error('delete_failed', 'Failed to delete record or unauthorized', array('status' => 500));
+            return new WP_Error('delete_failed', __( 'Failed to delete record or unauthorized', 'digispot-ai' ), array('status' => 500));
         }
     } else {
         // Delete all records for user (existing functionality)
@@ -434,10 +527,10 @@ function digispot_local_seo_delete_callback($request) {
         if ($result) {
             return new WP_REST_Response(array(
                 'success' => true,
-                'message' => 'All Local SEO data deleted successfully'
+                'message' => __( 'All Local SEO data deleted successfully', 'digispot-ai' )
             ), 200);
         } else {
-            return new WP_Error('delete_failed', 'Failed to delete data', array('status' => 500));
+            return new WP_Error('delete_failed', __( 'Failed to delete data', 'digispot-ai' ), array('status' => 500));
         }
     }
 }
@@ -507,7 +600,7 @@ function digispot_convert_to_local_business_schema($data) {
     
     // Business details
     if (!empty($data['businessType'])) {
-        $schema['@type'] = $data['businessType'] === 'Restaurant' ? 'Restaurant' : 'LocalBusiness';
+        $schema['@type'] = Digispot_Business_Profile::schema_type((string) $data['businessType']);
     }
     
     if (!empty($data['priceRange'])) {
@@ -565,9 +658,8 @@ function digispot_set_site_schema($record_id, $user_id) {
     // Get the record
     $record = $wpdb->get_row(
         $wpdb->prepare(
-            "SELECT * FROM $table_name WHERE id = %d AND user_id = %d",
-            $record_id,
-            $user_id
+            "SELECT * FROM $table_name WHERE id = %d",
+            $record_id
         ),
         ARRAY_A
     );
@@ -619,14 +711,31 @@ function digispot_set_site_schema($record_id, $user_id) {
 
     Digispot_Logger::debug( 'Digispot AI: Set Local SEO record ' . $record_id . ' as site schema' );
 
-    return array('success' => true, 'message' => 'Site schema updated successfully');
+    return array('success' => true, 'message' => __( 'Site schema updated successfully', 'digispot-ai' ));
 }
 
 /**
  * Get current site schema record ID
  */
 function digispot_get_site_schema_record_id() {
-    return get_option('_digispot_site_schema_record_id', null);
+    $id = digispot_local_seo_primary_id();
+    return $id ? $id : null;
+}
+
+/**
+ * The primary location: the Local SEO record the live site schema uses, or 0.
+ * digispot_schema_config is the one source of truth (Site & Branding and
+ * Local SEO both write it); the legacy record-id option is not read.
+ */
+function digispot_local_seo_primary_id() {
+    $config = get_option('digispot_schema_config', array());
+    $source = is_array($config) ? (string) ($config['schema_source'] ?? '') : '';
+    if ('local-seo' === $source) {
+        return (int) ($config['local_seo_profile_id'] ?? 0);
+    }
+    // Older sites recorded the choice only in the legacy option; it counts
+    // until a site schema source is chosen (manual or imported wins).
+    return '' === $source ? (int) get_option('_digispot_site_schema_record_id', 0) : 0;
 }
 
 /**
@@ -636,13 +745,13 @@ function digispot_set_site_schema_callback($request) {
     // Check user authentication
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
     
     $data = $request->get_json_params();
     
     if (empty($data['id'])) {
-        return new WP_Error('missing_id', 'Record ID is required', array('status' => 400));
+        return new WP_Error('missing_id', __( 'Record ID is required', 'digispot-ai' ), array('status' => 400));
     }
     
     $result = digispot_set_site_schema(intval($data['id']), $current_user->ID);
@@ -661,7 +770,7 @@ function digispot_get_site_schema_id_callback($request) {
     // Check user authentication
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
 
     $record_id = digispot_get_site_schema_record_id();
@@ -695,14 +804,14 @@ function digispot_get_schema_config_callback($request) {
 function digispot_save_schema_config_callback($request) {
     $current_user = wp_get_current_user();
     if (!$current_user || $current_user->ID === 0) {
-        return new WP_Error('not_authenticated', 'User must be logged in', array('status' => 401));
+        return new WP_Error('not_authenticated', __( 'User must be logged in', 'digispot-ai' ), array('status' => 401));
     }
 
     $data = $request->get_json_params();
 
     // Validate schema source
     if (empty($data['schema_source']) || !in_array($data['schema_source'], array('local-seo', 'manual', 'imported'))) {
-        return new WP_Error('invalid_source', 'Invalid schema source', array('status' => 400));
+        return new WP_Error('invalid_source', __( 'Invalid schema source', 'digispot-ai' ), array('status' => 400));
     }
 
     $config = array(
@@ -712,12 +821,12 @@ function digispot_save_schema_config_callback($request) {
     // Handle different schema sources
     if ($data['schema_source'] === 'local-seo') {
         if (empty($data['local_seo_profile_id'])) {
-            return new WP_Error('missing_profile', 'Local SEO profile ID is required', array('status' => 400));
+            return new WP_Error('missing_profile', __( 'Local SEO profile ID is required', 'digispot-ai' ), array('status' => 400));
         }
         $config['local_seo_profile_id'] = intval($data['local_seo_profile_id']);
     } elseif ($data['schema_source'] === 'manual') {
         if (empty($data['manual_schema'])) {
-            return new WP_Error('missing_manual_schema', 'Manual schema data is required', array('status' => 400));
+            return new WP_Error('missing_manual_schema', __( 'Manual schema data is required', 'digispot-ai' ), array('status' => 400));
         }
         $config['manual_schema'] = array(
             'name' => sanitize_text_field($data['manual_schema']['name']),
@@ -758,6 +867,6 @@ function digispot_local_seo_api_handler($request) {
         case 'DELETE':
             return digispot_local_seo_delete_callback($request);
         default:
-            return new WP_Error('method_not_allowed', 'Method not allowed', array('status' => 405));
+            return new WP_Error('method_not_allowed', __( 'Method not allowed', 'digispot-ai' ), array('status' => 405));
     }
 } 

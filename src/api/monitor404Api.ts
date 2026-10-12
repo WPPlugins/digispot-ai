@@ -1,4 +1,4 @@
-import { getAPIBase, getDefaultHeaders, getNonce } from './apiConfig';
+import { getApi } from './getApi';
 
 export interface Monitor404Stats {
   total_urls: number;
@@ -31,13 +31,7 @@ export interface Monitor404ListResponse {
 }
 
 const apiFetch = async (path: string, options: RequestInit = {}) => {
-  const response = await fetch(`${getAPIBase()}${path}`, {
-    ...options,
-    headers: {
-      ...getDefaultHeaders(),
-      ...(options.headers || {}),
-    },
-  });
+  const response = await getApi(path, options);
   if (!response.ok) {
     const err = await response.json().catch(() => ({}));
     throw new Error(err.message || response.statusText);

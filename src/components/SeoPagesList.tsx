@@ -1,7 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  ChevronRight,
   ChevronDown,
   AlertCircle,
   CheckCircle,
@@ -15,13 +14,15 @@ import {
   Clock,
   Edit,
   ArrowRight,
-  Sparkles,
 } from 'lucide-react';
 import { EmptyState } from './ui/empty-state';
-import { SearchInput } from './ui/search-input';
 import { TableSkeleton } from './ui/skeleton';
 import { useGoogleConnectionStatus } from '../hooks/useGoogleConnectionStatus';
 import QuickEditSEO from './QuickEditSEO';
+import { TopKeywordCell } from './keywords/TopKeywordCell';
+import type { PageDemandRow } from '../api/keywordPulseApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate, valueLabel } from '../lib/i18n';
 
 interface SeoPage {
   post_id: number;
@@ -29,10 +30,13 @@ interface SeoPage {
   post_type: string;
   post_status: string;
   overall_score: number;
-  meta_score: number;
-  content_score: number;
-  technical_score: number;
-  readability_score: number;
+  // A category with zero results (every checker in a disabled pack) is
+  // stored NULL — "not measured", not a scored 0. See lib/audit-packs.ts.
+  meta_score: number | null;
+  content_score: number | null;
+  technical_score: number | null;
+  readability_score: number | null;
+  pack_score?: number | null;
   grade: string;
   total_issues: number;
   critical_issues: number;
@@ -42,7 +46,11 @@ interface SeoPage {
   gsc_clicks?: number;
   gsc_impressions?: number;
   gsc_ctr?: number;
+  post_url?: string | false;
 }
+
+type SortField = 'title' | 'score' | 'issues' | 'clicks' | 'impressions' | 'ctr' | 'pack_score' | 'demand';
+type HeaderSortField = Exclude<SortField, 'pack_score'>;
 
 interface SeoPagesListProps {
   pages: SeoPage[];
@@ -52,6 +60,12 @@ interface SeoPagesListProps {
   onClearFilters?: () => void;
   onRunAudit?: () => void;
   runningAudit?: boolean;
+  /** Label of the pack the list is currently sorted/filtered by, if any. */
+  activePack?: string;
+  /** Pages matching the current filters across all result pages (for the count line). */
+  total?: number;
+  /** Stored search demand per post id; the Top keyword column shows only when provided. */
+  demand?: Record<number, PageDemandRow> | null;
 }
 
 const SeoPagesList: React.FC<SeoPagesListProps> = ({
@@ -62,14 +76,24 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
   onClearFilters,
   onRunAudit,
   runningAudit = false,
+  activePack,
+  total,
+  demand = null,
 }) => {
   const { status: googleStatus } = useGoogleConnectionStatus();
   const showGscMetrics = !!googleStatus.gsc;
-  const [searchTerm, setSearchTerm] = useState('');
-  const [sortField, setSortField] = useState<'title' | 'score' | 'issues' | 'clicks' | 'impressions' | 'ctr'>('score');
+  const [sortField, setSortField] = useState<SortField>('score');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [quickEditPost, setQuickEditPost] = useState<SeoPage | null>(null);
+
+  // A pack filter already asks the server to sort by that pack's score
+  // (worst first) -- follow it here instead of re-sorting by overall_score,
+  // or the server's ordering would never reach the user.
+  useEffect(() => {
+    setSortField(activePack ? 'pack_score' : 'score');
+    setSortDirection('asc');
+  }, [activePack]);
 
   const toggleRow = (postId: number) => {
     const newExpanded = new Set(expandedRows);
@@ -81,7 +105,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
     setExpandedRows(newExpanded);
   };
 
-  const handleSort = (field: 'title' | 'score' | 'issues' | 'clicks' | 'impressions' | 'ctr') => {
+  const handleSort = (field: HeaderSortField) => {
     if (field === sortField) {
       setSortDirection(sortDirection === 'asc' ? 'desc' : 'asc');
     } else {
@@ -95,12 +119,8 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
     return num.toLocaleString();
   };
 
-  // Filter and sort
-  const filteredPages = pages.filter((page) =>
-    page.post_title.toLowerCase().includes(searchTerm.toLowerCase()),
-  );
-
-  const sortedPages = [...filteredPages].sort((a, b) => {
+  // Search runs server-side (SeoAudit); this only orders the current page.
+  const sortedPages = [...pages].sort((a, b) => {
     if (sortField === 'title') {
       return sortDirection === 'asc'
         ? a.post_title.localeCompare(b.post_title)
@@ -125,12 +145,22 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
       const aCtr = a.gsc_ctr || 0;
       const bCtr = b.gsc_ctr || 0;
       return sortDirection === 'asc' ? aCtr - bCtr : bCtr - aCtr;
+    } else if (sortField === 'pack_score') {
+      // Not yet re-audited under the pack model (null) sorts last regardless of direction.
+      if (a.pack_score == null && b.pack_score == null) return 0;
+      if (a.pack_score == null) return 1;
+      if (b.pack_score == null) return -1;
+      return sortDirection === 'asc' ? a.pack_score - b.pack_score : b.pack_score - a.pack_score;
+    } else if (sortField === 'demand') {
+      const va = demand?.[a.post_id]?.top_volume ?? -1;
+      const vb = demand?.[b.post_id]?.top_volume ?? -1;
+      return sortDirection === 'asc' ? va - vb : vb - va;
     }
     return 0;
   });
 
   const sortAria = (
-    field: 'title' | 'score' | 'issues' | 'clicks' | 'impressions' | 'ctr',
+    field: HeaderSortField,
   ): 'none' | 'ascending' | 'descending' => {
     if (sortField !== field) return 'none';
     return sortDirection === 'asc' ? 'ascending' : 'descending';
@@ -142,7 +172,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
     align = 'left',
     children,
   }: {
-    field: 'title' | 'score' | 'issues' | 'clicks' | 'impressions' | 'ctr';
+    field: HeaderSortField;
     label: string;
     align?: 'left' | 'right';
     children?: React.ReactNode;
@@ -158,7 +188,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
         className={`flex w-full items-center gap-1 hover:text-gray-900 transition-colors ${
           align === 'right' ? 'justify-end' : 'justify-start'
         }`}
-        aria-label={`Sort by ${label}`}
+        aria-label={sprintf(_x('Sort by %s', '%s: label', 'digispot-ai'), label)}
       >
         {children ?? label}
         {sortField === field && <span aria-hidden>{sortDirection === 'asc' ? '↑' : '↓'}</span>}
@@ -178,12 +208,12 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
 
   const getGradeDisplay = (grade: string) => {
     const gradeMap: Record<string, { label: string; color: string }> = {
-      excellent: { label: 'Excellent', color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
-      good: { label: 'Good', color: 'bg-blue-50 text-blue-700 border-blue-200' },
-      needs_improvement: { label: 'Needs work', color: 'bg-amber-50 text-amber-700 border-amber-200' },
-      average: { label: 'Needs work', color: 'bg-amber-50 text-amber-700 border-amber-200' },
-      poor: { label: 'Poor', color: 'bg-rose-50 text-rose-700 border-rose-200' },
-      critical: { label: 'Poor', color: 'bg-rose-50 text-rose-700 border-rose-200' },
+      excellent: { label: __('Excellent', 'digispot-ai'), color: 'bg-emerald-50 text-emerald-700 border-emerald-200' },
+      good: { label: __('Good', 'digispot-ai'), color: 'bg-blue-50 text-blue-700 border-blue-200' },
+      needs_improvement: { label: __('Needs work', 'digispot-ai'), color: 'bg-amber-50 text-amber-700 border-amber-200' },
+      average: { label: __('Needs work', 'digispot-ai'), color: 'bg-amber-50 text-amber-700 border-amber-200' },
+      poor: { label: __('Poor', 'digispot-ai'), color: 'bg-rose-50 text-rose-700 border-rose-200' },
+      critical: { label: __('Poor', 'digispot-ai'), color: 'bg-rose-50 text-rose-700 border-rose-200' },
     };
     return gradeMap[grade] || { label: grade, color: 'bg-gray-100 text-gray-700 border-gray-200' };
   };
@@ -195,20 +225,41 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
     return 'bg-rose-500';
   };
 
+  // A NULL category score (every checker in a disabled pack) is "not
+  // measured", not a scored 0 — shown as a plain "Not tracked" label with
+  // no colour and no filled bar, never a red 0% bar.
+  const renderCategoryScore = (label: string, score: number | null) => (
+    <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-xs">
+      <div className="flex items-center justify-between mb-1.5">
+        <span className="text-2xs font-medium text-gray-500">{label}</span>
+        {score === null ? (
+          <span className="text-2xs font-medium text-gray-400">{__('Not tracked', 'digispot-ai')}</span>
+        ) : (
+          <span className={`text-xs font-bold ${getScoreColor(score).split(' ')[0]}`}>{score}%</span>
+        )}
+      </div>
+      <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
+        {score !== null && (
+          <div className={`h-1.5 rounded-full ${getScoreProgressColor(score)}`} style={{ width: `${score}%` }}></div>
+        )}
+      </div>
+    </div>
+  );
+
   if (loading) {
     return <TableSkeleton rows={8} showSearch columns={6} />;
   }
 
   if (pages.length === 0) {
     return (
-      <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
         <EmptyState
           icon={hasFilters ? <FileSearch size={40} /> : <Target size={40} />}
-          title={hasFilters ? 'No pages match your filters' : 'No SEO data yet'}
+          title={hasFilters ? __('No pages match your filters', 'digispot-ai') : __('No SEO data yet', 'digispot-ai')}
           description={
             hasFilters
-              ? 'Try a different grade or post type, or clear filters to see all analyzed pages.'
-              : 'Run a site audit to analyze your published posts and pages. Scores and issues will appear here as the queue completes.'
+              ? __('Try a different grade or post type, or clear filters to see all analyzed pages.', 'digispot-ai')
+              : __('Run a site audit to analyze your published posts and pages. Scores and issues will appear here as the queue completes.', 'digispot-ai')
           }
           action={
             hasFilters && onClearFilters ? (
@@ -217,7 +268,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                 onClick={onClearFilters}
                 className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors shadow-xs"
               >
-                Clear filters
+                {__('Clear filters', 'digispot-ai')}
               </button>
             ) : onRunAudit ? (
               <button
@@ -227,7 +278,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                 className="inline-flex items-center gap-1.5 rounded-lg bg-blue-600 px-4 py-2 text-xs font-semibold text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 shadow-xs disabled:cursor-not-allowed disabled:opacity-60 cursor-pointer"
               >
                 <Target size={15} className={runningAudit ? 'animate-spin' : ''} />
-                {runningAudit ? 'Starting audit…' : 'Run site audit'}
+                {runningAudit ? __('Starting audit…', 'digispot-ai') : __('Run site audit', 'digispot-ai')}
               </button>
             ) : (
               <button
@@ -235,7 +286,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                 onClick={onRefresh}
                 className="inline-flex items-center rounded-md border border-gray-300 bg-white px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors shadow-xs"
               >
-                Refresh
+                {__('Refresh', 'digispot-ai')}
               </button>
             )
           }
@@ -245,28 +296,16 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden">
-      {/* Search Bar */}
-      <div className="p-3 border-b border-gray-200 flex items-center justify-between gap-3 bg-gray-50/60">
-        <SearchInput
-          containerClassName="flex-1 max-w-md"
-          value={searchTerm}
-          onChange={setSearchTerm}
-          placeholder="Search pages by title..."
-          aria-label="Search audited pages"
-          className="h-8.5 border-gray-300 shadow-2xs"
-        />
-
-        <div className="text-2xs text-gray-500 font-medium shrink-0">
-          Showing <strong className="text-gray-900 font-bold">{sortedPages.length}</strong> of {pages.length} pages
-        </div>
+    <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
+      <div className="px-4 py-2 border-b border-gray-200 bg-gray-50/60 text-2xs text-gray-500 font-medium">
+        {interpolate(sprintf(_x('Showing <strong>%1$s</strong> of %2$s pages', '%1$s: sorted pages count, %2$s: total', 'digispot-ai'), sortedPages.length, total ?? pages.length), { strong: (c) => <strong className="text-gray-900 font-bold">{c}</strong> })}
       </div>
 
       {!showGscMetrics && (
         <div className="text-2xs text-gray-500 px-4 py-2 border-b border-gray-100 bg-blue-50/40 flex items-center justify-between">
-          <span>Search clicks and impressions appear here after connecting Google Search Console.</span>
+          <span>{__('Search clicks and impressions appear here after connecting Google Search Console.', 'digispot-ai')}</span>
           <Link to="/performance" className="text-blue-600 hover:text-blue-800 font-semibold ml-2">
-            Connect GSC →
+            {__('Connect GSC →', 'digispot-ai')}
           </Link>
         </div>
       )}
@@ -274,33 +313,38 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
       {/* Table */}
       <div className="overflow-x-auto">
         <table className="min-w-full divide-y divide-gray-200">
-          <caption className="sr-only">SEO audit results by page</caption>
+          <caption className="sr-only">{__('SEO audit results by page', 'digispot-ai')}</caption>
           <thead className="bg-gray-50/80">
             <tr>
-              <SortableHeader field="title" label="Page / Title" />
-              <SortableHeader field="score" label="SEO Score" />
-              <SortableHeader field="issues" label="Issues" />
+              <SortableHeader field="title" label={__('Page / Title', 'digispot-ai')} />
+              {demand && (
+                <SortableHeader field="demand" label={__('top keyword', 'digispot-ai')}>
+                  <span title={__('The page\'s main searched phrase: monthly searches and CPC (USD)', 'digispot-ai')}>{__('Top keyword', 'digispot-ai')}</span>
+                </SortableHeader>
+              )}
+              <SortableHeader field="score" label={__('SEO Score', 'digispot-ai')} />
+              <SortableHeader field="issues" label={__('Issues', 'digispot-ai')} />
               <th scope="col" className="px-4 py-3 text-left text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                Grade
+                {__('Grade', 'digispot-ai')}
               </th>
               {showGscMetrics && (
                 <>
                   <SortableHeader field="clicks" label="clicks" align="right">
                     <MousePointerClick size={12} className="mr-1" aria-hidden />
-                    Clicks (30d)
+                    {__('Clicks (30d)', 'digispot-ai')}
                   </SortableHeader>
                   <SortableHeader field="impressions" label="impressions" align="right">
                     <Eye size={12} className="mr-1" aria-hidden />
-                    Impressions
+                    {__('Impressions', 'digispot-ai')}
                   </SortableHeader>
-                  <SortableHeader field="ctr" label="CTR" align="right">
+                  <SortableHeader field="ctr" label={__('CTR', 'digispot-ai')} align="right">
                     <TrendingUp size={12} className="mr-1" aria-hidden />
-                    CTR
+                    {__('CTR', 'digispot-ai')}
                   </SortableHeader>
                 </>
               )}
               <th scope="col" className="px-4 py-3 text-right text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                Actions
+                {__('Actions', 'digispot-ai')}
               </th>
             </tr>
           </thead>
@@ -325,29 +369,63 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                           className="text-xs font-semibold text-gray-900 group-hover:text-blue-600 transition-colors block truncate max-w-md"
                           title={page.post_title}
                         >
-                          {page.post_title || '(No title)'}
+                          {page.post_title || __('(No title)', 'digispot-ai')}
                         </Link>
+                        {page.post_url && (
+                          <a
+                            href={page.post_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-0.5 flex items-center gap-0.5 text-2xs text-gray-400 hover:text-blue-600 truncate max-w-md"
+                            title={page.post_url}
+                          >
+                            <span className="truncate">{page.post_url.replace(/^https?:\/\//i, '')}</span>
+                            <ExternalLink size={10} className="shrink-0" aria-hidden />
+                          </a>
+                        )}
                         <div className="flex items-center gap-2 mt-0.5 text-2xs text-gray-400">
-                          <span className="capitalize font-medium text-gray-500">{page.post_type}</span>
+                          <span className="capitalize font-medium text-gray-500">{valueLabel(page.post_type)}</span>
                           <span>•</span>
-                          <span className="capitalize">{page.post_status}</span>
+                          <span className="capitalize">{valueLabel(page.post_status)}</span>
                         </div>
                       </div>
                     </td>
 
+                    {demand && (
+                      <td className="px-4 py-3.5 max-w-[16rem] text-xs">
+                        <TopKeywordCell row={demand[page.post_id]} />
+                      </td>
+                    )}
+
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       {analyzed ? (
-                        <div
-                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border tabular-nums ${getScoreColor(
-                            overallScore,
-                          )}`}
-                        >
-                          {overallScore}/100
+                        <div className="flex items-center gap-1.5">
+                          <div
+                            className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border tabular-nums ${getScoreColor(
+                              overallScore,
+                            )}`}
+                          >
+                            {overallScore}/100
+                          </div>
+                          {activePack && (page.pack_score === null || page.pack_score === undefined ? (
+                            <span className="text-3xs text-gray-400" title={sprintf(_x('Not yet re-audited under %s', '%s: active pack', 'digispot-ai'), activePack)}>
+                              {activePack}: —
+                            </span>
+                          ) : (
+                            <span
+                              className={`inline-flex items-center px-1.5 py-0.5 rounded text-3xs font-semibold border tabular-nums ${getScoreColor(
+                                page.pack_score,
+                              )}`}
+                              title={sprintf(_x('%s score', '%s: active pack', 'digispot-ai'), activePack)}
+                            >
+                              {activePack}: {page.pack_score}
+                            </span>
+                          ))}
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
                           <Clock size={11} />
-                          Pending
+                          {__('Pending', 'digispot-ai')}
                         </span>
                       )}
                     </td>
@@ -369,7 +447,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                         {totalIssues === 0 && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-emerald-50 border border-emerald-200 text-emerald-700 rounded text-2xs font-semibold">
                             <CheckCircle size={11} />
-                            Passed
+                            {__('Passed', 'digispot-ai')}
                           </span>
                         )}
                       </div>
@@ -411,21 +489,21 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                           type="button"
                           onClick={() => setQuickEditPost(page)}
                           className="px-2 py-1 text-2xs font-medium text-gray-600 bg-gray-50 border border-gray-200 hover:bg-gray-100 rounded transition-colors shadow-xs"
-                          title="Quick Edit Meta"
+                          title={__('Quick Edit Meta', 'digispot-ai')}
                         >
-                          <Edit size={12} className="inline mr-0.5" /> Quick Edit
+                          <Edit size={12} className="inline mr-0.5" /> {__('Quick Edit', 'digispot-ai')}
                         </button>
                         <Link
                           to={`/seo-audit/${page.post_id}`}
                           className="inline-flex items-center gap-1 px-2.5 py-1 text-2xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 hover:bg-blue-100 rounded transition-colors shadow-xs"
                         >
-                          Audit Report <ArrowRight size={11} />
+                          {__('Audit Report', 'digispot-ai')} <ArrowRight size={11} />
                         </Link>
                         <button
                           type="button"
                           onClick={() => toggleRow(page.post_id)}
                           className="p-1 text-gray-400 hover:text-gray-700 hover:bg-gray-100 rounded transition-colors"
-                          title={isExpanded ? 'Collapse breakdown' : 'Expand breakdown'}
+                          title={isExpanded ? __('Collapse breakdown', 'digispot-ai') : __('Expand breakdown', 'digispot-ai')}
                         >
                           <ChevronDown
                             size={14}
@@ -439,77 +517,22 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                   {/* Expanded Row: Category Breakdown */}
                   {isExpanded && (
                     <tr className="bg-gray-50/70 border-b border-gray-100">
-                      <td colSpan={showGscMetrics ? 8 : 5} className="px-6 py-4">
+                      <td colSpan={(showGscMetrics ? 8 : 5) + (demand ? 1 : 0)} className="px-6 py-4">
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
                             <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wide">
-                              Category Score Breakdown
+                              {__('Category Score Breakdown', 'digispot-ai')}
                             </h4>
                             <span className="text-2xs text-gray-400">
-                              Last crawled: {page.last_analyzed ? new Date(page.last_analyzed).toLocaleDateString() : 'Never'}
+                              {sprintf(_x('Last crawled: %s', '%s: to locale date string', 'digispot-ai'), page.last_analyzed ? new Date(page.last_analyzed).toLocaleDateString() : __('Never', 'digispot-ai'))}
                             </span>
                           </div>
 
                           <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                            <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-xs">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-2xs font-medium text-gray-500">Meta & Social</span>
-                                <span className={`text-xs font-bold ${getScoreColor(Number(page.meta_score) || 0).split(' ')[0]}`}>
-                                  {Number(page.meta_score) || 0}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-1.5 rounded-full ${getScoreProgressColor(Number(page.meta_score) || 0)}`}
-                                  style={{ width: `${Number(page.meta_score) || 0}%` }}
-                                ></div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-xs">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-2xs font-medium text-gray-500">Content Quality</span>
-                                <span className={`text-xs font-bold ${getScoreColor(Number(page.content_score) || 0).split(' ')[0]}`}>
-                                  {Number(page.content_score) || 0}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-1.5 rounded-full ${getScoreProgressColor(Number(page.content_score) || 0)}`}
-                                  style={{ width: `${Number(page.content_score) || 0}%` }}
-                                ></div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-xs">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-2xs font-medium text-gray-500">Technical SEO</span>
-                                <span className={`text-xs font-bold ${getScoreColor(Number(page.technical_score) || 0).split(' ')[0]}`}>
-                                  {Number(page.technical_score) || 0}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-1.5 rounded-full ${getScoreProgressColor(Number(page.technical_score) || 0)}`}
-                                  style={{ width: `${Number(page.technical_score) || 0}%` }}
-                                ></div>
-                              </div>
-                            </div>
-
-                            <div className="bg-white rounded-lg p-3 border border-gray-200 shadow-xs">
-                              <div className="flex items-center justify-between mb-1.5">
-                                <span className="text-2xs font-medium text-gray-500">Readability</span>
-                                <span className={`text-xs font-bold ${getScoreColor(Number(page.readability_score) || 0).split(' ')[0]}`}>
-                                  {Number(page.readability_score) || 0}%
-                                </span>
-                              </div>
-                              <div className="w-full bg-gray-100 rounded-full h-1.5 overflow-hidden">
-                                <div
-                                  className={`h-1.5 rounded-full ${getScoreProgressColor(Number(page.readability_score) || 0)}`}
-                                  style={{ width: `${Number(page.readability_score) || 0}%` }}
-                                ></div>
-                              </div>
-                            </div>
+                            {renderCategoryScore(__('Meta & Social', 'digispot-ai'), page.meta_score)}
+                            {renderCategoryScore(__('Content Quality', 'digispot-ai'), page.content_score)}
+                            {renderCategoryScore(__('Technical SEO', 'digispot-ai'), page.technical_score)}
+                            {renderCategoryScore('Readability', page.readability_score)}
                           </div>
                         </div>
                       </td>
@@ -527,7 +550,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
         <QuickEditSEO
           postId={quickEditPost.post_id}
           postTitle={quickEditPost.post_title}
-          postUrl=""
+          postUrl={quickEditPost.post_url || ''}
           onClose={() => setQuickEditPost(null)}
           onSave={() => {
             setQuickEditPost(null);

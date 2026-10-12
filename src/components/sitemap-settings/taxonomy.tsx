@@ -3,7 +3,8 @@
 import { ToggleSwitch } from "../ui/toggle-switch"
 import { FileType, FileText, File, ShoppingCart } from "lucide-react"
 import { useEffect, useState } from "react"
-import { getAPIBase, getDefaultHeaders } from "../../api/apiConfig"
+import { getWooCommerceStatus } from "../../api/updateApi"
+import { __ } from '@wordpress/i18n';
 
 interface TaxonomyProps {
   settings: any
@@ -17,21 +18,8 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
   // Check if WooCommerce is active
   useEffect(() => {
     const checkWooCommerce = async () => {
-      try {
-        const response = await fetch(`${getAPIBase()}/woocommerce-status`, {
-          headers: getDefaultHeaders(),
-        })
-
-        if (response.ok) {
-          const data = await response.json()
-          setIsWooCommerceActive(data.is_active || false)
-        }
-      } catch (error) {
-        console.error('Error checking WooCommerce status:', error)
-        setIsWooCommerceActive(false)
-      } finally {
-        setIsLoadingWooCommerce(false)
-      }
+      setIsWooCommerceActive(await getWooCommerceStatus())
+      setIsLoadingWooCommerce(false)
     }
 
     checkWooCommerce()
@@ -45,22 +33,20 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
   }, [settings.includePages, onSettingChange]);
 
   return (
-    <div className="bg-white rounded-2xl shadow-lg border border-gray-100 relative">
-      <div className="px-6 py-4 bg-gradient-to-r from-blue-500 to-blue-600 text-white">
-        <div className="flex items-center space-x-3">
-          <div className="p-2 bg-white/20 rounded-xl backdrop-blur-sm">
-            <FileType className="h-5 w-5 text-white" />
-          </div>
-          <div>
-            <h2 className="text-lg text-white font-bold">Taxonomy</h2>
-            <p className="text-blue-100 text-sm mt-0.5">Configure which taxonomy categories to include in sitemap</p>
-          </div>
+    <div className="space-y-4">
+      <div className="flex items-center space-x-3">
+        <div className="p-2 bg-blue-50 rounded-lg">
+          <FileType className="h-5 w-5 text-blue-600" />
+        </div>
+        <div>
+          <h2 className="text-base text-gray-900 font-semibold">{__('Taxonomy', 'digispot-ai')}</h2>
+          <p className="text-gray-600 text-sm">{__('Configure which taxonomy categories to include in sitemap', 'digispot-ai')}</p>
         </div>
       </div>
 
-      <div className="p-4">
+      <div className="space-y-3">
         <div className="space-y-2">
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md">
                 <File className="h-4 w-4 text-blue-600" />
@@ -68,8 +54,8 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
               <div className="flex-1">
                 <ToggleSwitch
                   id="include-categories"
-                  label="Categories"
-                  description="Include categories and their associated posts/pages in the sitemap"
+                  label={__('Categories', 'digispot-ai')}
+                  description={__('Include categories and their associated posts/pages in the sitemap', 'digispot-ai')}
                   checked={settings.includeCategories}
                   onChange={(checked) => onSettingChange("includeCategories", checked)}
                 />
@@ -77,7 +63,7 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md">
                 <FileText className="h-4 w-4 text-blue-600" />
@@ -85,8 +71,8 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
               <div className="flex-1">
                 <ToggleSwitch
                   id="include-tags"
-                  label="Tags"
-                  description="Include tags and their associated posts/pages in the sitemap"
+                  label={__('Tags', 'digispot-ai')}
+                  description={__('Include tags and their associated posts/pages in the sitemap', 'digispot-ai')}
                   checked={settings.includeTags}
                   onChange={(checked) => onSettingChange("includeTags", checked)}
                 />
@@ -97,7 +83,7 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
           {/* Conditional Products Toggle - Only show if WooCommerce is active */}
           {isWooCommerceActive && (
             <>
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+              <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
                 <div className="flex items-center space-x-2">
                   <div className="p-1.5 bg-blue-100 rounded-md">
                     <ShoppingCart className="h-4 w-4 text-blue-600" />
@@ -105,15 +91,15 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
                   <div className="flex-1">
                     <ToggleSwitch
                       id="include-product-categories"
-                      label="Product Categories"
-                      description="Include WooCommerce product categories and their associated products in the sitemap"
+                      label={__('Product Categories', 'digispot-ai')}
+                      description={__('Include WooCommerce product categories and their associated products in the sitemap', 'digispot-ai')}
                       checked={settings.includeProductCategories !== undefined ? settings.includeProductCategories : true}
                       onChange={(checked) => onSettingChange("includeProductCategories", checked)}
                     />
                   </div>
                 </div>
               </div>
-              <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+              <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
                 <div className="flex items-center space-x-2">
                   <div className="p-1.5 bg-blue-100 rounded-md">
                     <ShoppingCart className="h-4 w-4 text-blue-600" />
@@ -121,8 +107,8 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
                   <div className="flex-1">
                     <ToggleSwitch
                       id="include-product-tags"
-                      label="Product Tags"
-                      description="Include WooCommerce product tags and their associated products in the sitemap"
+                      label={__('Product Tags', 'digispot-ai')}
+                      description={__('Include WooCommerce product tags and their associated products in the sitemap', 'digispot-ai')}
                       checked={settings.includeProductTags !== undefined ? settings.includeProductTags : true}
                       onChange={(checked) => onSettingChange("includeProductTags", checked)}
                     />
@@ -140,7 +126,7 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
                   <ShoppingCart className="h-4 w-4 text-gray-400" />
                 </div>
                 <div className="flex-1">
-                  <div className="text-sm text-gray-500">Checking for WooCommerce...</div>
+                  <div className="text-sm text-gray-500">{__('Checking for WooCommerce...', 'digispot-ai')}</div>
                 </div>
               </div>
             </div>
@@ -155,8 +141,8 @@ export function Taxonomy({ settings, onSettingChange }: TaxonomyProps) {
                 </div>
                 <div className="flex-1">
                   <div className="text-sm text-gray-500">
-                    <strong>Products sitemap unavailable</strong><br />
-                    WooCommerce plugin not detected. Install and activate WooCommerce to enable product sitemaps.
+                    <strong>{__('Products sitemap unavailable', 'digispot-ai')}</strong><br />
+                    {__('WooCommerce plugin not detected. Install and activate WooCommerce to enable product sitemaps.', 'digispot-ai')}
                   </div>
                 </div>
               </div>

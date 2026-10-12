@@ -1,274 +1,209 @@
-import { useState, useEffect } from 'react';
-import { Play, CheckCircle, AlertTriangle, Loader2, Database, RefreshCw } from 'lucide-react';
-import { getAPIBase, getDefaultHeaders } from '../api/apiConfig';
-import { updateOnboarding } from '../api/onboardingApi';
-import { useCompetitor } from '../hooks/useCompetitor';
-import { PageHeader } from '../components/ui/page-header';
-
-type MigrationSource = 'rankmath' | 'yoast';
-
-interface MigrationStats {
-  posts: number;
-  redirects: number;
-}
-
-interface MigrationData {
-  is_active: boolean;
-  stats: MigrationStats;
-  source?: MigrationSource;
-}
+import { useEffect, useMemo, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import { ChevronDown, ChevronUp, Database, ShieldCheck } from 'lucide-react'
+import { PageHeader } from '../components/ui/page-header'
+import { ListSkeleton } from '../components/ui/skeleton'
+import { AppNotice } from '../components/ui/app-notice'
+import { EmptyState } from '../components/ui/empty-state'
+import { Button } from '../components/ui/button'
+import { SourceCard } from '../components/migration/SourceCard'
+import { ImportResults } from '../components/migration/ImportResults'
+import { AuditHandoff } from '../components/migration/AuditHandoff'
+import { MigrationBanner } from '../components/migration/MigrationBanner'
+import { RunProgress } from '../components/migration/RunProgress'
+import { ImportHistory } from '../components/migration/ImportHistory'
+import { useMigrationSources } from '../hooks/useMigrationSources'
+import { useMigrationRunner } from '../hooks/useMigrationRunner'
+import type { ImportMode, MigrationSource } from '../api/migrationApi'
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 export default function Migration() {
-  const { competitor } = useCompetitor();
-  const [source, setSource] = useState<MigrationSource>('rankmath');
-  const [loading, setLoading] = useState(true);
-  const [data, setData] = useState<MigrationData | null>(null);
-  const [migrating, setMigrating] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const [currentTask, setCurrentTask] = useState('');
-  const [failed, setFailed] = useState(false);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const { sources, headOwner, headOwnerSource, loading, error, refresh, updateSource } = useMigrationSources()
+  const { state: run, run: runImport } = useMigrationRunner()
+  const location = useLocation()
+  const [showAll, setShowAll] = useState(false)
+  // ?source=<id> (from the Dashboard prompt, the admin notice or the editor) preselects a source.
+  const [selectedId, setSelectedId] = useState<string | null>(() => new URLSearchParams(location.search).get('source'))
+  const [showLast, setShowLast] = useState(false)
+  const [bannerKey, setBannerKey] = useState(0)
+  const [mode, setMode] = useState<ImportMode>('keep')
 
+  const withData = useMemo(() => sources.filter((s) => s.has_data), [sources])
+  const visible = showAll ? sources : withData
+  const busy = run.phase === 'running'
+
+  // Pre-select the source a returning user most likely wants.
   useEffect(() => {
-    if (competitor.plugin === 'yoast') setSource('yoast');
-    else if (competitor.plugin === 'rankmath') setSource('rankmath');
-  }, [competitor.plugin]);
+    if (selectedId || withData.length === 0) return
+    const pick =
+      withData.find((s) => s.id === headOwnerSource) ??
+      withData.find((s) => s.progress && s.progress.status !== 'done') ??
+      withData.find((s) => s.active) ??
+      withData[0]
+    setSelectedId(pick.id)
+  }, [withData, selectedId, headOwnerSource])
 
-  useEffect(() => {
-    fetchStats(source);
-  }, [source]);
+  const selected = sources.find((s) => s.id === selectedId) ?? null
 
-  const fetchStats = async (src: MigrationSource) => {
-    setLoading(true);
-    try {
-      const response = await fetch(`${getAPIBase()}/migration/${src}/stats`, {
-        headers: getDefaultHeaders(),
-      });
-      if (response.ok) {
-        setData(await response.json());
-      }
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setLoading(false);
+  const startImport = async (source: MigrationSource, resume: boolean) => {
+    setSelectedId(source.id)
+    setShowLast(false)
+    const progress = await runImport(source, { resume, mode })
+    if (progress) {
+      // The finish task itself marks the onboarding source done server-side
+      // now (Digispot_Onboarding::mark_migration_source_done); no separate
+      // POST /onboarding round trip needed here.
+      updateSource({ ...source, progress })
     }
-  };
-
-  const runBatch = async (task: string, offset: number, limit: number): Promise<number> => {
-    const response = await fetch(`${getAPIBase()}/migration/${source}`, {
-      method: 'POST',
-      headers: getDefaultHeaders(),
-      body: JSON.stringify({ task, offset, limit }),
-    });
-    const result = await response.json();
-    if (!response.ok) {
-      throw new Error(result.message || 'Migration failed');
-    }
-    return result.processed || 0;
-  };
-
-  const startMigration = async () => {
-    if (!data) return;
-
-    setMigrating(true);
-    setFailed(false);
-    setErrorMessage(null);
-    setProgress(0);
-
-    const postTotal = data.stats.posts;
-    const redirectTotal = data.stats.redirects;
-    const totalSteps = 1 + postTotal + redirectTotal;
-    let done = 0;
-
-    try {
-      setCurrentTask('Importing global settings…');
-      await runBatch('settings', 0, 1);
-      done += 1;
-      setProgress((done / Math.max(totalSteps, 1)) * 100);
-
-      setCurrentTask('Importing SEO metadata (titles, descriptions, robots, schema)…');
-      let postOffset = 0;
-      while (postOffset < postTotal) {
-        const processed = await runBatch('postmeta', postOffset, 50);
-        if (processed === 0) break;
-        postOffset += processed;
-        done += processed;
-        setProgress((done / Math.max(totalSteps, 1)) * 100);
-      }
-
-      setCurrentTask('Importing redirections…');
-      let redirectOffset = 0;
-      while (redirectOffset < redirectTotal) {
-        const processed = await runBatch('redirects', redirectOffset, 50);
-        if (processed === 0) break;
-        redirectOffset += processed;
-        done += processed;
-        setProgress((done / Math.max(totalSteps, 1)) * 100);
-      }
-
-      setProgress(100);
-      setCurrentTask('Migration completed successfully!');
-      await updateOnboarding({ migration_done: true }).catch(() => {});
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : 'Migration failed.';
-      setFailed(true);
-      setErrorMessage(msg);
-      setCurrentTask(msg);
-    } finally {
-      setMigrating(false);
-    }
-  };
-
-  const label = source === 'rankmath' ? 'Rank Math SEO' : 'Yoast SEO';
-  const showStart = !migrating && progress < 100 && !failed;
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader2 className="w-8 h-8 animate-spin text-brand-500" />
-      </div>
-    );
+    void refresh(true)
+    setBannerKey((k) => k + 1)
   }
+
+  const afterUndo = () => {
+    void refresh(true)
+    setBannerKey((k) => k + 1)
+  }
+
+  const runForSelected = run.sourceId !== null && run.sourceId === selected?.id
 
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Migration"
-        description="Import SEO metadata, global settings, and redirects from Rank Math or Yoast"
+        title={__('Migration', 'digispot-ai')}
+        description={__('Bring titles, descriptions, keywords, social cards and redirects from your previous SEO plugin. Nothing in the old plugin is changed.', 'digispot-ai')}
         icon={<Database size={16} />}
       />
 
-      <div className="flex gap-2">
-        {(['rankmath', 'yoast'] as MigrationSource[]).map((src) => (
-          <button
-            key={src}
-            type="button"
-            onClick={() => setSource(src)}
-            disabled={migrating}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold border transition-colors ${
-              source === src
-                ? 'border-brand-500 bg-brand-50 text-brand-700 shadow-2xs'
-                : 'border-gray-200 bg-white text-gray-700 hover:bg-gray-50'
-            }`}
-          >
-            {src === 'rankmath' ? 'Rank Math' : 'Yoast SEO'}
-          </button>
-        ))}
-      </div>
+      <MigrationBanner variant="page" onImport={(src) => void startImport(src, false)} refreshKey={bannerKey} />
 
-      <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
-        <div className="p-6 sm:p-8">
-          <div className="flex items-start space-x-4">
-            <div className="w-12 h-12 bg-brand-50 rounded-xl flex items-center justify-center border border-brand-100 shrink-0">
-              <Database className="w-6 h-6 text-brand-600" />
+      {loading && sources.length === 0 && <ListSkeleton rows={3} />}
+
+      {!loading && error && (
+        <AppNotice
+          variant="error"
+          title={__('Couldn\'t check for other SEO plugins.', 'digispot-ai')}
+          message={__('Refresh to try again. Nothing has been imported or changed.', 'digispot-ai')}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: () => void refresh(true) }}
+        />
+      )}
+
+      {!error && !(loading && sources.length === 0) && (
+        <>
+          {withData.length === 0 && !showAll ? (
+            <div className="rounded-card border border-gray-200 bg-white shadow-card">
+              <EmptyState
+                icon={<Database size={32} />}
+                title={__('No data from other SEO plugins found', 'digispot-ai')}
+                // eslint-disable-next-line digispot-i18n/no-untranslated -- SEO plugin names (migration source list)
+                description={sprintf(_x('If %s saved data on this site, it shows up here, even when that plugin is switched off.', '%s: list of SEO plugin names', 'digispot-ai'), 'Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection')}
+                action={
+                  <Button size="sm" variant="outline" onClick={() => setShowAll(true)}>
+                    {__('Show all sources', 'digispot-ai')}
+                  </Button>
+                }
+              />
             </div>
-            <div>
-              <h2 className="text-sm font-semibold text-gray-900">{label}</h2>
-              <div className="flex items-center mt-1 space-x-3">
-                {data?.is_active ? (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-green-100 text-green-800">
-                    Plugin active
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center px-2 py-0.5 rounded text-xs font-medium bg-gray-100 text-gray-800">
-                    Legacy data in database
-                  </span>
-                )}
+          ) : (
+            <>
+              <fieldset className="space-y-1.5 rounded-card border border-gray-200 bg-white px-4 py-3 shadow-card" disabled={busy}>
+                <legend className="sr-only">{__('When Digispot already has a value', 'digispot-ai')}</legend>
+                <p className="text-sm font-medium text-gray-800">{__('When Digispot already has a value', 'digispot-ai')}</p>
+                <label className="flex items-start gap-2 text-sm text-gray-700">
+                  <input type="radio" name="digispot-import-mode" className="mt-0.5" checked={mode === 'keep'} onChange={() => setMode('keep')} />
+                  <span>{__('Keep it and fill only empty fields (recommended)', 'digispot-ai')}</span>
+                </label>
+                <label className="flex items-start gap-2 text-sm text-gray-700">
+                  <input type="radio" name="digispot-import-mode" className="mt-0.5" checked={mode === 'overwrite'} onChange={() => setMode('overwrite')} />
+                  <span>{__('Replace it with the old plugin’s value', 'digispot-ai')}</span>
+                </label>
+                <p className="flex items-start gap-2 pt-1 text-xs text-gray-600">
+                  <ShieldCheck size={14} className="mt-0.5 shrink-0 text-green-600" />
+                  {__('Every import can be undone from Import history below, and the old plugin’s data is never changed.', 'digispot-ai')}
+                </p>
+              </fieldset>
+              <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+                {visible.map((s) => (
+                  <SourceCard
+                    key={s.id}
+                    source={s}
+                    selected={s.id === selectedId}
+                    busy={busy}
+                    onSelect={(src) => !busy && setSelectedId(src.id)}
+                    onImport={startImport}
+                  />
+                ))}
               </div>
-            </div>
-          </div>
-
-          <div className="mt-8 border-t border-gray-100 pt-6">
-            <h3 className="text-sm font-medium text-gray-900 mb-4">Data available to import</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div className="bg-gray-50 rounded-lg p-4 flex justify-between items-center border border-gray-100">
-                <span className="text-gray-600 text-sm">Posts with SEO metadata</span>
-                <span className="font-semibold text-gray-900">{data?.stats.posts.toLocaleString() || 0}</span>
-              </div>
-              <div className="bg-gray-50 rounded-lg p-4 flex justify-between items-center border border-gray-100">
-                <span className="text-gray-600 text-sm">Redirection rules</span>
-                <span className="font-semibold text-gray-900">{data?.stats.redirects.toLocaleString() || 0}</span>
-              </div>
-            </div>
-
-            <div className="mt-6 text-xs text-gray-500">
-              Imports: meta title & description, focus keyword, canonical, robots, OG/Twitter fields,
-              schema JSON-LD, and redirect rules. Skips fields already set in Digispot.
-            </div>
-
-            <div className="mt-6 bg-brand-50 border border-brand-100 rounded-lg p-5">
-              <div className="flex items-start">
-                <AlertTriangle className="w-5 h-5 text-brand-600 mt-0.5 shrink-0" />
-                <div className="ml-3">
-                  <h3 className="text-sm font-medium text-brand-900">Migration safety</h3>
-                  <p className="mt-1 text-sm text-brand-700">
-                    Safe to run multiple times on large sites. Existing Digispot data is never overwritten.
-                  </p>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-8">
-              {showStart ? (
+              {sources.length > withData.length && (
                 <button
                   type="button"
-                  onClick={startMigration}
-                  disabled={!data || (data.stats.posts === 0 && data.stats.redirects === 0)}
-                  className="inline-flex items-center justify-center px-6 py-3 rounded-lg text-sm font-medium text-white bg-brand-500 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 disabled:opacity-50 disabled:cursor-not-allowed"
+                  onClick={() => setShowAll((v) => !v)}
+                  className="text-sm font-medium text-brand-600 hover:underline"
                 >
-                  <Play className="w-4 h-4 mr-2" />
-                  Start migration
+                  {showAll ? __('Hide sources without data', 'digispot-ai') : sprintf(_x('Show all sources (%s)', '%s: sources count', 'digispot-ai'), sources.length)}
                 </button>
-              ) : (
-                <div className="bg-gray-50 border border-gray-200 rounded-lg p-6">
-                  {!failed && (
-                    <>
-                      <div className="flex justify-between items-center mb-2">
-                        <span className="text-sm font-medium text-gray-900">{currentTask}</span>
-                        <span className="text-sm font-medium text-brand-600">{Math.round(progress)}%</span>
-                      </div>
-                      <div className="w-full bg-gray-200 rounded-full h-2.5 overflow-hidden">
-                        <div
-                          className="bg-brand-500 h-2.5 rounded-full transition-all duration-300"
-                          style={{ width: `${progress}%` }}
-                        />
-                      </div>
-                    </>
-                  )}
-                  {progress === 100 && !failed && (
-                    <div className="mt-6 flex items-center text-green-600">
-                      <CheckCircle className="w-5 h-5 mr-2" />
-                      <span className="text-sm font-medium">
-                        Data imported. You can safely deactivate {label}.
-                      </span>
-                    </div>
-                  )}
-                  {failed && (
-                    <div className="space-y-4">
-                      <div className="flex items-start gap-2 text-red-700">
-                        <AlertTriangle className="w-5 h-5 mt-0.5 shrink-0" />
-                        <div>
-                          <p className="text-sm font-semibold">Migration failed</p>
-                          <p className="text-sm mt-1">{errorMessage || currentTask}</p>
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        onClick={startMigration}
-                        disabled={migrating}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-semibold text-white bg-brand-500 hover:bg-brand-600 disabled:opacity-50"
-                      >
-                        <RefreshCw className={`w-4 h-4 ${migrating ? 'animate-spin' : ''}`} />
-                        Retry migration
-                      </button>
-                    </div>
-                  )}
+              )}
+            </>
+          )}
+
+          {selected && runForSelected && run.phase !== 'idle' && (
+            <div className="space-y-3 rounded-card border border-gray-200 bg-white p-4 shadow-card">
+              <RunProgress
+                run={run}
+                onResume={() => void startImport(selected, true)}
+                hint={__('You can leave this page; the import picks up where it stopped when you come back.', 'digispot-ai')}
+              />
+              {run.phase === 'done' && (
+                <>
+                  <ImportResults
+                    source={selected}
+                    totals={run.totals}
+                    headOwner={headOwner}
+                    onDeactivated={(row) => {
+                      if (row) updateSource(row)
+                      void refresh(true)
+                      setBannerKey((k) => k + 1)
+                    }}
+                  />
+                  <AuditHandoff />
+                </>
+              )}
+            </div>
+          )}
+
+          {selected && !runForSelected && selected.progress?.status === 'done' && (
+            <div className="rounded-card border border-gray-200 bg-white shadow-card">
+              <button
+                type="button"
+                onClick={() => setShowLast((v) => !v)}
+                className="flex w-full items-center justify-between px-4 py-3 text-left text-sm font-medium text-gray-800"
+              >
+                <span>
+                  {selected.progress.finished_at
+                    ? sprintf(_x('Last import from %1$s, %2$s', '%1$s: plugin name, %2$s: date', 'digispot-ai'), selected.label, new Date(selected.progress.finished_at * 1000).toLocaleDateString())
+                    : sprintf(_x('Last import from %s', '%s: plugin name', 'digispot-ai'), selected.label)}
+                </span>
+                {showLast ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+              </button>
+              {showLast && (
+                <div className="border-t border-gray-100 p-4">
+                  <ImportResults
+                    source={selected}
+                    totals={selected.progress.totals}
+                    headOwner={headOwner}
+                    onDeactivated={(row) => {
+                      if (row) updateSource(row)
+                      void refresh(true)
+                      setBannerKey((k) => k + 1)
+                    }}
+                  />
                 </div>
               )}
             </div>
-          </div>
-        </div>
-      </div>
+          )}
+
+          <ImportHistory refreshKey={bannerKey} onChanged={afterUndo} />
+        </>
+      )}
     </div>
-  );
+  )
 }

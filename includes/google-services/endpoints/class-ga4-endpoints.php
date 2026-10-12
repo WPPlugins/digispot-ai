@@ -60,13 +60,11 @@ class Digispot_GA4_Endpoints {
         register_rest_route($this->namespace, '/google/analytics/insights', [
             'methods' => 'GET',
             'callback' => [$this, 'get_insights'],
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            },
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' ),
             'args' => [
                 'window' => [
                     'default' => '7d',
-                    'enum' => ['7d', '14d', '30d', '90d']
+                    'type' => 'string', 'enum' => Digispot_Google_Window::keys()
                 ]
             ]
         ]);
@@ -81,10 +79,10 @@ class Digispot_GA4_Endpoints {
      */
     public function get_insights($request) {
         $window = $request->get_param('window') ?: '7d';
-        if (! in_array($window, array('7d', '14d', '30d', '90d'), true)) {
+        if (! Digispot_Google_Window::is_valid($window)) {
             $window = '7d';
         }
-        $window_days = array('7d' => 7, '14d' => 14, '30d' => 30, '90d' => 90)[$window];
+        $window_days = Digispot_Google_Window::days($window);
 
         $cache_key = 'digispot_ga4_insights_' . $window;
         $cached    = get_transient($cache_key);
@@ -150,7 +148,7 @@ class Digispot_GA4_Endpoints {
         ));
 
         if (!$page_metric_id) {
-            return new WP_Error('no_data', 'No metrics found', ['status' => 404]);
+            return new WP_Error('no_data', __( 'No metrics found', 'digispot-ai' ), ['status' => 404]);
         }
 
         // Get daily snapshots

@@ -1,0 +1,21 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/breadcrumbs",
+	"title": "Breadcrumbs",
+	"category": "theme",
+	"icon": "arrow-right-alt2",
+	"description": "Shows where the page sits on your site (Home › Category › Page), with matching BreadcrumbList schema.",
+	"keywords": [ "breadcrumbs", "navigation", "trail" ],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"separator": { "type": "string", "default": "›" }
+	},
+	"supports": {
+		"html": false,
+		"align": [ "wide", "full" ],
+		"color": { "text": true, "link": true, "background": false },
+		"typography": { "fontSize": true }
+	},
+	"editorScript": "file:./index.js"
+}

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { CheckCircle, AlertTriangle, RefreshCw, ExternalLink, FileEdit, Shield, Link2, Clock, Ban, HelpCircle } from 'lucide-react';
 import * as googleApi from '../../api/googleApi';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
 
 const IndexCoverage: React.FC = () => {
   const [loading, setLoading] = useState(true);
@@ -20,10 +21,10 @@ const IndexCoverage: React.FC = () => {
       setData(coverage);
     } catch (err: any) {
       console.error('Index coverage error:', err);
-      const errorMsg = err.message || 'Failed to load index coverage';
+      const errorMsg = err.message || __('Failed to load index coverage', 'digispot-ai');
       // Detect JSON parse errors (API returning HTML instead of JSON)
       if (errorMsg.includes('JSON') || errorMsg.includes('Unexpected token')) {
-        setError('API error - check WordPress error logs for details');
+        setError(__('API error - check WordPress error logs for details', 'digispot-ai'));
       } else {
         setError(errorMsg);
       }
@@ -34,10 +35,10 @@ const IndexCoverage: React.FC = () => {
 
   if (loading) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="flex items-center justify-center h-32">
           <RefreshCw className="animate-spin text-blue-600 mr-2" size={20} />
-          <span className="text-gray-600 text-sm">Loading coverage...</span>
+          <span className="text-gray-600 text-sm">{__('Loading coverage...', 'digispot-ai')}</span>
         </div>
       </div>
     );
@@ -45,7 +46,7 @@ const IndexCoverage: React.FC = () => {
 
   if (error) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="flex items-center text-red-600">
           <AlertTriangle size={20} className="mr-2" />
           <span className="text-sm">{error}</span>
@@ -88,28 +89,28 @@ const IndexCoverage: React.FC = () => {
   };
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card">
       {/* Header */}
       <div className="px-4 py-3 border-b border-gray-200">
         <div className="flex items-center justify-between">
           <div className="flex items-center">
             <CheckCircle size={18} className="text-blue-600 mr-2" />
-            <h3 className="text-sm font-semibold text-gray-900">Index Coverage</h3>
+            <h3 className="text-sm font-semibold text-gray-900">{__('Index Coverage', 'digispot-ai')}</h3>
             {/* Deliberately ignores the duration filter: indexing is a
                 point-in-time state ("is this page in Google right now"), not a
                 metric accumulated over a period. Say so rather than letting the
                 selector imply this figure is scoped to it. */}
             <span
               className="ml-1.5 inline-flex"
-              title="Current indexing status — a point-in-time snapshot, not affected by the selected date range."
+              title={__('Current indexing status — a point-in-time snapshot, not affected by the selected date range.', 'digispot-ai')}
             >
               <HelpCircle size={13} className="text-gray-400" />
             </span>
           </div>
-          <span className="ml-auto mr-3 text-xs text-gray-500">Current status</span>
+          <span className="ml-auto mr-3 text-xs text-gray-500">{__('Current status', 'digispot-ai')}</span>
           <button onClick={loadCoverage} className="text-xs text-blue-600 hover:text-blue-700 flex items-center">
             <RefreshCw size={12} className="mr-1" />
-            Refresh
+            {__('Refresh', 'digispot-ai')}
           </button>
         </div>
       </div>
@@ -119,10 +120,10 @@ const IndexCoverage: React.FC = () => {
         <div className="grid grid-cols-3 gap-3 mb-4">
           {/* Coverage Card */}
           <div className={`rounded-lg border ${colors.border} ${colors.bg} p-3`}>
-            <div className="text-xs text-gray-600 mb-1">Coverage</div>
+            <div className="text-xs text-gray-600 mb-1">{__('Coverage', 'digispot-ai')}</div>
             <div className={`text-2xl font-bold ${colors.text}`}>{data.coverage_percent}%</div>
             <div className="text-xs text-gray-600 mt-1">
-              {data.pages_in_gsc} / {data.total_published} pages
+              {sprintf(_x('%1$s / %2$s pages', '%1$s: pages in gsc, %2$s: total published', 'digispot-ai'), data.pages_in_gsc, data.total_published)}
             </div>
             <div className="w-full bg-gray-200 rounded-full h-1.5 mt-2">
               <div className={`h-1.5 rounded-full ${colors.progress}`} style={{ width: `${data.coverage_percent}%` }} />
@@ -130,34 +131,34 @@ const IndexCoverage: React.FC = () => {
           </div>
 
           {/* Posts Card */}
-          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-            <div className="text-xs text-gray-600 mb-1">Posts</div>
+          <div className="rounded-xl border border-gray-200 shadow-xs bg-gray-50 p-3">
+            <div className="text-xs text-gray-600 mb-1">{__('Posts', 'digispot-ai')}</div>
             <div className="text-2xl font-bold text-gray-900">
               {data.breakdown.posts.in_gsc}
             </div>
             <div className="text-xs text-gray-600 mt-1">
-              of {data.breakdown.posts.published} indexed
+              {sprintf(_x('of %s indexed', '%s: published', 'digispot-ai'), data.breakdown.posts.published)}
             </div>
             <div className="text-xs font-medium text-gray-700 mt-1">
-              {data.breakdown.posts.published > 0
+              {sprintf(_x('%s%% coverage', '%s: published', 'digispot-ai'), data.breakdown.posts.published > 0
                 ? Math.round((data.breakdown.posts.in_gsc / data.breakdown.posts.published) * 100)
-                : 0}% coverage
+                : 0)}
             </div>
           </div>
 
           {/* Pages Card */}
-          <div className="rounded-lg border border-gray-200 bg-gray-50 p-3">
-            <div className="text-xs text-gray-600 mb-1">Pages</div>
+          <div className="rounded-xl border border-gray-200 shadow-xs bg-gray-50 p-3">
+            <div className="text-xs text-gray-600 mb-1">{__('Pages', 'digispot-ai')}</div>
             <div className="text-2xl font-bold text-gray-900">
               {data.breakdown.pages.in_gsc}
             </div>
             <div className="text-xs text-gray-600 mt-1">
-              of {data.breakdown.pages.published} indexed
+              {sprintf(_x('of %s indexed', '%s: published', 'digispot-ai'), data.breakdown.pages.published)}
             </div>
             <div className="text-xs font-medium text-gray-700 mt-1">
-              {data.breakdown.pages.published > 0
+              {sprintf(_x('%s%% coverage', '%s: published', 'digispot-ai'), data.breakdown.pages.published > 0
                 ? Math.round((data.breakdown.pages.in_gsc / data.breakdown.pages.published) * 100)
-                : 0}% coverage
+                : 0)}
             </div>
           </div>
         </div>
@@ -172,10 +173,10 @@ const IndexCoverage: React.FC = () => {
               <div className="flex items-center">
                 <AlertTriangle size={14} className="text-orange-600 mr-1.5" />
                 <span className="text-sm font-medium text-gray-900">
-                  {data.missing_count} Not in Google
+                  {sprintf(_x('%s Not in Google', '%s: missing count', 'digispot-ai'), data.missing_count)}
                 </span>
               </div>
-              <span className="text-xs text-blue-600">{showMissing ? 'Hide' : 'Show'}</span>
+              <span className="text-xs text-blue-600">{showMissing ? __('Hide', 'digispot-ai') : __('Show', 'digispot-ai')}</span>
             </button>
 
             {showMissing && (
@@ -185,7 +186,7 @@ const IndexCoverage: React.FC = () => {
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex-1 min-w-0">
                         <div className="text-sm font-medium text-gray-900 truncate">
-                          {page.title || 'Untitled'}
+                          {page.title || __('Untitled', 'digispot-ai')}
                         </div>
 
                         {/* Primary Issue Badge */}
@@ -201,11 +202,11 @@ const IndexCoverage: React.FC = () => {
                         {/* Meta Info */}
                         <div className="flex items-center gap-2 mt-1 text-xs text-gray-500">
                           <span className="bg-gray-100 px-1.5 py-0.5 rounded">{page.type}</span>
-                          <span>{page.days_old}d old</span>
+                          <span>{sprintf(_x('%sd old', '%s: days old', 'digispot-ai'), page.days_old)}</span>
                           {page.internal_links > 0 && (
                             <span className="flex items-center">
                               <Link2 size={10} className="mr-0.5" />
-                              {page.internal_links} links
+                              {sprintf(_nx('%s link', '%s links', page.internal_links, '%s: number of links', 'digispot-ai'), page.internal_links)}
                             </span>
                           )}
                         </div>
@@ -216,7 +217,7 @@ const IndexCoverage: React.FC = () => {
                         <a
                           href={page.edit_link}
                           className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                          title="Edit"
+                          title={__('Edit', 'digispot-ai')}
                         >
                           <FileEdit size={14} />
                         </a>
@@ -225,7 +226,7 @@ const IndexCoverage: React.FC = () => {
                           target="_blank"
                           rel="noopener noreferrer"
                           className="p-1 text-blue-600 hover:bg-blue-50 rounded"
-                          title="View"
+                          title={__('View', 'digispot-ai')}
                         >
                           <ExternalLink size={14} />
                         </a>
@@ -242,7 +243,7 @@ const IndexCoverage: React.FC = () => {
         {data.coverage_percent === 100 && (
           <div className="mt-3 bg-green-50 border border-green-200 rounded-lg p-2">
             <p className="text-xs text-green-900 font-medium">
-              Perfect! All published pages are indexed in Google Search Console.
+              {__('Perfect! All published pages are indexed in Google Search Console.', 'digispot-ai')}
             </p>
           </div>
         )}

@@ -69,6 +69,11 @@ class Digispot_Page_Schema_Metabox {
             return;
         }
 
+        // Users who may not change this post's SEO don't get the fields.
+        if ( $post && ! Digispot_Role_Manager::can_edit_post_seo( $post->ID ) ) {
+            return;
+        }
+
         $post_types = array('post', 'page');
 
         // Add WooCommerce product if available
@@ -212,7 +217,7 @@ class Digispot_Page_Schema_Metabox {
         }
 
         // Check permissions
-        if (!current_user_can('edit_post', $post_id)) {
+        if (!Digispot_Role_Manager::can_edit_post_seo($post_id)) {
             return;
         }
 
@@ -282,7 +287,10 @@ class Digispot_Page_Schema_Metabox {
         wp_localize_script('digispot-page-schema-metabox', 'digispotPageSchema', array(
             'nonce' => wp_create_nonce('wp_rest'),
             'apiUrl' => rest_url('digispot-ai/v1/'),
-            'postId' => get_the_ID()
+            'postId' => get_the_ID(),
+            'i18n'   => array(
+                'previewFailed' => __('Failed to generate schema preview.', 'digispot-ai'),
+            ),
         ));
 
         digispot_register_design_tokens();

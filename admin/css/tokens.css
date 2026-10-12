@@ -40,7 +40,8 @@
   /* Type */
   --ds-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
                   'Helvetica Neue', Arial, sans-serif;
-  --ds-font-mono: 'Courier New', Courier, monospace;
+  /* System UI monospace: Courier New is too thin to read at 11-12px. */
+  --ds-font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
 
   /* Shape */
   --ds-radius-card:       10px;

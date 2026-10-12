@@ -1,4 +1,5 @@
 import type React from 'react';
+import { InfoTooltip } from './info-tooltip';
 
 interface PageHeaderProps {
   title: string;
@@ -14,19 +15,20 @@ interface PageHeaderProps {
  */
 export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, icon, actions, className = '' }) => {
   return (
-    <div className={`flex items-start justify-between gap-4 border-b border-gray-200 pb-2 mb-3 ${className}`}>
+    <div className={`flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-b border-gray-200 pb-2 mb-3 ${className}`}>
       <div className="flex items-start gap-2.5 min-w-0">
         {icon && (
           <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-500">
             {icon}
           </span>
         )}
-        <div className="min-w-0">
+        <div className="min-w-0 flex items-center gap-2">
           <h1 className="text-lg font-semibold text-gray-900 tracking-tight truncate">{title}</h1>
-          {description && <p className="text-xs text-gray-500 mt-0.5 leading-snug">{description}</p>}
+          {description && <InfoTooltip content={description} />}
         </div>
       </div>
-      {actions && <div className="flex shrink-0 items-center gap-2">{actions}</div>}
+      {/* Actions drop under the title when the row is too narrow (phones). */}
+      {actions && <div className="flex max-w-full shrink-0 flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 };

@@ -1,8 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Sparkles, AlertCircle, AlertTriangle, Info, TrendingUp, Download, RefreshCw } from 'lucide-react';
+import { useSearchParams } from 'react-router-dom';
+import { Sparkles, AlertCircle, AlertTriangle, Info, TrendingUp, Download, RefreshCw, X } from 'lucide-react';
+import { InfoTooltip } from '../ui/info-tooltip';
+import { Button } from '../ui/button';
 import AIBulkFixModal from './AIBulkFixModal';
-import { getAPIBase, getDefaultHeaders, getNonce } from '../../api/apiConfig';
+import { getIssuesSummary, issuesExportUrl } from '../../api/seoIssuesApi';
 import AppNotice, { type AppNoticeData } from '../ui/app-notice';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { valueLabel } from '../../lib/i18n';
 
 interface Issue {
   checker_id: string;
@@ -20,6 +25,9 @@ interface IssuesSummaryData {
 }
 
 const IssuesSummary: React.FC = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const filterSeverity = searchParams.get('severity');
+  
   const [data, setData] = useState<IssuesSummaryData | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedIssue, setSelectedIssue] = useState<Issue | null>(null);
@@ -38,10 +46,7 @@ const IssuesSummary: React.FC = () => {
   const fetchIssuesSummary = async () => {
     try {
       setLoading(true);
-      const response = await fetch(`${getAPIBase()}/seo-audit/issues/summary`, {
-        headers: getDefaultHeaders(),
-      });
-      const result = await response.json();
+      const result = await getIssuesSummary<any>();
       setData(result);
     } catch (error) {
       console.error('Failed to fetch issues summary:', error);
@@ -86,15 +91,14 @@ const IssuesSummary: React.FC = () => {
   };
 
   const handleExportCSV = async () => {
-    const nonce = getNonce();
-    window.location.href = `${getAPIBase()}/seo-audit/export?filter=critical_issues${nonce ? `&_wpnonce=${encodeURIComponent(nonce)}` : ''}`;
+    window.location.href = issuesExportUrl('critical_issues');
   };
 
   if (loading) {
     return (
       <div className="flex items-center justify-center p-12">
         <RefreshCw className="w-8 h-8 animate-spin text-brand-500" />
-        <span className="ml-3 text-gray-600">Loading SEO issues...</span>
+        <span className="ml-3 text-gray-600">{__('Loading SEO issues...', 'digispot-ai')}</span>
       </div>
     );
   }
@@ -103,8 +107,8 @@ const IssuesSummary: React.FC = () => {
     return (
       <div className="text-center p-12 bg-green-50 rounded-lg border border-green-200">
         <TrendingUp className="w-16 h-16 text-green-500 mx-auto mb-4" />
-        <h3 className="text-xl font-semibold text-green-900 mb-2">Great Job!</h3>
-        <p className="text-green-700">No critical SEO issues found across your site.</p>
+        <h3 className="text-xl font-semibold text-green-900 mb-2">{__('Great Job!', 'digispot-ai')}</h3>
+        <p className="text-green-700">{__('No critical SEO issues found across your site.', 'digispot-ai')}</p>
       </div>
     );
   }
@@ -115,34 +119,56 @@ const IssuesSummary: React.FC = () => {
         <AppNotice {...notice} onDismiss={() => setNotice(null)} />
       )}
       {/* Header */}
-      <div className="flex items-center justify-between">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-2xl font-bold text-gray-900">SEO Issues Dashboard</h2>
+          <h2 className="text-2xl font-bold text-gray-900">{__('SEO Issues Dashboard', 'digispot-ai')}</h2>
           <p className="text-gray-600 mt-1">
-            {data.total_affected_pages} pages need attention across {data.issues.length} issue types
+            {sprintf(_x('%1$s pages need attention across %2$s issue types', '%1$s: total affected pages, %2$s: issues count', 'digispot-ai'), data.total_affected_pages, data.issues.length)}
           </p>
         </div>
-        <div className="flex gap-3">
+        <div className="flex flex-wrap gap-3">
           <button
             onClick={handleExportCSV}
             className="flex items-center gap-2 px-4 py-2 bg-white border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors"
           >
             <Download className="w-4 h-4" />
-            Export CSV
+            {__('Export CSV', 'digispot-ai')}
           </button>
           <button
             onClick={fetchIssuesSummary}
             className="flex items-center gap-2 px-4 py-2 bg-brand-500 text-white rounded-lg hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 cursor-pointer"
           >
             <RefreshCw className="w-4 h-4" />
-            Refresh
+            {__('Refresh', 'digispot-ai')}
           </button>
         </div>
       </div>
 
+      {filterSeverity && (
+        <div className="flex items-center gap-2 rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-sm text-brand-900">
+          <AlertCircle size={16} className="text-brand-600 shrink-0" aria-hidden />
+          <span className="flex-1 font-medium">
+            {sprintf(_x('Showing only %s issues', '%s: severity level', 'digispot-ai'), filterSeverity)}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              const next = new URLSearchParams(searchParams);
+              next.delete('severity');
+              setSearchParams(next, { replace: true });
+            }}
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-xs font-semibold text-brand-700 hover:bg-brand-100 transition-colors"
+          >
+            <X size={14} aria-hidden /> {__('Clear filter', 'digispot-ai')}
+          </button>
+        </div>
+      )}
+
       {/* Issues Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-        {data.issues.map((issue) => (
+        {data.issues
+          .filter(issue => !filterSeverity || issue.severity === filterSeverity)
+          .map((issue) => (
           <div
             key={issue.checker_id}
             className={`border-2 rounded-lg p-4 transition-all cursor-pointer ${getSeverityColor(issue.severity)}`}
@@ -154,39 +180,46 @@ const IssuesSummary: React.FC = () => {
                 <h3 className="font-semibold text-gray-900">{issue.checker_name}</h3>
               </div>
               <span className="text-xs px-2 py-1 bg-white rounded-full border border-gray-300 text-gray-700">
-                {issue.category}
+                {valueLabel(issue.category)}
               </span>
             </div>
 
             {/* Stats */}
             <div className="mb-4 space-y-2">
               <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600">Affected Pages:</span>
-                <span className="font-bold text-gray-900 text-lg">{issue.affected_pages}</span>
+                <span className="text-gray-600 flex items-center gap-1">
+                  {__('Affected Pages:', 'digispot-ai')}
+                  <InfoTooltip content={__('Number of published pages failing this specific check.', 'digispot-ai')} />
+                </span>
+                <span className="font-bold text-gray-900 text-lg tabular-nums">{issue.affected_pages}</span>
               </div>
               <div className="flex items-center justify-between text-sm">
-                <span className="text-gray-600">Average Score:</span>
-                <span className={`font-semibold ${issue.avg_score < 50 ? 'text-red-600' : issue.avg_score < 80 ? 'text-yellow-600' : 'text-green-600'}`}>
+                <span className="text-gray-600 flex items-center gap-1">
+                  {__('Average Score:', 'digispot-ai')}
+                  <InfoTooltip content={__('The average SEO health score across all pages affected by this issue.', 'digispot-ai')} />
+                </span>
+                <span className={`font-semibold tabular-nums px-2 py-0.5 rounded-md ${issue.avg_score < 50 ? 'bg-red-100 text-red-700' : issue.avg_score < 80 ? 'bg-yellow-100 text-yellow-700' : 'bg-green-100 text-green-700'}`}>
                   {issue.avg_score.toFixed(1)} / 100
                 </span>
               </div>
             </div>
 
             {/* Actions */}
-            <div className="flex gap-2">
-              <button
-                onClick={() => handleViewPages(issue)}
-                className="flex-1 px-3 py-2 bg-white border border-gray-300 rounded-md text-sm font-medium text-gray-700 hover:bg-gray-50 transition-colors"
+            <div className="flex gap-2 pt-2 border-t border-black/5">
+              <Button
+                variant="outline"
+                className="flex-1"
+                onClick={(e) => { e.stopPropagation(); handleViewPages(issue); }}
               >
-                View Pages →
-              </button>
-              <button
-                onClick={() => handleBulkFix(issue)}
-                className="flex items-center gap-1 px-3 py-2 bg-brand-500 text-white rounded-md text-sm font-medium hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150"
+                {__('View Pages →', 'digispot-ai')}
+              </Button>
+              <Button
+                variant="default"
+                onClick={(e) => { e.stopPropagation(); handleBulkFix(issue); }}
               >
-                <Sparkles className="w-4 h-4" />
-                AI Fix
-              </button>
+                <Sparkles className="w-4 h-4 mr-1.5" />
+                {__('AI Fix', 'digispot-ai')}
+              </Button>
             </div>
           </div>
         ))}

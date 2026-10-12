@@ -18,7 +18,7 @@ final class Digispot_Link_Parser {
     /**
      * @param string $html
      * @param string $site_url
-     * @return array<int,array{href:string,kind:string,rel:string[],target:string,nofollow:bool,sponsored:bool,ugc:bool}>
+     * @return array<int,array{href:string,kind:string,rel:string[],target:string,nofollow:bool,sponsored:bool,ugc:bool,auto:bool}>
      */
     public static function from_html( string $html, string $site_url ): array {
         $links = array();
@@ -42,6 +42,8 @@ final class Digispot_Link_Parser {
                 'nofollow'  => in_array( 'nofollow', $rel, true ),
                 'sponsored' => in_array( 'sponsored', $rel, true ),
                 'ugc'       => in_array( 'ugc', $rel, true ),
+                // Added on display by an auto-link rule, not written in the content.
+                'auto'      => 'auto' === self::attr( $tag, 'data-digispot-link' ),
             );
         }
         return $links;

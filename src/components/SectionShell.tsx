@@ -1,10 +1,14 @@
 import React from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
+import { CrownIcon } from './ui/premium-mark';
+import { __ } from '@wordpress/i18n';
+import { canAccess, type AccessLevel } from '../lib/access';
 
 /**
  * A single contextual sub-tab within a section.
- * `badge` renders a small pill (e.g. "CLOUD", "SOON") after the label.
+ * `badge` renders a small pill (e.g. "CLOUD", "SOON") after the label;
+ * `premium` renders the crown used for every paid Digispot AI Cloud feature.
  * `disabled` tabs are visible but not clickable — used to preview Digispot
  * Cloud features before they ship.
  */
@@ -13,13 +17,17 @@ export interface SectionTab {
   /** Absolute SPA path this tab routes to, e.g. "/technical/redirects". */
   path: string;
   /** Optional pill shown after the label. */
-  badge?: 'cloud' | 'ai' | 'soon';
+  badge?: 'cloud' | 'ai' | 'soon' | 'beta' | 'premium';
   /** When true this tab matches only its exact path (used for a section's index tab). */
   end?: boolean;
-  /** Tab is visible but not navigable (e.g. upcoming Digispot Cloud feature). */
+  /** Other paths that belong to this tab (a sub-screen reached from it), so it stays highlighted. */
+  also?: string[];
+  /** Tab is visible but not navigable (e.g. upcoming Digispot AI feature). */
   disabled?: boolean;
   /** Tooltip / screen-reader hint for why the tab is disabled. */
   disabledHint?: string;
+  /** Access level needed to see the tab (src/lib/access.ts); omitted = everyone in the section. */
+  need?: AccessLevel;
 }
 
 interface SectionShellProps {
@@ -27,15 +35,36 @@ interface SectionShellProps {
   tabs: SectionTab[];
 }
 
-const BADGE_STYLES: Record<NonNullable<SectionTab['badge']>, string> = {
+const BADGE_STYLES: Record<Exclude<NonNullable<SectionTab['badge']>, 'premium'>, string> = {
   cloud: 'bg-brand-50 text-brand-700 border border-brand-200 font-semibold shadow-3xs',
   ai: 'bg-brand-50 text-brand-700 border border-brand-200 font-semibold',
   soon: 'bg-gray-100 text-gray-500 border border-gray-200',
+  beta: 'bg-brand-50 text-brand-700 border border-brand-200 font-semibold',
 };
 
+const PREMIUM_HINT = __('Premium — needs a Digispot account', 'digispot-ai');
+
+function TabBadge({ badge }: { badge?: SectionTab['badge'] }) {
+  if (!badge) return null;
+  if (badge === 'premium') {
+    return (
+      <span title={PREMIUM_HINT} aria-label={PREMIUM_HINT} className="inline-flex">
+        <CrownIcon size={12} />
+      </span>
+    );
+  }
+  return (
+    <span
+      className={`rounded px-1.5 py-0.5 text-3xs font-bold uppercase tracking-wide ${BADGE_STYLES[badge]}`}
+    >
+      {badge === 'soon' ? __('Soon', 'digispot-ai') : badge === 'beta' ? __('Beta', 'digispot-ai') : badge}
+    </span>
+  );
+}
+
 const tabBaseClass = `
-  relative -mb-px flex items-center gap-1.5 whitespace-nowrap
-  rounded-t-md px-3 py-2 text-sm font-medium transition-colors
+  relative -mb-px flex items-center gap-2 whitespace-nowrap
+  border-b-2 px-3 py-2.5 text-sm transition-colors
   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40
 `;
 
@@ -45,21 +74,23 @@ const tabBaseClass = `
  * tabs *within* the current section, so the header height stays stable.
  */
 const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
+  const visibleTabs = tabs.filter((tab) => canAccess(tab.need));
   const location = useLocation();
 
   return (
     <div>
-      {tabs.length > 0 && (
+      {visibleTabs.length > 0 && (
         <nav
           role="tablist"
-          aria-label="Section views"
-          className="mb-4 flex flex-wrap gap-1 border-b border-gray-200"
+          aria-label={__('Section views', 'digispot-ai')}
+          className="mb-5 flex flex-wrap gap-x-1 border-b border-gray-200"
         >
-          {tabs.map((tab) => {
-            const isActive = tab.end
+          {visibleTabs.map((tab) => {
+            const isActive = (tab.end
               ? location.pathname === tab.path
               : location.pathname === tab.path ||
-                location.pathname.startsWith(tab.path + '/');
+                location.pathname.startsWith(tab.path + '/'))
+              || (tab.also ?? []).some((p) => location.pathname === p || location.pathname.startsWith(p + '/'));
 
             if (tab.disabled) {
               return (
@@ -69,17 +100,11 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
                   aria-selected={false}
                   aria-disabled="true"
                   title={tab.disabledHint}
-                  className={`${tabBaseClass} cursor-not-allowed border border-transparent text-gray-400`}
+                  className={`${tabBaseClass} cursor-not-allowed border-transparent font-medium text-gray-400`}
                 >
                   <Lock size={13} className="shrink-0 opacity-70" aria-hidden />
                   <span>{tab.label}</span>
-                  {tab.badge && (
-                    <span
-                      className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${BADGE_STYLES[tab.badge]}`}
-                    >
-                      {tab.badge === 'soon' ? 'Soon' : tab.badge}
-                    </span>
-                  )}
+                  <TabBadge badge={tab.badge} />
                 </span>
               );
             }
@@ -93,19 +118,13 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
                 className={`
                   ${tabBaseClass}
                   ${isActive
-                    ? 'border border-b-0 border-gray-200 bg-white text-brand-600 shadow-[inset_0_-2px_0_var(--ds-color-primary,#2271b1)]'
-                    : 'text-gray-600 hover:bg-gray-50 hover:text-brand-600'
+                    ? 'border-brand-600 font-semibold text-brand-700'
+                    : 'border-transparent font-medium text-gray-600 hover:border-gray-300 hover:text-gray-900'
                   }
                 `}
               >
                 <span>{tab.label}</span>
-                {tab.badge && (
-                  <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide ${BADGE_STYLES[tab.badge]}`}
-                  >
-                    {tab.badge === 'soon' ? 'Soon' : tab.badge}
-                  </span>
-                )}
+                {tab.badge && <TabBadge badge={tab.badge} />}
               </NavLink>
             );
           })}

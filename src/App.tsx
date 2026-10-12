@@ -10,6 +10,7 @@ import {
   googleTabFromOAuthService,
   performancePathWithTab,
 } from './lib/googlePerformanceTabs';
+import { useFixedHeaderOffset } from './hooks/useFixedHeaderOffset';
 import {
   emitGoogleConnectionChanged,
   type GoogleConnectionService,
@@ -19,12 +20,11 @@ import {
 import Header from './components/Header';
 import ErrorBoundary from './components/ErrorBoundary';
 import SectionShell, { SectionTab } from './components/SectionShell';
-import SectionPlaceholder from './components/SectionPlaceholder';
 import { CloudFeatureShowcase } from './components/CloudFeatureShowcase';
 import AppNotice, { type AppNoticeData } from './components/ui/app-notice';
+import { NAV_SECTIONS } from './constants/navigation';
 // Pages
 import Dashboard from './pages/Dashboard';
-import Pages from './pages/Pages';
 import RedirectPageSlugToAudit from './pages/RedirectPageSlugToAudit';
 import APISettings from './pages/APISettings';
 import SitemapSettings from './pages/SitemapSettings';
@@ -33,6 +33,7 @@ import LocalSEOForm from './pages/LocalSEO';
 import RobotsManager from './pages/robots-manager';
 import LlmsTxtSettings from './pages/LlmsTxtSettings';
 import SeoAudit from './pages/SeoAudit';
+import ChangeHistory from './pages/ChangeHistory';
 import SeoPageDetail from './pages/SeoPageDetail';
 import GoogleServices from './pages/GoogleServices';
 import DigispotCloud from './pages/DigispotCloud';
@@ -45,60 +46,99 @@ import AIFixes from './pages/AIFixes';
 import CrawlLog from './pages/CrawlLog';
 import PageGenerator from './pages/PageGenerator';
 import IndexNowSettings from './pages/IndexNowSettings';
+import CrawlCleanup from './pages/CrawlCleanup';
+import AutoLinks from './pages/AutoLinks';
+import BrokenLinks from './pages/BrokenLinks';
+import WooCommerceSeo from './pages/WooCommerceSeo';
+import TitlesMeta from './pages/TitlesMeta';
 import SetupWizard from './pages/SetupWizard';
+import KeywordResearch from './pages/KeywordResearch';
+import ContentOverview from './pages/ContentOverview';
+import ContentPages from './pages/ContentPages';
+import CoreWebVitals from './pages/CoreWebVitals';
+import SiteGraph from './pages/SiteGraph';
+import AiAgent from './pages/AiAgent';
+import AiVisibility from './pages/AiVisibility';
+import TeamAccess from './pages/TeamAccess';
+import RequireAccess from './components/RequireAccess';
+import { canAccess } from './lib/access';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 // ---------------------------------------------------------------------------
-// Section → sub-tab definitions. Header renders the 7 primary sections; each
+// Section → sub-tab definitions. Header renders the primary sections
+// (src/constants/navigation.ts); each
 // SectionShell renders the strip below from these.
 // ---------------------------------------------------------------------------
 const PERFORMANCE_TABS: SectionTab[] = [
   // "Google" is the hub — GSC, Analytics, Business Profile, PageSpeed & Sync
   // are its own inner tabs, so the outer tab must not be named after just one.
   { label: 'Google', path: '/performance', end: true },
+  // Real-visitor field data (free lookup), next to PageSpeed.
+  { label: __('Core Web Vitals', 'digispot-ai'), path: '/performance/web-vitals' },
 ];
 const AI_SEO_TABS: SectionTab[] = [
-  { label: 'AI Fixes', path: '/ai-seo', end: true },
-  { label: 'Page Generator', path: '/ai-seo/page-generator' },
-  { label: 'llms.txt', path: '/ai-seo/llms', badge: 'ai' },
+  { label: __('AI Fixes', 'digispot-ai'), path: '/ai-seo', end: true },
+  ...(window.digispotAiData?.elementor ? [{ label: __('Page Generator', 'digispot-ai'), path: '/ai-seo/page-generator' }] : []),
+  { label: 'llms.txt', path: '/ai-seo/llms', badge: 'ai', need: 'settings' },
+  // One overview of AI crawler access, llms.txt, AI visits and agent access, linking to each screen.
+  { label: __('AI visibility', 'digispot-ai'), path: '/ai-seo/visibility', need: 'settings' },
 ];
+// Overview and Pages read the audit's stored content facts (free, local).
 const CONTENT_TABS: SectionTab[] = [
-  { label: 'Pages', path: '/content', end: true },
-  { label: 'Local SEO', path: '/content/local-seo' },
+  { label: __('Overview', 'digispot-ai'), path: '/content', end: true },
+  { label: __('Pages', 'digispot-ai'), path: '/content/pages' },
+  // Free keyword demand (Digispot Keyword Pulse) — the research step before writing.
+  { label: __('Keywords', 'digispot-ai'), path: '/content/keywords' },
+  { label: __('Local SEO', 'digispot-ai'), path: '/content/local-seo', need: 'settings' },
+  // Pages, links, clusters and search data as one map (Beta).
+  { label: __('Site Graph', 'digispot-ai'), path: '/content/site-graph', badge: 'beta' },
 ];
 const TECHNICAL_TABS: SectionTab[] = [
-  { label: 'Sitemap', path: '/technical', end: true },
-  { label: 'Redirects', path: '/technical/redirects' },
+  { label: __('Sitemap', 'digispot-ai'), path: '/technical', end: true },
+  { label: __('Redirects', 'digispot-ai'), path: '/technical/redirects' },
+  { label: __('Broken links', 'digispot-ai'), path: '/technical/broken-links' },
   { label: 'Robots.txt', path: '/technical/robots' },
   { label: 'IndexNow', path: '/technical/indexnow' },
+  { label: __('Crawl cleanup', 'digispot-ai'), path: '/technical/crawl-cleanup' },
+  { label: __('Titles & meta', 'digispot-ai'), path: '/technical/titles-meta' },
+  // Auto-link rules — only when the auto_links module is on.
+  ...(window.digispotAiData?.autoLinks ? [{ label: __('Auto links', 'digispot-ai'), path: '/technical/auto-links' }] : []),
+  // Store settings — only on sites running WooCommerce.
+  ...(window.digispotAiData?.woocommerce ? [{ label: __('WooCommerce', 'digispot-ai'), path: '/technical/woocommerce' }] : []),
+];
+// AI Agent (MCP): set up a connection, decide what agents may do, review what they did.
+const AI_AGENT_TABS: SectionTab[] = [
+  { label: __('Connect', 'digispot-ai'), path: '/ai-agent', end: true },
+  { label: __('Permissions', 'digispot-ai'), path: '/ai-agent/permissions' },
+  { label: __('Activity', 'digispot-ai'), path: '/ai-agent/activity' },
 ];
 const SETTINGS_TABS: SectionTab[] = [
-  { label: 'AI Provider', path: '/settings/ai-provider', end: true },
-  { label: 'Connections', path: '/settings/connections' },
-  { label: 'Site & Branding', path: '/settings/site' },
-  { label: 'PageSpeed', path: '/settings/pagespeed' },
-  { label: 'Modules', path: '/settings/modules' },
-  { label: 'Migration', path: '/settings/migration' },
+  { label: __('AI Provider', 'digispot-ai'), path: '/settings/ai-provider', end: true, need: 'admin' },
+  // Digispot AI's own screen is reached from Connections.
+  { label: __('Connections', 'digispot-ai'), path: '/settings/connections', also: ['/settings/cloud'], need: 'admin' },
+  { label: __('Site & Branding', 'digispot-ai'), path: '/settings/site' },
+  { label: __('Team access', 'digispot-ai'), path: '/settings/team', need: 'admin' },
+  { label: __('PageSpeed', 'digispot-ai'), path: '/settings/pagespeed', need: 'admin' },
+  { label: __('Modules', 'digispot-ai'), path: '/settings/modules', need: 'admin' },
+  { label: __('Migration', 'digispot-ai'), path: '/settings/migration', need: 'admin' },
 ];
 const SEO_AUDIT_TABS: SectionTab[] = [
-  { label: 'On-page Audit', path: '/seo-audit', end: true },
-  {
-    label: 'Full-site Crawl',
-    path: '/seo-audit/full-site',
-    badge: 'cloud',
-  },
-  {
-    label: 'Core Web Vitals',
-    path: '/seo-audit/web-vitals',
-    badge: 'cloud',
-  },
+  { label: __('On-page Audit', 'digispot-ai'), path: '/seo-audit', end: true },
+  { label: __('Change history', 'digispot-ai'), path: '/seo-audit/changes' },
+  { label: __('Full-site Crawl', 'digispot-ai'), path: '/seo-audit/full-site', badge: 'premium' },
 ];
 // Old SPA route → new nested route. Keeps every bookmarked deep-link working.
 const LEGACY_ROUTE_MAP: Record<string, string> = {
+  // Site Graph preview route (1.0.1 development) → its Content tab.
+  '/site-graph-spike': '/content/site-graph',
   '/google-services': '/performance',
   // Crawl Log is a top-level section (before Settings). Keep old homes working.
   '/technical/crawl-log': '/crawl-log',
   '/performance/crawl-log': '/crawl-log',
-  '/pages': '/content',
+  // The page inventory merged into SEO Audit (1.0.1).
+  '/pages': '/seo-audit',
+  // Core Web Vitals moved next to PageSpeed (1.0.1).
+  '/seo-audit/web-vitals': '/performance/web-vitals',
   '/redirects': '/technical/redirects',
   '/local-seo': '/content/local-seo',
   '/sitemap-settings': '/technical',
@@ -115,6 +155,30 @@ const LEGACY_ROUTE_MAP: Record<string, string> = {
   '/ai-seo/referrals': '/crawl-log?view=referrals',
 };
 
+/** 1.0.0's /content page-list filters; a link carrying one still opens SEO Audit. */
+const LEGACY_CONTENT_QUERY = ['grade', 'checker', 'severity', 'type', 'pack', 'search', 'label'];
+
+/**
+ * /content used to be the page list (1.0.0). It merged into SEO Audit, so old
+ * links like /content?grade=poor or /content?checker=… keep their filters;
+ * bare /content is the Content Overview.
+ */
+function ContentIndexRedirect() {
+  const location = useLocation();
+  const query = new URLSearchParams(location.search);
+  if (LEGACY_CONTENT_QUERY.some((k) => query.has(k))) {
+    return <Navigate to={`/seo-audit${location.search}`} replace />;
+  }
+  return <ContentOverview />;
+}
+
+/** Old SPA path → its new home, keeping the old link's query unless the new home has its own. */
+function LegacyRedirect({ to }: { to: string }) {
+  const location = useLocation();
+  const target = location.search && !to.includes('?') ? `${to}${location.search}` : to;
+  return <Navigate to={target} replace />;
+}
+
 /** Legacy bookmark: /seo-audit/issues/:checker → canonical fix workspace. */
 function RedirectSeoIssueToFixWorkspace() {
   const { checkerId } = useParams<{ checkerId: string }>();
@@ -130,6 +194,7 @@ const WP_PAGE_ROUTE_MAP: Record<string, string> = {
   'digispot-ai-seo-audit': '/seo-audit',
   'digispot-ai-google-services': '/performance',
   'digispot-ai-crawl-log': '/crawl-log',
+  'digispot-ai-agent': '/ai-agent',
   'digispot-ai-pages': '/content',
   'digispot-ai-redirects': '/technical/redirects',
   'digispot-ai-local-seo': '/content/local-seo',
@@ -149,20 +214,15 @@ const WP_PAGE_ROUTE_MAP: Record<string, string> = {
 
 // New route → WordPress section slug (for sidebar highlight). Maps a nested
 // leaf to its PARENT section so the submenu highlights the section, not a leaf.
-const SECTION_SLUG_BY_PREFIX: Array<[string, string]> = [
-  ['/seo-audit', 'digispot-ai-seo-audit'],
-  ['/performance', 'digispot-ai-google-services'],
-  ['/ai-seo', 'digispot-ai-ai-settings'],
-  ['/content', 'digispot-ai-pages'],
-  ['/technical', 'digispot-ai-sitemap'],
-  ['/crawl-log', 'digispot-ai-crawl-log'],
-  ['/settings', 'digispot-ai-settings'],
-];
+const SECTION_SLUG_BY_PREFIX: Array<[string, string]> = NAV_SECTIONS.filter(
+  (s) => s.match !== '/',
+).map((s) => [s.match, s.wpSlug]);
 
 function App() {
   const navigate = useNavigate();
   const location = useLocation();
   const [appNotice, setAppNotice] = useState<AppNoticeData | null>(null);
+  const { mainRef, paddingTop: headerOffset } = useFixedHeaderOffset<HTMLElement>();
 
   // Auto-dismiss transient notices (e.g. OAuth success).
   useEffect(() => {
@@ -226,11 +286,11 @@ function App() {
       if (!service) {
         setAppNotice({
           variant: 'error',
-          title: 'Connection failed',
+          title: __('Connection failed', 'digispot-ai'),
           message:
-            'The sign-in response was invalid or expired. Go to Performance and click Connect to try again.',
+            __('The sign-in response was invalid or expired. Go to Performance and click Connect to try again.', 'digispot-ai'),
           action: {
-            label: 'Open Performance',
+            label: __('Open Performance', 'digispot-ai'),
             onClick: () => navigate(performancePathWithTab('search-console')),
           },
         });
@@ -253,9 +313,9 @@ function App() {
           oauthSaved = true;
           setAppNotice({
             variant: 'success',
-            title: `${serviceLabel} connected`,
+            title: sprintf(_x('%s connected', '%s: service label', 'digispot-ai'), serviceLabel),
             message:
-              'Your account is linked. Data will sync shortly — open the tabs below to select a property if prompted.',
+              __('Your account is linked. Data will sync shortly — open the tabs below to select a property if prompted.', 'digispot-ai'),
             autoDismissMs: 10000,
           });
         })
@@ -263,10 +323,10 @@ function App() {
           console.error('Google OAuth exchange failed:', err);
           setAppNotice({
             variant: 'error',
-            title: `Could not connect ${serviceLabel}`,
+            title: sprintf(_x('Could not connect %s', '%s: service label', 'digispot-ai'), serviceLabel),
             message: toUserOAuthMessage(err),
             action: {
-              label: 'Try again on Performance',
+              label: __('Try again on Performance', 'digispot-ai'),
               onClick: () => navigate(performancePathWithTab('search-console')),
             },
           });
@@ -287,7 +347,10 @@ function App() {
     // 1. Legacy SPA deep-link → new nested route.
     const legacyTarget = LEGACY_ROUTE_MAP[location.pathname];
     if (legacyTarget) {
-      navigate(legacyTarget, { replace: true });
+      // Keep the old link's query (e.g. /pages?grade=poor) unless the new
+      // home already carries its own.
+      const keepQuery = location.search && !legacyTarget.includes('?');
+      navigate(keepQuery ? `${legacyTarget}${location.search}` : legacyTarget, { replace: true });
       return;
     }
 
@@ -340,11 +403,15 @@ function App() {
   }, [location.pathname]);
 
   return (
-    <div className="flex min-h-[calc(100vh-32px)] bg-gray-50">
+    <div className="flex flex-col md:flex-row min-h-[calc(100vh-32px)] bg-gray-50">
       <Header />
 
       <div className="flex flex-col flex-1 w-full">
-        <main className="flex-1 pt-16 md:pt-[112px]">
+        <main
+          ref={mainRef}
+          className="flex-1 pt-2 md:pt-[112px]"
+          style={headerOffset !== null ? { paddingTop: headerOffset } : undefined}
+        >
           <div className="pt-2 pb-8">
             <div className="w-full px-6">
               {appNotice && (
@@ -359,17 +426,14 @@ function App() {
                   {/* Dashboard — single view */}
                   <Route path="/" element={<Dashboard />} />
 
-                  {/* SEO Audit — on-page is live; cloud tabs are visible but
-                      locked until Digispot Cloud ships those capabilities. */}
+                  {/* SEO Audit — on-page is live; Full-site Crawl (premium) stays a
+                      Cloud showcase until it ships. Core Web Vitals lives in Performance. */}
                   <Route path="/seo-audit" element={<SectionShell tabs={SEO_AUDIT_TABS} />}>
                     <Route index element={<SeoAudit />} />
+                    <Route path="changes" element={<ChangeHistory />} />
                     <Route
                       path="full-site"
                       element={<CloudFeatureShowcase feature="full-site-crawl" />}
-                    />
-                    <Route
-                      path="web-vitals"
-                      element={<CloudFeatureShowcase feature="core-web-vitals" />}
                     />
                   </Route>
                   <Route path="/seo-audit/analysis/:id" element={<SeoPageDetail />} />
@@ -379,6 +443,7 @@ function App() {
                   {/* Performance — Google traffic / Search Console / Analytics. */}
                   <Route path="/performance" element={<SectionShell tabs={PERFORMANCE_TABS} />}>
                     <Route index element={<GoogleServices />} />
+                    <Route path="web-vitals" element={<CoreWebVitals />} />
                   </Route>
 
                   {/* AI SEO — the moat. AI Fixes is the fix experience; the AI
@@ -391,52 +456,69 @@ function App() {
                       path="referrals"
                       element={<Navigate to="/crawl-log?view=referrals" replace />}
                     />
-                    <Route path="llms" element={<LlmsTxtSettings />} />
+                    <Route path="llms" element={<RequireAccess level="settings"><LlmsTxtSettings /></RequireAccess>} />
+                    <Route path="visibility" element={<RequireAccess level="settings"><AiVisibility /></RequireAccess>} />
                   </Route>
 
                   {/* Content */}
                   <Route path="/content" element={<SectionShell tabs={CONTENT_TABS} />}>
-                    <Route index element={<Pages />} />
-                    <Route path="local-seo" element={<LocalSEOForm />} />
+                    <Route index element={<ContentIndexRedirect />} />
+                    <Route path="pages" element={<ContentPages />} />
+                    <Route path="keywords" element={<KeywordResearch />} />
+                    <Route path="local-seo" element={<RequireAccess level="settings"><LocalSEOForm /></RequireAccess>} />
+                    <Route path="site-graph" element={<SiteGraph />} />
                   </Route>
                   {/* Legacy content detail by slug → canonical audit detail */}
                   <Route path="/pages/:slug" element={<RedirectPageSlugToAudit />} />
 
                   {/* Technical SEO — sitemap, redirects, robots, IndexNow.
                       Crawl Log is its own top-level section (before Settings). */}
-                  <Route path="/technical" element={<SectionShell tabs={TECHNICAL_TABS} />}>
+                  <Route path="/technical" element={<RequireAccess level="settings"><SectionShell tabs={TECHNICAL_TABS} /></RequireAccess>}>
                     <Route index element={<SitemapSettings />} />
                     <Route path="redirects" element={<RedirectsManagement />} />
+                    <Route path="broken-links" element={<BrokenLinks />} />
                     <Route path="robots" element={<RobotsManager />} />
                     <Route path="indexnow" element={<IndexNowSettings />} />
+                    <Route path="crawl-cleanup" element={<CrawlCleanup />} />
+                    <Route path="titles-meta" element={<TitlesMeta />} />
+                    <Route path="auto-links" element={<AutoLinks />} />
+                    <Route path="woocommerce" element={<WooCommerceSeo />} />
                   </Route>
 
                   {/* Crawl Log — top-level so bot diagnostics stay visible */}
-                  <Route path="/crawl-log" element={<CrawlLog />} />
+                  <Route path="/crawl-log" element={<RequireAccess level="settings"><CrawlLog /></RequireAccess>} />
+
+                  {/* AI Agent (MCP) — connect Claude, Cursor and other MCP clients */}
+                  <Route path="/ai-agent" element={<RequireAccess level="admin"><SectionShell tabs={AI_AGENT_TABS} /></RequireAccess>}>
+                    <Route index element={<AiAgent view="connect" />} />
+                    <Route path="permissions" element={<AiAgent view="permissions" />} />
+                    <Route path="activity" element={<AiAgent view="activity" />} />
+                  </Route>
 
                   {/* Settings */}
-                  <Route path="/settings" element={<SectionShell tabs={SETTINGS_TABS} />}>
-                    <Route index element={<Navigate to="/settings/ai-provider" replace />} />
+                  <Route path="/settings" element={<RequireAccess level="settings"><SectionShell tabs={SETTINGS_TABS} /></RequireAccess>}>
+                    <Route index element={<Navigate to={canAccess('admin') ? '/settings/ai-provider' : '/settings/site'} replace />} />
                     <Route path="site" element={<SiteSettings />} />
-                    <Route path="ai-provider" element={<AISettings />} />
-                    <Route path="connections" element={<Connections />} />
-                    {/* Full Digispot Cloud management, reached from the
+                    <Route path="team" element={<RequireAccess level="admin"><TeamAccess /></RequireAccess>} />
+                    <Route path="ai-provider" element={<RequireAccess level="admin"><AISettings /></RequireAccess>} />
+                    <Route path="connections" element={<RequireAccess level="admin"><Connections /></RequireAccess>} />
+                    {/* Full Digispot AI management, reached from the
                         Connections hub (not a top-level tab). */}
-                    <Route path="cloud" element={<DigispotCloud />} />
-                    <Route path="pagespeed" element={<APISettings />} />
-                    <Route path="modules" element={<Modules />} />
-                    <Route path="migration" element={<Migration />} />
+                    <Route path="cloud" element={<RequireAccess level="admin"><DigispotCloud /></RequireAccess>} />
+                    <Route path="pagespeed" element={<RequireAccess level="admin"><APISettings /></RequireAccess>} />
+                    <Route path="modules" element={<RequireAccess level="admin"><Modules /></RequireAccess>} />
+                    <Route path="migration" element={<RequireAccess level="admin"><Migration /></RequireAccess>} />
                   </Route>
 
                   {/* Standalone (no section chrome) */}
-                  <Route path="/setup-wizard" element={<SetupWizard />} />
+                  <Route path="/setup-wizard" element={<RequireAccess level="admin"><SetupWizard /></RequireAccess>} />
 
                   {/* Legacy SPA paths — redirect to new homes (belt-and-suspenders
                       alongside the on-mount effect, for in-app <Link>s). Detail
                       routes (/pages/:slug, /seo-audit/:id) keep their original
                       paths above, so they are intentionally NOT in this map. */}
                   {Object.entries(LEGACY_ROUTE_MAP).map(([from, to]) => (
-                    <Route key={from} path={from} element={<Navigate to={to} replace />} />
+                    <Route key={from} path={from} element={<LegacyRedirect to={to} />} />
                   ))}
                 </Routes>
               </ErrorBoundary>

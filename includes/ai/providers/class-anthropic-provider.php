@@ -66,7 +66,7 @@ class Digispot_Anthropic_Provider extends Digispot_AI_Provider_Base {
             }
         }
         if ( '' === trim( $text ) ) {
-            return new WP_Error( 'ai_bad_response', 'Anthropic: empty response.' );
+            return new WP_Error( 'ai_bad_response', __( 'Anthropic: empty response.', 'digispot-ai' ) );
         }
         return trim( $text );
     }
@@ -84,7 +84,7 @@ class Digispot_Anthropic_Provider extends Digispot_AI_Provider_Base {
 
     public function validate_key( string $api_key, string $model = '' ) {
         if ( 0 !== strpos( $api_key, 'sk-ant-' ) ) {
-            return new WP_Error( 'ai_invalid_key', 'Invalid API key format. Anthropic API keys start with "sk-ant-".' );
+            return new WP_Error( 'ai_invalid_key', __( 'Invalid API key format. Anthropic API keys start with "sk-ant-".', 'digispot-ai' ) );
         }
         $data = $this->post_json(
             self::ENDPOINT,

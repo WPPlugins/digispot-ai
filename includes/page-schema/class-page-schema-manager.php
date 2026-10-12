@@ -150,6 +150,28 @@ class Digispot_Page_Schema_Manager {
     }
 
     public static function save_page_schema($post_id, $data) {
+        if (class_exists('Digispot_Cache_Purger')) {
+            Digispot_Cache_Purger::queue_post((int) $post_id);
+        }
+        $before = class_exists('Digispot_Fix_Log') ? Digispot_Fix_Log::page_schema_snapshot((int) $post_id) : null;
+        $result = self::write_page_schema($post_id, $data);
+        // The page's schema changed: re-audit it (schema checks score it).
+        // (Through the audit's own hook: nothing happens while the audit is off.)
+        if (false !== $result && 'publish' === get_post_status((int) $post_id)) {
+            do_action('digispot_queue_analysis', (int) $post_id);
+        }
+        if (false !== $result && class_exists('Digispot_Fix_Log_Recorder')) {
+            Digispot_Fix_Log_Recorder::record_page_schema((int) $post_id, $before, Digispot_Fix_Log::page_schema_snapshot((int) $post_id));
+        }
+        return $result;
+    }
+
+    /**
+     * Insert or update the page-schemas row (save_page_schema() adds change history).
+     *
+     * @return int|false Row id, or false on failure.
+     */
+    private static function write_page_schema($post_id, $data) {
         global $wpdb;
         $table_name = $wpdb->prefix . 'digispot_page_schemas';
 
@@ -240,6 +262,7 @@ class Digispot_Page_Schema_Manager {
     public static function delete_page_schema($post_id) {
         global $wpdb;
         $table_name = $wpdb->prefix . 'digispot_page_schemas';
+        $before     = class_exists('Digispot_Fix_Log') ? Digispot_Fix_Log::page_schema_snapshot((int) $post_id) : null;
 
         $result = $wpdb->delete(
             $table_name,
@@ -247,295 +270,84 @@ class Digispot_Page_Schema_Manager {
             array('%d')
         );
 
+        if ($result && null !== $before && class_exists('Digispot_Fix_Log_Recorder')) {
+            Digispot_Fix_Log_Recorder::record_page_schema((int) $post_id, $before, null);
+        }
+
         return $result !== false;
     }
 
     /**
-     * Auto-generate schema based on post type and content.
+     * The schema type a post renders as, where it came from, and the field
+     * values to build it with.
      *
-     * @param int $post_id Post ID
-     * @return array|null Generated schema or null on failure
+     * Precedence: explicit request > the post's own type
+     * (`_digispot_schema_fields['type']`) > the first matching schema
+     * template > the post type's default. A page that declares its own type
+     * is authoritative, so a blanket "all pages = Service" template can't
+     * override an FAQ page's own FAQPage. A template's default field values
+     * sit under the post's own values.
+     *
+     * @param WP_Post     $post
+     * @param string|null $requested_type
+     * @return array{type:string, source:string, fields:array, template:array|null}
      */
-    public static function auto_generate_schema($post_id, $requested_type = null) {
+    public static function resolve($post, $requested_type = null) {
+        require_once __DIR__ . '/class-schema-types.php';
+        require_once __DIR__ . '/class-schema-templates.php';
+
+        $fields = get_post_meta($post->ID, '_digispot_schema_fields', true);
+        $fields = is_array($fields) ? $fields : (is_string($fields) ? json_decode($fields, true) : array());
+        $fields = is_array($fields) ? $fields : array();
+
+        if ($requested_type && Digispot_Schema_Types::is_known($requested_type)) {
+            return array('type' => $requested_type, 'source' => 'request', 'fields' => $fields, 'template' => null);
+        }
+        if (!empty($fields['type']) && Digispot_Schema_Types::is_known($fields['type'])) {
+            return array('type' => $fields['type'], 'source' => 'page', 'fields' => $fields, 'template' => null);
+        }
+        $template = Digispot_Schema_Templates::match($post);
+        if ($template) {
+            return array('type' => $template['type'], 'source' => 'template', 'fields' => array_merge($template['fields'], $fields), 'template' => $template);
+        }
+        $type = Digispot_Schema_Types::default_for_post_type($post->post_type);
+        if ('WebPage' === $type && class_exists('Digispot_Schema_Graph')) {
+            $type = Digispot_Schema_Graph::role_type($post); // AboutPage, ContactPage, CollectionPage…
+        }
+        return array('type' => $type, 'source' => 'post_type', 'fields' => $fields, 'template' => null);
+    }
+
+    /**
+     * Build a post's page-level schema node from its resolved type.
+     *
+     * @param int         $post_id
+     * @param string|null $requested_type Build as this type instead.
+     * @param array|null  $fields         Use these field values instead of the stored ones (live preview).
+     * @return array|null
+     */
+    public static function auto_generate_schema($post_id, $requested_type = null, $fields = null) {
         $post = get_post($post_id);
         if (!$post) {
             return null;
         }
-
-        // Resolve the desired type: explicit request > the post's own declared
-        // type (in _digispot_schema_fields['type']) > matching template rule.
-        // A page that declares its own schema type is authoritative; template
-        // rules only fill in a type for posts that don't declare one (so a blanket
-        // "all pages = Service" rule can't override an FAQ page's own FAQPage type).
-        $fields = get_post_meta($post_id, '_digispot_schema_fields', true);
-        $fields = is_array($fields) ? $fields : (is_string($fields) ? json_decode($fields, true) : array());
-        $fields = is_array($fields) ? $fields : array();
-        $declared_type = !empty($fields['type']) ? $fields['type'] : null;
-
-        $type = $requested_type ?: ($declared_type ?: self::resolve_template_type($post));
-
-        // Load the schema-types library before referencing its constant — the
-        // class is not guaranteed to be autoloaded at render time.
-        require_once __DIR__ . '/class-schema-types.php';
-        if ($type && in_array($type, Digispot_Schema_Types::SUPPORTED, true)) {
-            $built  = Digispot_Schema_Types::build($type, $post, $fields);
-            if ($built) {
-                return $built;
-            }
+        $resolved = self::resolve($post, $requested_type);
+        if (null !== $fields) {
+            $resolved['fields'] = array_merge($resolved['template'] ? $resolved['template']['fields'] : array(), (array) $fields);
         }
-
-        $post_type = $post->post_type;
-        $schema = null;
-
-        switch ($post_type) {
-            case 'post':
-                $schema = self::generate_article_schema($post);
-                break;
-            case 'page':
-                $schema = self::generate_webpage_schema($post);
-                break;
-            case 'product': // WooCommerce
-                if (class_exists('WooCommerce')) {
-                    $schema = self::generate_product_schema($post);
-                }
-                break;
-            default:
-                $schema = self::generate_webpage_schema($post);
-                break;
-        }
-
-        return $schema;
+        return Digispot_Schema_Types::build($resolved['type'], $post, $resolved['fields']);
     }
 
     /**
-     * Resolve a schema type from admin-configured template rules.
-     *
-     * Rules are stored in the `digispot_schema_templates` option as an ordered
-     * list of { type, post_type?, category? }. The first rule whose conditions
-     * match the post wins. Returns null when no rule matches.
+     * The type chosen by schema templates for a post, or null.
      *
      * @param WP_Post $post
      * @return string|null
      */
     public static function resolve_template_type($post) {
-        $rules = get_option('digispot_schema_templates', array());
-        if (empty($rules) || !is_array($rules)) {
-            return null;
-        }
-        foreach ($rules as $rule) {
-            if (empty($rule['type'])) {
-                continue;
-            }
-            // post_type condition
-            if (!empty($rule['post_type']) && $rule['post_type'] !== $post->post_type) {
-                continue;
-            }
-            // category condition (slug) — only meaningful for posts
-            if (!empty($rule['category'])) {
-                if (!has_category($rule['category'], $post)) {
-                    continue;
-                }
-            }
-            return sanitize_text_field($rule['type']);
-        }
-        return null;
-    }
-
-    /**
-     * Generate Article schema for blog posts.
-     *
-     * @param WP_Post $post Post object
-     * @return array Article schema
-     */
-    private static function generate_article_schema($post) {
-        $permalink = get_permalink($post->ID);
-
-        $schema = array(
-            '@context' => 'https://schema.org',
-            '@type' => 'Article',
-            '@id' => $permalink . '#article',
-            'headline' => $post->post_title,
-            'url' => $permalink,
-            'mainEntityOfPage' => array(
-                '@type' => 'WebPage',
-                '@id' => $permalink
-            ),
-            'description' => wp_trim_words(wp_strip_all_tags($post->post_content), 30),
-            'datePublished' => get_the_date('c', $post->ID),
-            'dateModified' => get_the_modified_date('c', $post->ID),
-            'author' => array(
-                '@type' => 'Person',
-                'name' => get_the_author_meta('display_name', $post->post_author)
-            )
-        );
-
-        // Add featured image if available
-        $thumbnail_id = get_post_thumbnail_id($post->ID);
-        if ($thumbnail_id) {
-            $image = wp_get_attachment_image_src($thumbnail_id, 'full');
-            if ($image) {
-                $schema['image'] = array(
-                    '@type' => 'ImageObject',
-                    'url' => $image[0],
-                    'width' => $image[1],
-                    'height' => $image[2]
-                );
-            }
-        }
-
-        // Add categories
-        $categories = get_the_category($post->ID);
-        if (!empty($categories)) {
-            $schema['articleSection'] = array_map(function($cat) {
-                return $cat->name;
-            }, $categories);
-        }
-
-        // Add publisher from site schema if available
-        $site_schema_config = get_option('digispot_schema_config');
-        if (!empty($site_schema_config)) {
-            $publisher = self::get_publisher_from_site_schema($site_schema_config);
-            if ($publisher) {
-                $schema['publisher'] = $publisher;
-            }
-        }
-
-        return $schema;
-    }
-
-    /**
-     * Generate WebPage schema for pages.
-     *
-     * @param WP_Post $post Post object
-     * @return array WebPage schema
-     */
-    private static function generate_webpage_schema($post) {
-        $permalink = get_permalink($post->ID);
-
-        $schema = array(
-            '@context' => 'https://schema.org',
-            '@type' => 'WebPage',
-            '@id' => $permalink,
-            'name' => $post->post_title,
-            'description' => wp_trim_words(wp_strip_all_tags($post->post_content), 30),
-            'url' => $permalink,
-            'datePublished' => get_the_date('c', $post->ID),
-            'dateModified' => get_the_modified_date('c', $post->ID)
-        );
-
-        // Add featured image if available
-        $thumbnail_id = get_post_thumbnail_id($post->ID);
-        if ($thumbnail_id) {
-            $image = wp_get_attachment_image_src($thumbnail_id, 'full');
-            if ($image) {
-                $schema['image'] = $image[0];
-            }
-        }
-
-        return $schema;
-    }
-
-    /**
-     * Generate Product schema for WooCommerce products.
-     *
-     * @param WP_Post $post Post object
-     * @return array Product schema
-     */
-    private static function generate_product_schema($post) {
-        if (!class_exists('WooCommerce')) {
-            return null;
-        }
-
-        $product = wc_get_product($post->ID);
-        if (!$product) {
-            return null;
-        }
-
-        $permalink = get_permalink($post->ID);
-
-        $schema = array(
-            '@context' => 'https://schema.org',
-            '@type' => 'Product',
-            '@id' => $permalink . '#product',
-            'name' => $product->get_name(),
-            'url' => $permalink,
-            'description' => wp_trim_words(wp_strip_all_tags($product->get_description()), 30)
-        );
-
-        // Add SKU if available
-        $sku = $product->get_sku();
-        if (!empty($sku)) {
-            $schema['sku'] = $sku;
-        }
-
-        // Add Digispot AI SEO Identifiers
-        $gtin = get_post_meta($post->ID, '_digispot_gtin', true);
-        if (!empty($gtin)) {
-            // Assume GTIN-13 or GTIN-14 based on length, default to gtin13 for generic UPC/EAN
-            if (strlen($gtin) === 14) {
-                $schema['gtin14'] = $gtin;
-            } elseif (strlen($gtin) === 8) {
-                $schema['gtin8'] = $gtin;
-            } else {
-                $schema['gtin13'] = $gtin;
-            }
-        }
-
-        $mpn = get_post_meta($post->ID, '_digispot_mpn', true);
-        if (!empty($mpn)) {
-            $schema['mpn'] = $mpn;
-        }
-
-        $brand = get_post_meta($post->ID, '_digispot_brand', true);
-        if (!empty($brand)) {
-            $schema['brand'] = array(
-                '@type' => 'Brand',
-                'name' => $brand
-            );
-        }
-
-        // Add offers
-        $price = $product->get_price();
-        if (!empty($price)) {
-            $schema['offers'] = array(
-                '@type' => 'Offer',
-                'price' => $price,
-                'priceCurrency' => get_woocommerce_currency(),
-                'availability' => $product->is_in_stock() ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
-                'url' => $permalink
-            );
-        }
-
-        // Add image
-        $image_id = $product->get_image_id();
-        if ($image_id) {
-            $image = wp_get_attachment_image_src($image_id, 'full');
-            if ($image) {
-                $schema['image'] = $image[0];
-            }
-        }
-
-        // Add brand if available (fallback to WooCommerce attribute if Digispot meta wasn't set)
-        $brand_attr = $product->get_attribute('brand');
-        if ($brand_attr && !isset($schema['brand'])) {
-            $schema['brand'] = array(
-                '@type' => 'Brand',
-                'name' => $brand_attr
-            );
-        }
-
-        // Add ratings if available
-        $average_rating = $product->get_average_rating();
-        $rating_count = $product->get_rating_count();
-        if ($average_rating > 0 && $rating_count > 0) {
-            $schema['aggregateRating'] = array(
-                '@type' => 'AggregateRating',
-                'ratingValue' => $average_rating,
-                'reviewCount' => $rating_count
-            );
-        }
-
-        return $schema;
+        require_once __DIR__ . '/class-schema-types.php';
+        require_once __DIR__ . '/class-schema-templates.php';
+        $rule = Digispot_Schema_Templates::match($post);
+        return $rule ? $rule['type'] : null;
     }
 
     /**
@@ -544,8 +356,8 @@ class Digispot_Page_Schema_Manager {
      * @param array $site_schema_config Site schema configuration
      * @return array|null Publisher info or null
      */
-    private static function get_publisher_from_site_schema($site_schema_config) {
-        if (empty($site_schema_config)) {
+    public static function publisher_from_site_schema($site_schema_config) {
+        if (empty($site_schema_config) || !is_array($site_schema_config) || empty($site_schema_config['schema_source'])) {
             return null;
         }
 

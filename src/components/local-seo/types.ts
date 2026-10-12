@@ -34,6 +34,49 @@ export interface LocalSEOFormData {
   googleBusinessProfileUrl?: string
   googleMapsUrl?: string
   googlePlaceId?: string
+  /** storefront = customers visit; service_area = you go to them (address kept private); online = no premises */
+  serviceMode?: ServiceMode
+  areasServed?: string[]
+  services?: string[]
+  audience?: string
+}
+
+export type ServiceMode = "storefront" | "service_area" | "online"
+
+/** One business type from the server's list (value = stored key, schemaType = schema.org type). */
+export interface BusinessTypeOption {
+  value: string
+  label: string
+  group: string
+  groupLabel: string
+  schemaType: string
+}
+
+/** A value found on the site by GET /local-seo/detect, with where it came from. */
+export interface DetectedField<T = unknown> {
+  value: T
+  source: string
+}
+
+export interface DetectedBusiness {
+  fields: Partial<{
+    businessName: DetectedField<string>
+    businessType: DetectedField<string>
+    streetAddress: DetectedField<string>
+    city: DetectedField<string>
+    stateProvince: DetectedField<string>
+    postalCode: DetectedField<string>
+    country: DetectedField<string>
+    phone: DetectedField<string>
+    email: DetectedField<string>
+    description: DetectedField<string>
+    websiteUrl: DetectedField<string>
+    priceRange: DetectedField<string>
+    googleMapsUrl: DetectedField<string>
+    coordinates: DetectedField<{ latitude: number; longitude: number }>
+    areasServed: DetectedField<string[]>
+  }>
+  sources: string[]
 }
 
 export interface FieldStatus {

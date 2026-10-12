@@ -17,9 +17,11 @@ if ( ! defined( 'WPINC' ) ) {
     die;
 }
 
+require_once dirname( __DIR__, 2 ) . '/cloud/class-digispot-cloud-client.php';
+
 class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
 
-    const BASE_URL = 'https://api.digispot.ai';
+    /** Relative to Digispot_Cloud_Client::base_url() (honours DIGISPOT_CLOUD_BASE_URL). */
     const ACTION_PATH = '/api/v1/extension/ai/action';
 
     public function id(): string { return 'digispot'; }
@@ -35,30 +37,36 @@ class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
 
     /** The extension/account key that authorizes managed calls. */
     private function token(): string {
-        if ( defined( 'DIGISPOT_EXT_KEY' ) && DIGISPOT_EXT_KEY ) {
-            return (string) DIGISPOT_EXT_KEY;
-        }
-        return (string) get_option( 'digispot_ext_key', '' );
+        return Digispot_AI_Key_Store::get_managed(); // DIGISPOT_EXT_KEY constant still wins.
     }
 
+    /** Connected when a managed key is saved, or when the Cloud connection's token can stand in. */
     public function is_connected(): bool {
-        return '' !== $this->token();
+        return '' !== $this->token() || ( new Digispot_Cloud_Client() )->is_connected();
     }
 
     public function make_request( array $config, array $request ) {
         $token = ! empty( $config['api_key'] ) ? (string) $config['api_key'] : $this->token();
         if ( '' === $token ) {
-            return new WP_Error( 'digispot_not_connected', 'Digispot AI is not connected. Add your account key in AI Settings.' );
+            $token = ( new Digispot_Cloud_Client() )->get_token(); // Settings → Cloud token stands in.
+        }
+        if ( '' === $token ) {
+            return new WP_Error( 'digispot_not_connected', __( 'Digispot AI is not connected. Add your account key in Settings → AI Provider.', 'digispot-ai' ) );
         }
 
         $system  = (string) ( $request['system'] ?? '' );
         $user    = (string) ( $request['user'] ?? '' );
 
-        // Send system and user separately — do not double-inject system into content + context.
+        // digispot-server runs every WordPress action code (meta_title, custom, …) as VERBATIM:
+        // it sends `content` to the model unchanged and ignores `context`. So the SEO system
+        // instructions must travel inside `content`, or the model never sees them.
+        $content = '' !== $system && '' !== $user
+            ? "{$system}\n\n---\n\n{$user}"
+            : ( '' !== $user ? $user : $system );
         $body = array(
             'actionType' => $request['action_type'] ?? 'analyze',
-            'content'    => $user !== '' ? $user : $system,
-            'context'    => $system,
+            'content'    => $content,
+            'context'    => '',
         );
         if ( isset( $request['temperature'] ) ) {
             $body['temperature'] = (float) $request['temperature'];
@@ -67,55 +75,83 @@ class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
             $body['maxTokens'] = (int) $request['max_tokens'];
         }
 
-        $response = wp_remote_post(
-            self::BASE_URL . self::ACTION_PATH,
-            array(
-                'headers' => array(
-                    'Content-Type'  => 'application/json',
-                    'Authorization' => 'Bearer ' . $token,
-                    // We share the ext_ token scheme with the Chrome extension, so the
-                    // server bills our spend as 'chrome' unless we name our surface.
-                    'X-Digispot-Client' => 'wordpress',
-                ),
-                'body'    => wp_json_encode( $body ),
-                'timeout' => 30,
-            )
-        );
+        // All platform traffic goes through the shared client (auth header, client
+        // identification, TLS policy, timeouts) — never a bare wp_remote_post here.
+        $client = new Digispot_Cloud_Client();
+        $res    = $client->post( self::ACTION_PATH, $body, array( 'token' => $token, 'timeout' => 30 ) );
 
-        if ( is_wp_error( $response ) ) {
-            return new WP_Error( 'digispot_http_error', 'Network error reaching Digispot AI: ' . $response->get_error_message() );
+        if ( empty( $res['ok'] ) ) {
+            switch ( $res['code'] ) {
+                case 'transport_error':
+                    return new WP_Error( 'digispot_http_error', sprintf( /* translators: %s: error detail */ __( 'Network error reaching Digispot AI: %s', 'digispot-ai' ), $res['error'] ) );
+                case 'rate_limited':
+                    // 429 is "too many at once", not an empty balance (that is 402).
+                    return new WP_Error( 'digispot_rate_limited', __( 'Digispot AI is busy right now (too many requests at once). Wait a minute and try again.', 'digispot-ai' ), array( 'status' => 429 ) );
+                case 'unauthorized':
+                    return new WP_Error( 'digispot_invalid_key', __( 'Digispot AI key is no longer valid. Reconnect your account in Settings → AI Provider.', 'digispot-ai' ) );
+                default:
+                    if ( 402 === (int) ( $res['status'] ?? 0 ) ) {
+                        return new WP_Error( 'digispot_credits', __( 'Digispot AI credits are exhausted. Upgrade your plan or switch to a configured provider in Settings → AI Provider.', 'digispot-ai' ), array( 'status' => 402 ) );
+                    }
+                    return new WP_Error( 'digispot_api_error', sprintf( /* translators: %s: error detail */ __( 'Digispot AI request failed: %s', 'digispot-ai' ), $res['error'] ) );
+            }
         }
 
-        $code = wp_remote_retrieve_response_code( $response );
-        $data = json_decode( wp_remote_retrieve_body( $response ), true );
-
-        if ( 429 === $code ) {
-            return new WP_Error( 'digispot_credits', 'Digispot AI credits are exhausted. Upgrade your plan or switch to a configured provider in AI Settings.' );
-        }
-        if ( 401 === $code || 403 === $code ) {
-            return new WP_Error( 'digispot_invalid_key', 'Digispot AI key is no longer valid. Reconnect your account in AI Settings.' );
-        }
-        if ( $code < 200 || $code >= 300 ) {
-            $msg = $data['error'] ?? "HTTP {$code}";
-            return new WP_Error( 'digispot_api_error', 'Digispot AI request failed: ' . $msg );
-        }
-
+        delete_transient( 'digispot_ai_managed_usage' ); // one action spent (or attempted)
+        $data = is_array( $res['data'] ) ? $res['data'] : array();
         if ( empty( $data['success'] ) ) {
             return new WP_Error( 'digispot_action_failed', $data['error'] ?? 'AI action failed.' );
         }
 
-        return trim( (string) ( $data['result'] ?? '' ) );
+        $value = trim( (string) ( $data['result'] ?? '' ) );
+        if ( '' === $value ) {
+            return new WP_Error( 'digispot_ai_empty', __( 'The AI returned an empty answer. Nothing was changed.', 'digispot-ai' ) );
+        }
+        return $value;
     }
 
     public function validate_key( string $api_key, string $model = '' ) {
-        // A lightweight managed call validates connectivity + token.
+        // Validate against the free auth endpoint — an AI "ping" would spend one of
+        // the account's monthly AI actions every time someone clicks Test.
         if ( '' === $api_key ) {
-            return new WP_Error( 'digispot_no_key', 'No Digispot account key provided.' );
+            return new WP_Error( 'digispot_no_key', __( 'No Digispot account key provided.', 'digispot-ai' ) );
         }
-        $res = $this->make_request(
-            array( 'api_key' => $api_key ),
-            array( 'system' => 'ping', 'user' => 'ping', 'action_type' => 'analyze' )
+        $res = ( new Digispot_Cloud_Client() )->post( '/api/v1/extension/auth/validate', array(), array( 'token' => $api_key, 'timeout' => 15 ) );
+        if ( ! empty( $res['ok'] ) && true === $res['data'] ) {
+            return true;
+        }
+        if ( 'transport_error' === ( $res['code'] ?? '' ) ) {
+            return new WP_Error( 'digispot_http_error', sprintf( /* translators: %s: error detail */ __( 'Could not reach Digispot: %s', 'digispot-ai' ), $res['error'] ) );
+        }
+        return new WP_Error( 'digispot_invalid_key', __( 'Digispot did not accept this key. Create a new one in Digispot → Chrome extension & WordPress.', 'digispot-ai' ) );
+    }
+
+    /**
+     * Managed-AI usage for this account (free, cached 5 minutes). Null when unknown.
+     *
+     * @return array{plan:string,used:int,limit:int,remaining:int}|null
+     */
+    public function usage() {
+        $cached = get_transient( 'digispot_ai_managed_usage' );
+        if ( is_array( $cached ) ) {
+            return $cached;
+        }
+        $client = new Digispot_Cloud_Client();
+        if ( ! $client->is_connected() ) {
+            return null;
+        }
+        $res = $client->get( '/api/v1/extension/usage', array(), array( 'token' => $this->token() ?: $client->get_token(), 'timeout' => 10 ) );
+        if ( empty( $res['ok'] ) || ! is_array( $res['data'] ) || ! isset( $res['data']['aiActionsLimit'] ) ) {
+            return null;
+        }
+        $d   = $res['data'];
+        $out = array(
+            'plan'      => (string) ( $d['planCode'] ?? '' ),
+            'used'      => (int) ( $d['aiActionsUsed'] ?? 0 ),
+            'limit'     => (int) $d['aiActionsLimit'],
+            'remaining' => (int) ( $d['aiActionsRemaining'] ?? max( 0, (int) $d['aiActionsLimit'] - (int) ( $d['aiActionsUsed'] ?? 0 ) ) ),
         );
-        return is_wp_error( $res ) ? $res : true;
+        set_transient( 'digispot_ai_managed_usage', $out, 5 * MINUTE_IN_SECONDS );
+        return $out;
     }
 }

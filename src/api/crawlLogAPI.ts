@@ -5,15 +5,70 @@
  * crawler traffic with a two-tier model: recent per-URL detail (hot) and a daily
  * trend series. All routes are admin-gated server-side.
  */
-import { getAPIBase, getDefaultHeaders } from './apiConfig'
+import { apiJson } from './getApi'
 
 export type Verification =
   | 'pending'
   | 'claimed'
   | 'verified_google'
   | 'verified_bing'
+  | 'verified_ip'
+  | 'verified_asn'
   | 'verified_dns'
   | 'spoofed'
+
+/**
+ * Where a crawler IP really comes from — resolved in cron from the vendors'
+ * published ranges, Team Cymru's IP-to-ASN data (RDAP fallback) and confirmed
+ * reverse DNS. Null on a row until the background lookup has run.
+ */
+export interface IpOrigin {
+  ip: string
+  asn: number | null
+  as_name: string
+  /** Owning organisation, e.g. "Google LLC". */
+  org: string
+  /** ISO-3166 country of the network's registration. */
+  country: string
+  /** Announced prefix (or registry block). */
+  network: string
+  /** Forward-confirmed reverse DNS host, '' when none. */
+  rdns: string
+  /** The official crawler list this IP sits in, if any. */
+  published_range: { id: string; label: string; operator: string } | null
+  network_type: 'crawler' | 'cloud' | 'isp' | 'private' | 'unknown'
+  /** Cloud/hosting provider name when the ASN is a known datacenter network. */
+  hosting: string | null
+  source: 'dns' | 'rdap' | 'none'
+  resolved_at: string
+}
+
+export interface SpoofedNetwork {
+  asn: number
+  org: string
+  country: string
+  network_type: string
+  hosting: string | null
+  hits: number
+  ips: number
+  bots: string[]
+}
+
+export interface IpRangeSource {
+  id: string
+  operator: string
+  label: string
+  url: string
+  docs: string
+  bots: string[]
+  prefixes: number
+}
+
+export interface IpRangesResponse {
+  fetched_at: string | null
+  sources: IpRangeSource[]
+  other_bots: Array<{ name: string; method: 'dns' | 'asn' | 'none'; asn: number | null }>
+}
 
 export interface CrawlHit {
   id: number
@@ -27,6 +82,7 @@ export interface CrawlHit {
   verification: Verification
   first_seen: string
   last_seen: string
+  origin?: IpOrigin | null
 }
 
 export interface CrawlListResponse {
@@ -59,6 +115,8 @@ export interface CrawlStats {
   by_bot: Array<{ bot_id: string; category: string; hits: number; verified: number; spoofed: number }>
   funnel?: ReferralFunnel
   ranges_fetched_at: string | null
+  /** Networks sending the most spoofed crawler hits (7d). */
+  spoofed_networks?: SpoofedNetwork[]
   note: string
 }
 
@@ -93,6 +151,7 @@ export interface CrawlEvent {
   user_agent: string | null
   status_code: number
   created_at: string
+  origin?: IpOrigin | null
 }
 
 /** Crawl-budget insight over the live window — what an SEO acts on. */
@@ -127,8 +186,6 @@ export interface CrawlSettings {
   trust_proxy: boolean
 }
 
-const base = () => getAPIBase()
-
 export async function getCrawlLog(params: {
   page?: number
   per_page?: number
@@ -140,9 +197,7 @@ export async function getCrawlLog(params: {
   if (params.per_page) q.set('per_page', String(params.per_page))
   if (params.bot_id) q.set('bot_id', params.bot_id)
   if (params.verification) q.set('verification', params.verification)
-  const res = await fetch(`${base()}/crawl-log?${q.toString()}`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log?${q.toString()}`)
 }
 
 /**
@@ -166,21 +221,15 @@ export async function getCrawlEvents(params: {
   if (params.status) q.set('status', String(params.status))
   if (params.search) q.set('search', params.search)
   if (params.hours) q.set('hours', String(params.hours))
-  const res = await fetch(`${base()}/crawl-log/events?${q.toString()}`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/events?${q.toString()}`)
 }
 
 export async function getCrawlTrends(days = 30): Promise<{ series: TrendPoint[] }> {
-  const res = await fetch(`${base()}/crawl-log/trends?days=${days}`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/trends?days=${days}`)
 }
 
 export async function getCrawlStats(): Promise<CrawlStats> {
-  const res = await fetch(`${base()}/crawl-log/stats`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/stats`)
 }
 
 export async function getReferrals(params: { page?: number; per_page?: number; platform?: string } = {}): Promise<ReferralListResponse> {
@@ -188,38 +237,33 @@ export async function getReferrals(params: { page?: number; per_page?: number; p
   if (params.page) q.set('page', String(params.page))
   if (params.per_page) q.set('per_page', String(params.per_page))
   if (params.platform) q.set('platform', params.platform)
-  const res = await fetch(`${base()}/crawl-log/referrals?${q.toString()}`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/referrals?${q.toString()}`)
 }
 
 export async function getReferralTrends(days = 30): Promise<{ series: ReferralTrendPoint[] }> {
-  const res = await fetch(`${base()}/crawl-log/referrals/trends?days=${days}`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/referrals/trends?days=${days}`)
 }
 
 export async function deleteCrawlHit(id: number): Promise<{ deleted: boolean }> {
-  const res = await fetch(`${base()}/crawl-log/${id}`, {
-    method: 'DELETE',
-    headers: getDefaultHeaders(),
-  })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/${id}`, { method: 'DELETE' })
 }
 
 export async function getCrawlSettings(): Promise<CrawlSettings> {
-  const res = await fetch(`${base()}/crawl-log/settings`, { headers: getDefaultHeaders() })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/settings`)
 }
 
 export async function updateCrawlSettings(s: CrawlSettings): Promise<CrawlSettings> {
-  const res = await fetch(`${base()}/crawl-log/settings`, {
-    method: 'POST',
-    headers: getDefaultHeaders(),
-    body: JSON.stringify(s),
-  })
-  if (!res.ok) throw new Error(`status ${res.status}`)
-  return res.json()
+  return apiJson(`/crawl-log/settings`, { method: 'POST', body: JSON.stringify(s) })
+}
+
+/** Origin of one IP. `refresh` re-resolves instead of reading the cache. */
+export async function getIpIntel(ip: string, refresh = false): Promise<IpOrigin> {
+  const q = new URLSearchParams({ ip })
+  if (refresh) q.set('refresh', '1')
+  return apiJson(`/crawl-log/ip-intel?${q.toString()}`)
+}
+
+/** The documented crawler IP ranges the verifier checks against. */
+export async function getIpRanges(): Promise<IpRangesResponse> {
+  return apiJson(`/crawl-log/ip-ranges`)
 }

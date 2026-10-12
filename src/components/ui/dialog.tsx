@@ -4,6 +4,7 @@ import * as React from "react"
 import { X } from "lucide-react"
 
 import { cn } from "../../lib/utils"
+import { __ } from '@wordpress/i18n';
 
 interface DialogContextProps {
   open: boolean
@@ -15,6 +16,7 @@ const DialogContext = React.createContext<DialogContextProps | undefined>(undefi
 const useDialog = () => {
   const context = React.useContext(DialogContext)
   if (!context) {
+    // eslint-disable-next-line digispot-i18n/no-untranslated -- developer error, never shown
     throw new Error('Dialog components must be used within a Dialog')
   }
   return context
@@ -153,7 +155,7 @@ const DialogContent = React.forwardRef<
         {children}
         <DialogClose className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none">
           <X className="h-4 w-4" />
-          <span className="sr-only">Close</span>
+          <span className="sr-only">{__('Close', 'digispot-ai')}</span>
         </DialogClose>
       </div>
     </DialogPortal>
@@ -196,7 +198,7 @@ const DialogTitle = React.forwardRef<
   <h2
     ref={ref}
     className={cn(
-      "text-lg font-semibold leading-none tracking-tight",
+      "text-base font-semibold leading-snug tracking-tight",
       className
     )}
     {...props}

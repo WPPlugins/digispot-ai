@@ -129,40 +129,49 @@ class Digispot_Generation_Exception extends Exception {
         return new self(
             $stage,
             self::CODE_NOT_CONFIGURED,
-            'DigiSpot AI not configured. Please add your API key in Settings, then run the generator again.',
+            __( 'DigiSpot AI not configured. Please add your API key in Settings, then run the generator again.', 'digispot-ai' ),
             'Digispot_AI_Manager::is_configured() returned false',
             false
         );
     }
 
     public static function provider_error($stage, $detail, $widget = '') {
-        $where = $widget ? " while writing the {$widget} section" : '';
+        $message = $widget
+            /* translators: %s: page section name */
+            ? sprintf( __( 'The AI provider returned an error while writing the %s section. Check your provider status in Settings, then try again.', 'digispot-ai' ), $widget )
+            : __( 'The AI provider returned an error. Check your provider status in Settings, then try again.', 'digispot-ai' );
         return new self(
             $stage,
             self::CODE_PROVIDER_ERROR,
-            "The AI provider returned an error{$where}. Check your provider status in Settings, then try again.",
+            $message,
             $detail,
             true
         );
     }
 
     public static function invalid_json($stage, $detail, $widget = '') {
-        $where = $widget ? "the {$widget} section" : 'this page';
+        $message = $widget
+            /* translators: %s: page section name */
+            ? sprintf( __( 'The AI returned malformed content for the %s section. The rest of the page was saved as a draft — open it in Elementor and regenerate that section.', 'digispot-ai' ), $widget )
+            : __( 'The AI returned malformed content for this page. The rest of the page was saved as a draft — open it in Elementor and regenerate that section.', 'digispot-ai' );
         return new self(
             $stage,
             self::CODE_INVALID_JSON,
-            "The AI returned malformed content for {$where}. The rest of the page was saved as a draft — open it in Elementor and regenerate that section.",
+            $message,
             $detail,
             true
         );
     }
 
     public static function empty_response($stage, $widget = '') {
-        $where = $widget ? "the {$widget} section" : 'this page';
+        $message = $widget
+            /* translators: %s: page section name */
+            ? sprintf( __( 'The AI returned nothing for the %s section. This usually means the provider timed out — try again, or switch provider in Settings.', 'digispot-ai' ), $widget )
+            : __( 'The AI returned nothing for this page. This usually means the provider timed out — try again, or switch provider in Settings.', 'digispot-ai' );
         return new self(
             $stage,
             self::CODE_EMPTY_RESPONSE,
-            "The AI returned nothing for {$where}. This usually means the provider timed out — try again, or switch provider in Settings.",
+            $message,
             'empty provider response',
             true
         );
@@ -172,7 +181,7 @@ class Digispot_Generation_Exception extends Exception {
         return new self(
             $stage,
             self::CODE_BUDGET_EXHAUSTED,
-            'Generation ran out of time before every section was written. The finished sections were saved as a draft — open it in Elementor and add the rest.',
+            __( 'Generation ran out of time before every section was written. The finished sections were saved as a draft — open it in Elementor and add the rest.', 'digispot-ai' ),
             sprintf('elapsed %dms of %dms budget', $elapsed_ms, $budget_ms),
             true
         );
@@ -182,7 +191,8 @@ class Digispot_Generation_Exception extends Exception {
         return new self(
             self::STAGE_ASSEMBLE,
             self::CODE_NO_TEMPLATE,
-            "The '{$widget}' block has no layout template yet, so it was skipped. Add that section manually in Elementor.",
+            /* translators: %s: page section name */
+            sprintf( __( 'The \'%s\' block has no layout template yet, so it was skipped. Add that section manually in Elementor.', 'digispot-ai' ), $widget ),
             "missing widgets/{$widget}.json",
             false
         );
@@ -192,7 +202,8 @@ class Digispot_Generation_Exception extends Exception {
         return new self(
             self::STAGE_CONTENT,
             self::CODE_NO_SCHEMA,
-            "The '{$widget}' block has no content definition yet, so it was skipped. Add that section manually in Elementor.",
+            /* translators: %s: page section name */
+            sprintf( __( 'The \'%s\' block has no content definition yet, so it was skipped. Add that section manually in Elementor.', 'digispot-ai' ), $widget ),
             "no schema registered for {$widget}",
             false
         );
@@ -203,7 +214,8 @@ class Digispot_Generation_Exception extends Exception {
         return new self(
             self::STAGE_CONTENT,
             self::CODE_VALIDATION,
-            "The AI copy for the {$widget} section did not fit the layout, so it was skipped. Open the draft in Elementor and regenerate that section.",
+            /* translators: %s: page section name */
+            sprintf( __( 'The AI copy for the %s section did not fit the layout, so it was skipped. Open the draft in Elementor and regenerate that section.', 'digispot-ai' ), $widget ),
             $detail,
             true
         );

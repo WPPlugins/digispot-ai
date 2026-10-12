@@ -5,11 +5,14 @@ if ( ! defined( 'ABSPATH' ) ) {
     exit;
 }
 // Load sitemap logic files
-require_once __DIR__ . '/sitemap-generator.php';
-require_once __DIR__ . '/class-sitemap-manager.php';
+require_once __DIR__ . '/sitemap/class-sitemap-stylesheet.php';
+require_once __DIR__ . '/sitemap/class-html-sitemap.php';
+require_once __DIR__ . '/sitemap/class-sitemap-generator.php';
+require_once __DIR__ . '/sitemap/class-sitemap-manager.php';
 
 // Load redirects management file
 require_once __DIR__ . '/redirects-management.php';
+require_once __DIR__ . '/redirects/class-redirects-csv.php';
 
 // Load 404 monitor
 require_once __DIR__ . '/class-404-monitor.php';
@@ -47,8 +50,42 @@ require_once __DIR__ . '/llms-txt.php';
 // Load crawl log (verified crawler traffic capture)
 require_once __DIR__ . '/crawl-log/init.php';
 
-// Load Quick SEO Edit feature
-require_once __DIR__ . '/digispot-quick-seo-edit/class-digispot-quick-seo-edit.php';
+// AI visibility overview (GET /ai-visibility: crawlers, llms.txt, AI referrals, agent access)
+require_once __DIR__ . '/ai-visibility.php';
+
+// Load Site Graph (Beta: read-only builder + GET /graph)
+require_once __DIR__ . '/graph/init.php';
+
+// Internal link suggestions (sentence + anchor, insert through the fix engine) + auto-link rules
+require_once __DIR__ . '/links/init.php';
+
+// Video index (videos on each page → automatic VideoObject schema + video sitemap)
+require_once __DIR__ . '/video/class-video-index.php';
+require_once __DIR__ . '/video/rest.php';
+
+// Location blocks + shortcodes (address, hours, map on click, locations with Near me); local_seo module
+require_once __DIR__ . '/local-seo/class-location-blocks.php';
+
+// Main image priority (LCP): fetchpriority/preload for the image a page waits for
+require_once __DIR__ . '/performance/init.php';
+
+// Analytics tag (GA4 tag with consent defaults + contact/form/shop events; module analytics_tag, default off)
+require_once __DIR__ . '/analytics-tag/init.php';
+
+// Tracked keywords (Search Console positions for keywords the owner picks)
+require_once __DIR__ . '/keywords/init.php';
+
+// Scheduled SEO report email (off by default)
+require_once __DIR__ . '/reports/init.php';
+// Site Graph read abilities (Abilities API / MCP); B13's class-abilities.php will own the category.
+require_once __DIR__ . '/abilities/class-graph-abilities.php';
+
+// AI Agent (MCP): connection readiness + GET /mcp/status
+require_once __DIR__ . '/mcp/init.php';
+
+// Posts/Pages list tools: Quick Edit SEO panel now, bulk editor with the audit module.
+require_once __DIR__ . '/list-table/class-list-table.php';
+Digispot_List_Table::boot();
 
 // Load Database Helper for secure queries
 require_once __DIR__ . '/class-database-helper.php';
@@ -60,10 +97,15 @@ require_once __DIR__ . '/class-logger.php';
 require_once __DIR__ . '/database/class-page-schema-installer.php';
 require_once __DIR__ . '/page-schema/class-page-schema-manager.php';
 require_once __DIR__ . '/page-schema/class-page-schema-migrator.php';
+require_once __DIR__ . '/page-schema/class-schema-types.php';
+require_once __DIR__ . '/page-schema/class-schema-templates.php';
+require_once __DIR__ . '/page-schema/class-schema-graph.php';
+require_once __DIR__ . '/page-schema/class-schema-blocks.php';
 require_once __DIR__ . '/page-schema/class-schema-renderer.php';
 require_once __DIR__ . '/page-schema/class-page-schema-metabox.php';
 require_once __DIR__ . '/page-schema/api-callbacks.php';
 require_once __DIR__ . '/page-schema/class-woocommerce-seo.php';
+require_once __DIR__ . '/commerce/class-woocommerce-permalinks.php';
 
 /**
  * The core plugin class.
@@ -115,6 +157,9 @@ class Digispot_AI
 
         // Redirects + 404 monitor (request hooks gated; instances always exist for REST).
         $this->redirects_manager = new Digispot_Redirects_Manager();
+        // 1.0.1 scheduling/group columns on tables created by 1.0.0 (additive dbDelta).
+        add_action('init', array('Digispot_Redirects_Manager', 'ensure_schema'), 5);
+        add_action('digispot_redirect_window_purge', array('Digispot_Redirects_Manager', 'purge_window_url'));
         $this->monitor_404       = new Digispot_404_Monitor();
         if ($this->module_enabled('redirects')) {
             $this->redirects_manager->init();
@@ -168,6 +213,48 @@ class Digispot_AI
             $sitemap_manager->init();
         }
 
+        // Auto-link rules (gated by auto_links module, default off): links are
+        // added to the served page only, never written to the content.
+        if ($this->module_enabled('auto_links')) {
+            Digispot_Auto_Linker::init();
+        }
+
+        // Broken links (gated by link_health module, on by default): tables,
+        // and a 15-minute background check of a few links at a time.
+        if ($this->module_enabled('link_health')) {
+            Digispot_Link_Health::init();
+        } elseif (wp_next_scheduled(Digispot_Link_Health::CRON)) {
+            // Module switched off: stop the background checks.
+            Digispot_Link_Health::unschedule();
+        }
+
+        // Video index backfill for pages audited before it existed (admin/cron only).
+        Digispot_Video_Index::init();
+
+        // Location blocks and shortcodes (gated by local_seo): nothing shows until
+        // the owner inserts one; style/script load only where one renders.
+        if ($this->module_enabled('local_seo')) {
+            Digispot_Location_Blocks::init();
+        }
+
+        // Main image priority: output only on pages with a chosen image or a
+        // post-type rule, and never while a speed plugin manages image loading.
+        Digispot_Lcp_Image::init();
+
+        // Analytics tag (gated by analytics_tag module, default off): prints the
+        // owner's GA4 tag and event data on the front end only.
+        if ($this->module_enabled('analytics_tag')) {
+            Digispot_Analytics_Tag::init();
+            if (Digispot_Analytics_Providers::shop_active()) {
+                Digispot_Analytics_Shop_Woocommerce::init();
+            }
+        }
+
+        // Crawl cleanup (gated by crawl_cleanup module, on by default).
+        if ($this->module_enabled('crawl_cleanup')) {
+            Digispot_Crawl_Cleanup::instance()->init();
+        }
+
         // Advanced WooCommerce SEO Features (Identifiers, etc.)
         new Digispot_WooCommerce_SEO();
 
@@ -179,7 +266,17 @@ class Digispot_AI
 
         // One-time backfill: enqueue existing content for audit after activation so
         // a fresh install shows real scores without the user clicking anything.
+        // A plugin update that changes checks re-scores every page once.
+        add_action('admin_init', function () {
+            if ($this->module_enabled('seo_analysis')) {
+                require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
+                Digispot_SEO_Async_Handler::maybe_backfill_after_upgrade();
+            }
+        }, 9);
         add_action('admin_init', array($this, 'maybe_run_initial_audit'));
+        // 1.0.0's SEO Manager role had no page caps; the preset backfills them once.
+        add_action('admin_init', array($this->role_manager, 'ensure_seo_manager_role'));
+        add_action('admin_init', array($this->role_manager, 'ensure_agent_role'));
 
         // One-time, non-destructive backfill of legacy schema meta into the
         // page-schemas table (guarded by its own option).
@@ -218,7 +315,7 @@ class Digispot_AI
         $cursor = (int) get_option('digispot_initial_audit_cursor', 0);
 
         $post_ids = get_posts(array(
-            'post_type' => array('post', 'page'),
+            'post_type' => Digispot_SEO_Async_Handler::audited_post_types(),
             'post_status' => 'publish',
             'posts_per_page' => $chunk,
             'offset' => $cursor,
@@ -267,6 +364,8 @@ class Digispot_AI
             $wpdb->prefix . 'digispot_seo_history',
             $wpdb->prefix . 'digispot_seo_analysis_history',
             $wpdb->prefix . 'digispot_seo_queue',
+            $wpdb->prefix . 'digispot_seo_pack_scores',
+            $wpdb->prefix . 'digispot_content_facts',
         );
 
         foreach ($tables as $table) {
@@ -276,7 +375,10 @@ class Digispot_AI
         }
     }
 
-    public function register_activation_hook()
+    /**
+     * @param bool $redirect Land the user on the dashboard on the next admin load (real activation only).
+     */
+    public function register_activation_hook($redirect = true)
     {
         // Set a flag to generate sitemap on next page load
         update_option('digispot_ai_generate_sitemap_on_load', true);
@@ -291,12 +393,17 @@ class Digispot_AI
 
         // Ensure the optional "SEO Manager" role exists
         (new Digispot_Role_Manager())->ensure_seo_manager_role();
+        (new Digispot_Role_Manager())->ensure_agent_role();
 
         // Create link counter tables
         (new Digispot_Link_Counter())->create_tables();
 
         // Create crawl log tables (hot + daily rollup)
         digispot_crawl_log_create_tables();
+
+        // AI agent (MCP) activity log
+        Digispot_Mcp_Access::create_table();
+        Digispot_Agent_Approvals::create_table();
 
         // Create local SEO table
         digispot_create_local_seo_table();
@@ -306,6 +413,15 @@ class Digispot_AI
 
         // Create page schemas table
         Digispot_Page_Schema_Installer::create_table();
+
+        // Create the Digispot lookup cache (keyword demand, domain age, CrUX, PageSpeed)
+        if ( class_exists( 'Digispot_Lookup_Cache' ) ) {
+            Digispot_Lookup_Cache::create_table();
+        }
+        // Per-page keyword demand (also created lazily, so 1.0.0 sites upgrade without reactivation)
+        if ( class_exists( 'Digispot_Page_Demand' ) ) {
+            Digispot_Page_Demand::create_table();
+        }
 
         // Schedule automated cleanup jobs to prevent DB bloat
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-database-manager.php';
@@ -328,7 +444,9 @@ class Digispot_AI
 
         // Redirect to the Digispot dashboard on the next admin load (single-site
         // activation only) so a new user lands on the product, not the plugins list.
-        set_transient('digispot_activation_redirect', 1, 30);
+        if ($redirect && !is_network_admin()) {
+            set_transient('digispot_activation_redirect', 1, 30);
+        }
     }
 
     /**
@@ -388,12 +506,6 @@ class Digispot_AI
         // Add module type for Gutenberg editor JS
         add_filter('script_loader_tag', array($this, 'add_module_type_to_gutenberg_editor'), 10, 3);
 
-        // Add SEO audit column to pages list
-        add_filter('manage_pages_columns', array($this, 'add_seo_audit_column'));
-
-        // Render SEO audit column
-        add_action('manage_pages_custom_column', array($this, 'render_seo_audit_column'), 10, 2);
-
         // Admin notice for failed DB installation
         add_action('admin_notices', array($this, 'display_db_install_notice'));
     }
@@ -421,13 +533,9 @@ class Digispot_AI
         // Register meta fields
         add_action('init', array($this, 'register_meta_fields'));
 
-        // Remove WordPress's built-in canonical function
-        remove_action('wp_head', 'rel_canonical');
-        // Add meta tags to head (excluding title)
-        add_action('wp_head', array($this, 'output_meta_tags'), 10);
-
-        // Override WordPress robots with our custom robots
-        add_filter('wp_robots', array($this, 'custom_robots_filter'), 10);
+        // Title, description, canonical, robots and social cards on every page type
+        // (includes/frontend/). Stands down when another SEO plugin owns the head.
+        Digispot_Head_Manager::instance()->register();
 
         // Add site favicon and logo to all pages
         add_action('wp_head', array($this, 'output_site_assets'), 5);
@@ -435,10 +543,6 @@ class Digispot_AI
         // Make site logo available to themes
         add_filter('get_custom_logo', array($this, 'filter_custom_logo'), 10, 2);
         add_action('init', array($this, 'register_logo_functions'), 10);
-
-        // Use WordPress title hooks for proper title handling
-        add_filter('document_title_parts', array($this, 'modify_document_title'), 10, 1);
-        add_filter('wp_title', array($this, 'modify_wp_title'), 10, 2);
 
         // Block WordPress default site title and tagline from outputting
         add_filter('pre_option_blogname', array($this, 'block_default_site_title'));
@@ -452,91 +556,11 @@ class Digispot_AI
         // REST API filters to inject site schema into all page responses
         add_filter('rest_prepare_post', array($this, 'inject_site_schema_in_rest_response'), 10, 3);
         add_filter('rest_prepare_page', array($this, 'inject_site_schema_in_rest_response'), 10, 3);
+        add_filter('rest_request_before_callbacks', array($this, 'drop_readonly_site_schema_meta'), 10, 3);
 
         // Cache protection for plugin APIs
         add_filter('rest_pre_serve_request', array($this, 'add_cache_control_headers'), 10, 4);
         add_action('rest_api_init', array($this, 'disable_caching_for_plugin_apis'), 1);
-    }
-
-    /**
-     * Add SEO audit column to pages list
-     */
-    public function add_seo_audit_column($columns)
-    {
-        $columns['digispot_seo_audit'] = 'Digispot SEO Audit';
-        return $columns;
-    }
-
-    /**
-     * Render SEO audit column from the REAL stored analysis (seo_analysis table),
-     * not mock JSON. Shows the overall score, issue count, and last-analyzed age.
-     */
-    public function render_seo_audit_column($column_name, $post_id)
-    {
-        if ($column_name !== 'digispot_seo_audit') {
-            return;
-        }
-
-        global $wpdb;
-        $table = $wpdb->prefix . 'digispot_seo_analysis';
-
-        // Guard: table may not exist on a partially-installed site.
-        if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $table)) !== $table) {
-            echo '<span style="color:#888;">—</span>';
-            return;
-        }
-
-        $row = $wpdb->get_row(
-            $wpdb->prepare("SELECT overall_score, total_issues, last_analyzed FROM {$table} WHERE post_id = %d", $post_id),
-            ARRAY_A
-        );
-
-        if (!$row) {
-            echo '<span style="color:#888;">Not analyzed yet</span>';
-            return;
-        }
-
-        $days_ago = '-';
-        if (!empty($row['last_analyzed'])) {
-            $diff = time() - strtotime($row['last_analyzed']);
-            $days = (int) floor($diff / DAY_IN_SECONDS);
-            $days_ago = $days <= 0 ? 'today' : ($days === 1 ? '1 day ago' : $days . ' days ago');
-        }
-
-        $matched_data = array(
-            'issues' => (int) $row['total_issues'],
-        );
-
-        $score = (int) $row['overall_score'];
-        if ($score >= 80) {
-            $bg = '#f0fdf4';     // green-50
-            $border = '#86efac'; // green-200
-            $text = '#16a34a';   // green-600
-        } elseif ($score >= 60) {
-            $bg = '#fefce8';     // yellow-50
-            $border = '#fde68a'; // yellow-200
-            $text = '#ca8a04';   // yellow-600
-        } elseif ($score >= 40) {
-            $bg = '#fff7ed';     // orange-50
-            $border = '#fdba74'; // orange-200
-            $text = '#ea580c';   // orange-600
-        } else {
-            $bg = '#fef2f2';     // red-50
-            $border = '#fca5a5'; // red-200
-            $text = '#dc2626';   // red-600
-        }
-
-        $slug = get_post_field('post_name', $post_id); // Fetches the slug of the page
-        $insights_url = admin_url('admin.php?page=digispot-ai-seo-audit#/seo-audit/' . $post_id);
-
-        echo '<div style="font-size:11px; line-height:1.4; display:flex; flex-direction:column; gap:4px;">';
-        echo '<div><strong>Score:</strong> <span style="background:' . esc_attr( $bg ) . '; border: 1px solid ' . esc_attr( $border ) . '; color:' . esc_attr( $text ) . '; padding:1px 4px; border-radius:3px; font-weight:bold;">'
-            . esc_html($score) . '/100</span></div>';
-        echo '<div><strong>Issues:</strong> ' . esc_html($matched_data['issues']) . '</div>';
-        echo '<div><strong>Last Crawl:</strong> ' . esc_html($days_ago) . '</div>';
-        echo '<div style="margin-top:2px;"><a href="' . esc_url($insights_url) . '" style="display:inline-block; background:#0073aa; color:#fff;' .
-            'padding:3px 8px; border-radius:4px; text-decoration:none; font-weight:500; font-size:11px;">View Audit Insights</a></div>';
-        echo '</div>';
     }
 
     /**
@@ -554,10 +578,8 @@ class Digispot_AI
                 'show_in_rest' => true,
                 'single' => true,
                 'type' => 'string',
-                'sanitize_callback' => 'sanitize_text_field',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'sanitize_callback' => array('Digispot_Template_Store', 'clean_text'), // keeps %variables%
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register meta description
@@ -565,10 +587,8 @@ class Digispot_AI
                 'show_in_rest' => true,
                 'single' => true,
                 'type' => 'string',
-                'sanitize_callback' => 'sanitize_text_field',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'sanitize_callback' => array('Digispot_Template_Store', 'clean_text'), // keeps %variables%
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register canonical URL
@@ -577,9 +597,7 @@ class Digispot_AI
                 'single' => true,
                 'type' => 'string',
                 'sanitize_callback' => 'esc_url_raw',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register secondary (additional) focus keywords (JSON array string)
@@ -588,9 +606,7 @@ class Digispot_AI
                 'single' => true,
                 'type' => 'string',
                 'sanitize_callback' => 'sanitize_textarea_field',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register meta robots field
@@ -599,9 +615,7 @@ class Digispot_AI
                 'single' => true,
                 'type' => 'string',
                 'sanitize_callback' => 'sanitize_text_field',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register schema markup (page-level only)
@@ -610,9 +624,7 @@ class Digispot_AI
                 'single' => true,
                 'type' => 'string',
                 'sanitize_callback' => array($this, 'sanitize_schema_markup'),
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Register site-level schema as a separate field (handled specially)
@@ -647,9 +659,7 @@ class Digispot_AI
                     'width' => 0,
                     'height' => 0
                 ),
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
 
             // Unified social-card data written by the Gutenberg "Social Cards"
@@ -683,9 +693,7 @@ class Digispot_AI
                 ),
                 'single' => true,
                 'type' => 'object',
-                'auth_callback' => function () {
-                    return current_user_can('edit_posts');
-                }
+                'auth_callback' => array('Digispot_Role_Manager', 'rest_meta_auth')
             ));
         }
     }
@@ -784,285 +792,50 @@ class Digispot_AI
     }
 
     /**
-     * Output meta tags in head
+     * The block editor sends back every meta field it loaded, including the
+     * site schema injected above. Only admins may change it, so for everyone
+     * else drop it from post/page saves when it is unchanged; otherwise core
+     * rejects the whole save with a 403 on that one field. A changed value is
+     * left in place, so core still refuses it.
      */
-    public function output_meta_tags()
+    public function drop_readonly_site_schema_meta($response, $handler, $request)
     {
-        if (!is_singular()) {
-            return;
+        if (!($request instanceof WP_REST_Request)
+            || 'GET' === $request->get_method()
+            || !preg_match('#^/wp/v2/(posts|pages)/\d+/?$#', $request->get_route())
+            || current_user_can('manage_options')) {
+            return $response;
         }
-
-        $post_id = get_the_ID();
-
-        // Check if any major SEO plugin is active to prevent duplicate tags
-        $seo_plugin_active = defined('WPSEO_VERSION') || defined('RANK_MATH_VERSION') || defined('AIOSEO_VERSION') || defined('SEOPRESS_VERSION');
-
-        // Meta title is now handled by WordPress title hooks instead of direct output
-
-        // Meta description - Use page/post meta first, then fallback to excerpt/content
-        $meta_description = get_post_meta($post_id, '_digispot_meta_description', true);
-
-        if (empty($meta_description)) {
-            if (has_excerpt($post_id)) {
-                $meta_description = get_the_excerpt($post_id);
-            } else {
-                $post = get_post($post_id);
-                if ($post && !empty($post->post_content)) {
-                    $content = wp_trim_words($post->post_content, 30, '...');
-                    if (!empty($content)) {
-                        $meta_description = $content;
-                    }
-                }
-            }
+        $meta = $request->get_param('meta');
+        if (!is_array($meta) || !array_key_exists('_digispot_site_schema', $meta)) {
+            return $response;
         }
-
-        // If still empty, use site settings fallback
-        if (empty($meta_description)) {
-            $site_data = $this->get_site_settings_data();
-            $meta_description = !empty($site_data['meta_description']) ? $site_data['meta_description'] : '';
+        if ($this->is_current_site_schema($meta['_digispot_site_schema'])) {
+            unset($meta['_digispot_site_schema']);
+            $request->set_param('meta', $meta);
         }
-
-        if ($meta_description && !$seo_plugin_active) {
-            echo '<meta name="description" content="' . esc_attr($meta_description) . '" />' . "\n";
-        }
-
-        // Canonical URL — never emit local/dev hosts on a live site (migration-safe).
-        $canonical_url = get_post_meta($post_id, '_digispot_canonical_url', true);
-        if (
-            !empty($canonical_url)
-            && function_exists('digispot_ai_url_is_local')
-            && digispot_ai_url_is_local($canonical_url)
-            && function_exists('digispot_ai_is_local_site')
-            && !digispot_ai_is_local_site()
-        ) {
-            // Stale meta from local env / DB clone — fall back to live permalink.
-            $canonical_url = '';
-        }
-        if (empty($canonical_url)) {
-            $canonical_url = get_permalink($post_id);
-        }
-
-        if ($canonical_url && !$seo_plugin_active) {
-            echo '<link rel="canonical" href="' . esc_url($canonical_url) . '" />' . "\n";
-        }
-
-        // Meta robots are now handled by the wp_robots filter below
-
-        // Schema markup is rendered exclusively by Digispot_Schema_Renderer (wp_head, prio 99),
-        // which is the only path that honours the per-page schema_mode hierarchy. The legacy
-        // output_combined_schema() below is retained (unused) for one release so the previous
-        // behaviour can be restored quickly if a regression surfaces; see
-        // includes/page-schema/class-schema-renderer.php.
-
-        // Skip OG and Twitter cards if any major SEO plugin is active
-        if ($seo_plugin_active) {
-            return; // Early exit - let other SEO plugins handle social cards
-        }
-
-        // OG Card (using unified social cards or fallback to individual meta fields)
-        // Check for new unified social data first
-        $social_unified = get_post_meta($post_id, '_digispot_social_unified', true);
-
-        // Backward compatibility: Check old social cards image format
-        $social_image = get_post_meta($post_id, '_digispot_social_cards_image', true);
-
-        // Determine if using custom social values or smart defaults
-        $use_custom_social = !empty($social_unified) && (
-            !empty($social_unified['title']) ||
-            !empty($social_unified['description']) ||
-            !empty($social_unified['image'])
-        );
-
-        // Get social title (custom or fallback to SEO meta)
-        if ($use_custom_social && !empty($social_unified['title'])) {
-            $social_title = $social_unified['title'];
-        } else {
-            $social_title = get_post_meta($post_id, '_digispot_meta_title', true);
-            if (empty($social_title)) {
-                $site_data = $this->get_site_settings_data();
-                $social_title = !empty($site_data['site_title']) ? $site_data['site_title'] : get_the_title($post_id);
-            }
-        }
-
-        // Get social description (custom or fallback to SEO meta)
-        if ($use_custom_social && !empty($social_unified['description'])) {
-            $social_description = $social_unified['description'];
-        } else {
-            $social_description = get_post_meta($post_id, '_digispot_meta_description', true);
-            if (empty($social_description)) {
-                $site_data = $this->get_site_settings_data();
-                $social_description = !empty($site_data['meta_description']) ? $site_data['meta_description'] : '';
-            }
-        }
-
-        // Get social image (custom unified, old format, or featured)
-        if ($use_custom_social && !empty($social_unified['image'])) {
-            $social_image = $social_unified['image'];
-        }
-
-        if ($social_title) {
-            // Title
-            echo '<meta property="og:title" content="' . esc_attr($social_title) . '" />';
-
-            // Site Name
-            $site_name = !empty($social_unified['site_name']) ? $social_unified['site_name'] : get_bloginfo('name');
-            echo '<meta property="og:site_name" content="' . esc_attr($site_name) . '" />';
-
-            // Description
-            if ($social_description) {
-                echo '<meta property="og:description" content="' . esc_attr($social_description) . '" />';
-            }
-
-            // Type (custom or default based on post type)
-            $og_type = !empty($social_unified['og_type']) ? $social_unified['og_type'] : (is_single() ? 'article' : 'website');
-            echo '<meta property="og:type" content="' . esc_attr($og_type) . '" />';
-
-            // Locale (custom or default to en_US)
-            $locale = !empty($social_unified['locale']) ? $social_unified['locale'] : get_locale();
-            echo '<meta property="og:locale" content="' . esc_attr($locale) . '" />';
-
-            // URL
-            echo '<meta property="og:url" content="' . esc_url(get_permalink($post_id)) . '" />';
-
-            // Image (fallback hierarchy: custom social image → featured image → site logo)
-            if (!empty($social_image) && is_array($social_image) && !empty($social_image['url'])) {
-                echo '<meta property="og:image" content="' . esc_url($social_image['url']) . '" />';
-
-                if (!empty($social_image['width'])) {
-                    echo '<meta property="og:image:width" content="' . esc_attr($social_image['width']) . '" />';
-                }
-                if (!empty($social_image['height'])) {
-                    echo '<meta property="og:image:height" content="' . esc_attr($social_image['height']) . '" />';
-                }
-                if (!empty($social_image['alt'])) {
-                    echo '<meta property="og:image:alt" content="' . esc_attr($social_image['alt']) . '" />';
-                }
-            } elseif (has_post_thumbnail($post_id)) {
-                // Fallback to WordPress featured image
-                $featured_image_id = get_post_thumbnail_id($post_id);
-                $featured_image_url = get_the_post_thumbnail_url($post_id, 'full');
-                $featured_image_alt = get_post_meta($featured_image_id, '_wp_attachment_image_alt', true);
-                $featured_image_meta = wp_get_attachment_metadata($featured_image_id);
-
-                echo '<meta property="og:image" content="' . esc_url($featured_image_url) . '" />';
-
-                if (!empty($featured_image_meta['width'])) {
-                    echo '<meta property="og:image:width" content="' . esc_attr($featured_image_meta['width']) . '" />';
-                }
-                if (!empty($featured_image_meta['height'])) {
-                    echo '<meta property="og:image:height" content="' . esc_attr($featured_image_meta['height']) . '" />';
-                }
-                if (!empty($featured_image_alt)) {
-                    echo '<meta property="og:image:alt" content="' . esc_attr($featured_image_alt) . '" />';
-                }
-            } else {
-                // Final fallback to site logo
-                $logo_url = $this->get_site_logo();
-                if ($logo_url) {
-                    echo '<meta property="og:image" content="' . esc_url($logo_url) . '" />';
-                    $site_name = get_bloginfo('name');
-                    echo '<meta property="og:image:alt" content="' . esc_attr($site_name . ' Logo') . '" />';
-                }
-            }
-        }
-
-        // Twitter Card (using unified social data - same as OG)
-        if ($social_title) {
-            // Card Type (always summary_large_image for better display)
-            echo '<meta name="twitter:card" content="summary_large_image" />';
-
-            // Site (Twitter handle if provided, otherwise skip)
-            if (!empty($social_unified['twitter_handle'])) {
-                echo '<meta name="twitter:site" content="' . esc_attr($social_unified['twitter_handle']) . '" />';
-            }
-
-            // Title (inherits from unified social title)
-            echo '<meta name="twitter:title" content="' . esc_attr($social_title) . '" />';
-
-            // Description (inherits from unified social description)
-            if ($social_description) {
-                echo '<meta name="twitter:description" content="' . esc_attr($social_description) . '" />';
-            }
-
-            // Image (fallback hierarchy: custom social image → featured image → site logo)
-            if (!empty($social_image) && is_array($social_image) && !empty($social_image['url'])) {
-                echo '<meta name="twitter:image" content="' . esc_url($social_image['url']) . '" />';
-
-                if (!empty($social_image['width'])) {
-                    echo '<meta name="twitter:image:width" content="' . esc_attr($social_image['width']) . '" />';
-                }
-                if (!empty($social_image['height'])) {
-                    echo '<meta name="twitter:image:height" content="' . esc_attr($social_image['height']) . '" />';
-                }
-                if (!empty($social_image['alt'])) {
-                    echo '<meta name="twitter:image:alt" content="' . esc_attr($social_image['alt']) . '" />';
-                }
-            } elseif (has_post_thumbnail($post_id)) {
-                // Fallback to WordPress featured image
-                $featured_image_id = get_post_thumbnail_id($post_id);
-                $featured_image_url = get_the_post_thumbnail_url($post_id, 'full');
-                $featured_image_alt = get_post_meta($featured_image_id, '_wp_attachment_image_alt', true);
-                $featured_image_meta = wp_get_attachment_metadata($featured_image_id);
-
-                echo '<meta name="twitter:image" content="' . esc_url($featured_image_url) . '" />';
-
-                if (!empty($featured_image_meta['width'])) {
-                    echo '<meta name="twitter:image:width" content="' . esc_attr($featured_image_meta['width']) . '" />';
-                }
-                if (!empty($featured_image_meta['height'])) {
-                    echo '<meta name="twitter:image:height" content="' . esc_attr($featured_image_meta['height']) . '" />';
-                }
-                if (!empty($featured_image_alt)) {
-                    echo '<meta name="twitter:image:alt" content="' . esc_attr($featured_image_alt) . '" />';
-                }
-            } else {
-                // Final fallback to site logo
-                $logo_url = $this->get_site_logo();
-                if ($logo_url) {
-                    echo '<meta name="twitter:image" content="' . esc_url($logo_url) . '" />';
-                    $site_name = get_bloginfo('name');
-                    echo '<meta name="twitter:image:alt" content="' . esc_attr($site_name . ' Logo') . '" />';
-                }
-            }
-        }
+        return $response;
     }
 
     /**
-     * Custom robots filter to override WordPress default robots
+     * Is $sent the site schema the editor was given (or empty)? The editor
+     * loads the enhanced site schema and sends it back unchanged on save.
+     *
+     * @param mixed $sent Value sent by the editor.
+     * @return bool
      */
-    public function custom_robots_filter($robots)
+    private function is_current_site_schema($sent)
     {
-        if (!is_singular()) {
-            return $robots;
+        $sent = is_string($sent) ? trim($sent) : '';
+        if ('' === $sent) {
+            return true;
         }
-
-        $post_id = get_the_ID();
-
-        // Check if Yoast SEO is active
-        $yoast_active = defined('WPSEO_VERSION');
-        if ($yoast_active) {
-            return $robots;
+        $current = $this->enhance_site_schema($this->get_site_schema());
+        if (!$current) {
+            return false;
         }
-
-        // Get our custom meta robots
-        $meta_robots = get_post_meta($post_id, '_digispot_meta_robots', true);
-
-        if ($meta_robots) {
-            // Parse our custom robots directive
-            $robots_array = array();
-            $directives = explode(',', $meta_robots);
-
-            foreach ($directives as $directive) {
-                $directive = trim($directive);
-                if ($directive) {
-                    $robots_array[$directive] = true;
-                }
-            }
-
-            return $robots_array;
-        }
-
-        return $robots;
+        $current_json = wp_json_encode($current);
+        return $sent === $current_json || json_decode($sent, true) == json_decode($current_json, true);
     }
 
     /**
@@ -1246,72 +1019,16 @@ class Digispot_AI
     }
 
     /**
-     * Modify document title parts (WordPress 4.4+)
-     */
-    public function modify_document_title($title_parts)
-    {
-        if (!is_singular()) {
-            return $title_parts;
-        }
-
-        $post_id = get_the_ID();
-        $meta_title = get_post_meta($post_id, '_digispot_meta_title', true);
-
-        // If no page/post meta title, use site settings fallback
-        if (empty($meta_title)) {
-            $site_data = $this->get_site_settings_data();
-            $meta_title = !empty($site_data['site_title']) ? $site_data['site_title'] : '';
-        }
-
-        // Check if Yoast SEO is active
-        $yoast_active = defined('WPSEO_VERSION');
-
-        if ($meta_title && !$yoast_active) {
-            $title_parts['title'] = $meta_title;
-            // Custom SEO meta title is already complete and optimized for SERP length (50-60 chars).
-            // Unset the site title and tagline so WordPress core does not append them,
-            // which bloats the title past Google's 60-70 character limit.
-            unset($title_parts['site'], $title_parts['tagline']);
-        }
-
-        return $title_parts;
-    }
-
-    /**
-     * Modify wp_title (Legacy support for older themes)
-     */
-    public function modify_wp_title($title, $sep = '')
-    {
-        if (!is_singular()) {
-            return $title;
-        }
-
-        $post_id = get_the_ID();
-        $meta_title = get_post_meta($post_id, '_digispot_meta_title', true);
-
-        // If no page/post meta title, use site settings fallback
-        if (empty($meta_title)) {
-            $site_data = $this->get_site_settings_data();
-            $meta_title = !empty($site_data['site_title']) ? $site_data['site_title'] : '';
-        }
-
-        // Check if Yoast SEO is active
-        $yoast_active = defined('WPSEO_VERSION');
-
-        if ($meta_title && !$yoast_active) {
-            return $meta_title . ($sep ? ' ' . $sep . ' ' : ' ');
-        }
-
-        return $title;
-    }
-
-    /**
      * Block WordPress default site title from outputting
      */
     public function block_default_site_title($value)
     {
         // Only override on frontend, not in admin
         if (is_admin()) {
+            return $value;
+        }
+        // Secondary language: let WordPress and the language plugin return the translated text.
+        if (class_exists('Digispot_Multilingual') && Digispot_Multilingual::is_secondary_language()) {
             return $value;
         }
 
@@ -1329,6 +1046,10 @@ class Digispot_AI
     public function block_default_tagline($value)
     {
         if (is_admin()) {
+            return $value;
+        }
+        // Secondary language: let WordPress and the language plugin return the translated text.
+        if (class_exists('Digispot_Multilingual') && Digispot_Multilingual::is_secondary_language()) {
             return $value;
         }
 
@@ -1713,7 +1434,9 @@ class Digispot_AI
         add_menu_page(
             esc_html__('Digispot AI', 'digispot-ai'),
             esc_html__('Digispot AI', 'digispot-ai'),
-            'manage_options',
+            // Opens for the SEO workspace (admins, SEO Managers, roles given
+            // "Use SEO tools", and Editors unless access is restricted).
+            Digispot_Role_Manager::AREA_WORKSPACE,
             'digispot-ai',
             array($this, 'display_admin_page'),
             plugin_dir_url(dirname(__FILE__)) . 'includes/assets/images/digispot-ai-icon.svg',
@@ -1724,23 +1447,35 @@ class Digispot_AI
         // Primary navigation. All render the same React app; the SPA routes
         // by the ?page= slug and shows sub-tabs internally.
         // Crawl Log is a top-level item (before Settings) so it stays visible.
+        // Labels must match NAV_SECTIONS in src/constants/navigation.ts.
         // ---------------------------------------------------------------
         $sections = array(
             array(esc_html__('Dashboard', 'digispot-ai'),     esc_html__('Dashboard', 'digispot-ai'),     'digispot-ai'),               // parent default
             array(esc_html__('SEO Audit', 'digispot-ai'),     esc_html__('SEO Audit', 'digispot-ai'),     'digispot-ai-seo-audit'),
             array(esc_html__('Performance', 'digispot-ai'),   esc_html__('Performance', 'digispot-ai'),   'digispot-ai-google-services'),
-            array(esc_html__('AI Fixes', 'digispot-ai'),      esc_html__('AI Fixes', 'digispot-ai'),      'digispot-ai-ai-settings'),
+            array(esc_html__('AI SEO', 'digispot-ai'),        esc_html__('AI SEO', 'digispot-ai'),        'digispot-ai-ai-settings'),
             array(esc_html__('Content', 'digispot-ai'),       esc_html__('Content', 'digispot-ai'),       'digispot-ai-pages'),
             array(esc_html__('Technical SEO', 'digispot-ai'), esc_html__('Technical SEO', 'digispot-ai'), 'digispot-ai-sitemap'),
             array(esc_html__('Crawl Log', 'digispot-ai'),     esc_html__('Crawl Log', 'digispot-ai'),     'digispot-ai-crawl-log'),
+            array(esc_html__('AI Agent (MCP)', 'digispot-ai'), esc_html__('AI Agent (MCP)', 'digispot-ai'), 'digispot-ai-agent'),
             array(esc_html__('Settings', 'digispot-ai'),      esc_html__('Settings', 'digispot-ai'),      'digispot-ai-settings'),
         );
+        // Who sees each section: the workspace for SEO work, site settings for
+        // site-wide SEO configuration, administrators for AI agents.
+        $section_caps = array(
+            'digispot-ai-sitemap'   => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-crawl-log' => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-settings'  => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-agent'     => 'manage_options',
+        );
         foreach ($sections as $s) {
+            // AI Agent module off: the page stays routable (bookmarks show a "turned off" notice) but leaves the menu.
+            $hidden = 'digispot-ai-agent' === $s[2] && ! $this->module_enabled('ai_agents');
             add_submenu_page(
-                'digispot-ai',
+                $hidden ? '' : 'digispot-ai',
                 $s[0],
                 $s[1],
-                'manage_options',
+                $section_caps[$s[2]] ?? Digispot_Role_Manager::AREA_WORKSPACE,
                 $s[2],
                 array($this, 'display_admin_page')
             );
@@ -1748,8 +1483,15 @@ class Digispot_AI
 
         // ---------------------------------------------------------------
         // Legacy slugs — kept routable so old bookmarks (?page=…) still boot
-        // the SPA, which then redirects to the new nested route. Registered
-        // then hidden via remove_submenu_page so they don't clutter the menu.
+        // the SPA, which then redirects to the new nested route. An empty
+        // string parent (not null: null reaches plugin_basename() on stock
+        // WP with PHP 8.1+ and throws a strpos() deprecation) registers a
+        // real, capability-checked page that WP never attaches to a menu, so
+        // it stays hidden without the add-then-remove_submenu_page dance,
+        // which dropped the slug from $submenu before admin.php could
+        // resolve a page hook for it and made every one of these bookmarks
+        // 403 ("Sorry, you are not allowed to access this page") for every
+        // user, including administrators.
         // ---------------------------------------------------------------
         $legacy_slugs = array(
             'digispot-ai-redirects',
@@ -1766,14 +1508,13 @@ class Digispot_AI
         );
         foreach ($legacy_slugs as $slug) {
             add_submenu_page(
-                'digispot-ai',
+                '',
                 $slug,
                 $slug,
-                'manage_options',
+                Digispot_Role_Manager::AREA_WORKSPACE,
                 $slug,
                 array($this, 'display_admin_page')
             );
-            remove_submenu_page('digispot-ai', $slug);
         }
     }
 
@@ -1832,6 +1573,10 @@ class Digispot_AI
                 margin: 0 !important;
                 width: 100% !important;
                 min-width: 0 !important;
+            }
+            /* Floated admin output from other plugins (e.g. Hello Dolly's #dolly) would otherwise narrow the app. */
+            body.digispot-ai-spa #digispot-ai-app {
+                clear: both;
             }
             /* SPA header is primary nav — hide duplicate WP submenu items */
             body.digispot-ai-spa #toplevel_page_digispot-ai .wp-submenu-wrap {
@@ -1911,8 +1656,8 @@ class Digispot_AI
                 'get_content_meta'
 
             ),
-            'permission_callback' => function () {
-                return current_user_can('edit_posts');
+            'permission_callback' => function ($request) {
+                return Digispot_Role_Manager::can_edit_post_seo((int) $request['id']);
             }
         ));
 
@@ -1920,8 +1665,13 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/update-content', array(
             'methods' => 'POST',
             'callback' => array($this, 'update_content'),
-            'permission_callback' => function () {
-                return current_user_can('edit_posts');
+            'permission_callback' => function ($request) {
+                // Per-post check; a missing or unknown id falls through to the
+                // SEO-tier gate so the handler still answers 400/404.
+                $id = (int) $request->get_param('id');
+                return ($id > 0 && get_post($id))
+                    ? Digispot_Role_Manager::can_edit_post_seo($id)
+                    : Digispot_Role_Manager::rest_can_manage_seo();
             }
         ));
 
@@ -1975,26 +1725,20 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/settings', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_settings'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/settings', array(
             'methods' => 'POST',
             'callback' => array($this, 'update_settings'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         // Force a full Digispot XML sitemap rebuild (uploads/digispot-ai/sitemap/).
         register_rest_route('digispot-ai/v1', '/sitemap/regenerate', array(
             'methods' => 'POST',
             'callback' => array($this, 'regenerate_sitemap'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         // Initialize and register AI endpoints
@@ -2031,6 +1775,74 @@ class Digispot_AI
             'methods' => 'GET',
             'callback' => array($this, 'get_redirect_stats'),
             'permission_callback' => array($this, 'rest_admin_permission_check')
+        ));
+
+        // Redirect suggestions (e.g. an unpublished product → its category).
+        register_rest_route('digispot-ai/v1', '/redirects/suggestions', array(
+            'methods' => 'GET',
+            'callback' => static function () {
+                return rest_ensure_response(Digispot_Redirects_Manager::pending_suggestions());
+            },
+            'permission_callback' => array($this, 'rest_admin_permission_check')
+        ));
+        register_rest_route('digispot-ai/v1', '/redirects/suggestions/(?P<sid>[a-f0-9]{12})', array(
+            array(
+                'methods' => 'POST',
+                'callback' => static function ($request) {
+                    $params = $request->get_json_params();
+                    $target = is_array($params) && isset($params['target']) ? esc_url_raw((string) $params['target']) : '';
+                    return rest_ensure_response(Digispot_Redirects_Manager::accept_suggestion((string) $request['sid'], $target));
+                },
+                'permission_callback' => array($this, 'rest_admin_permission_check')
+            ),
+            array(
+                'methods' => 'DELETE',
+                'callback' => static function ($request) {
+                    return rest_ensure_response(array('dismissed' => Digispot_Redirects_Manager::dismiss_suggestion((string) $request['sid'])));
+                },
+                'permission_callback' => array($this, 'rest_admin_permission_check')
+            ),
+        ));
+
+        // Bulk actions, CSV export/import (1.0.1).
+        register_rest_route('digispot-ai/v1', '/redirects/bulk', array(
+            'methods' => 'POST',
+            'callback' => function ($request) {
+                return rest_ensure_response($this->redirects_manager->bulk((array) $request['ids'], (string) $request['action'], (string) $request['group']));
+            },
+            'permission_callback' => array($this, 'rest_admin_permission_check'),
+            'args' => array(
+                'ids' => array('type' => 'array', 'items' => array('type' => 'integer'), 'required' => true),
+                'action' => array('type' => 'string', 'enum' => array('enable', 'pause', 'delete', 'group'), 'required' => true),
+                'group' => array('type' => 'string', 'maxLength' => 60, 'default' => ''),
+            ),
+        ));
+        register_rest_route('digispot-ai/v1', '/redirects/export', array(
+            'methods' => 'GET',
+            'callback' => static function () {
+                return rest_ensure_response(array('filename' => 'redirects-' . gmdate('Y-m-d') . '.csv', 'csv' => Digispot_Redirects_CSV::export()));
+            },
+            'permission_callback' => array($this, 'rest_admin_permission_check'),
+        ));
+        register_rest_route('digispot-ai/v1', '/redirects/import', array(
+            'methods' => 'POST',
+            'callback' => static function ($request) {
+                return rest_ensure_response(Digispot_Redirects_CSV::import(
+                    (string) $request['csv'],
+                    (bool) $request['dry_run'],
+                    (int) $request['offset'],
+                    (int) $request['limit'],
+                    (string) $request['import_id']
+                ));
+            },
+            'permission_callback' => array($this, 'rest_admin_permission_check'),
+            'args' => array(
+                'csv' => array('type' => 'string', 'required' => true),
+                'dry_run' => array('type' => 'boolean', 'default' => true),
+                'offset' => array('type' => 'integer', 'minimum' => 0, 'default' => 0),
+                'limit' => array('type' => 'integer', 'minimum' => 1, 'maximum' => 500, 'default' => 200),
+                'import_id' => array('type' => 'string', 'maxLength' => 64, 'default' => ''),
+            ),
         ));
 
         register_rest_route('digispot-ai/v1', '/redirects/(?P<id>\d+)/toggle-status', array(
@@ -2099,7 +1911,7 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/link-counts/summary', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_link_counts_summary'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
         register_rest_route('digispot-ai/v1', '/link-counts/(?P<id>\d+)', array(
             'methods' => 'GET',
@@ -2123,13 +1935,36 @@ class Digispot_AI
             }
         ));
 
+        // Team access → People (WordPress's own user caps decide each action)
+        register_rest_route('digispot-ai/v1', '/roles/people', array(
+            array(
+                'methods' => 'GET',
+                'callback' => array('Digispot_Role_Manager', 'rest_list_people'),
+                'permission_callback' => function () {
+                    return current_user_can('manage_options') && current_user_can('list_users');
+                }
+            ),
+            array(
+                'methods' => 'POST',
+                'callback' => array('Digispot_Role_Manager', 'rest_add_person'),
+                'permission_callback' => function () {
+                    return current_user_can('manage_options') && (current_user_can('create_users') || current_user_can('promote_users'));
+                }
+            ),
+        ));
+        register_rest_route('digispot-ai/v1', '/roles/people/(?P<id>\\d+)', array(
+            'methods' => 'POST',
+            'callback' => array('Digispot_Role_Manager', 'rest_change_role'),
+            'permission_callback' => function () {
+                return current_user_can('manage_options') && current_user_can('promote_users');
+            }
+        ));
+
         // WooCommerce status endpoint
         register_rest_route('digispot-ai/v1', '/woocommerce-status', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_woocommerce_status'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' )
         ));
 
         // Local SEO endpoint
@@ -2137,7 +1972,7 @@ class Digispot_AI
             'methods' => array('GET', 'POST', 'DELETE'),
             'callback' => 'digispot_local_seo_api_handler',
             'permission_callback' => function () {
-                return current_user_can('manage_options') && digispot_module_enabled('local_seo');
+                return Digispot_Role_Manager::rest_can_manage_settings() && digispot_module_enabled('local_seo');
             }
         ));
 
@@ -2146,7 +1981,7 @@ class Digispot_AI
             'methods' => 'POST',
             'callback' => 'digispot_set_site_schema_callback',
             'permission_callback' => function () {
-                return current_user_can('manage_options') && digispot_module_enabled('local_seo');
+                return Digispot_Role_Manager::rest_can_manage_settings() && digispot_module_enabled('local_seo');
             }
         ));
 
@@ -2155,7 +1990,7 @@ class Digispot_AI
             'methods' => 'GET',
             'callback' => 'digispot_get_site_schema_id_callback',
             'permission_callback' => function () {
-                return current_user_can('manage_options') && digispot_module_enabled('local_seo');
+                return Digispot_Role_Manager::rest_can_manage_settings() && digispot_module_enabled('local_seo');
             }
         ));
 
@@ -2164,16 +1999,12 @@ class Digispot_AI
             array(
                 'methods' => 'GET',
                 'callback' => 'digispot_get_schema_config_callback',
-                'permission_callback' => function () {
-                    return current_user_can('manage_options');
-                }
+                'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
             ),
             array(
                 'methods' => 'POST',
                 'callback' => 'digispot_save_schema_config_callback',
-                'permission_callback' => function () {
-                    return current_user_can('manage_options');
-                }
+                'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
             )
         ));
 
@@ -2184,13 +2015,20 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/seo-audit/analysis/(?P<id>\d+)', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_seo_analysis'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            // Per-post, not only can_manage_seo(). Missing posts fall through
+            // so the handler can 404; an existing post requires can_edit_post_seo.
+            'permission_callback' => function ($request) {
+                $id = (int) $request['id'];
+                return ($id > 0 && get_post($id))
+                    ? Digispot_Role_Manager::can_edit_post_seo($id)
+                    : $this->rest_permission_check($request);
+            }
         ));
 
         register_rest_route('digispot-ai/v1', '/seo-audit/pages', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_seo_pages_list'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Aggregate site-wide stats (score buckets + totals) in one indexed
@@ -2199,13 +2037,13 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/seo-audit/stats', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_seo_stats'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         register_rest_route('digispot-ai/v1', '/seo-audit/queue/stats', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_seo_queue_stats'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Frontend-driven batch processor: processes 3 queued pages synchronously
@@ -2213,62 +2051,75 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/seo-audit/queue/process-batch', array(
             'methods' => 'POST',
             'callback' => array($this, 'process_seo_queue_batch'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
+        ));
+
+        // "Stop audit": pages still waiting are dropped; results so far are kept.
+        register_rest_route('digispot-ai/v1', '/seo-audit/queue/cancel', array(
+            'methods' => 'POST',
+            'callback' => array($this, 'cancel_seo_queue'),
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         register_rest_route('digispot-ai/v1', '/seo-audit/trigger/(?P<id>\d+)', array(
             'methods' => 'POST',
             'callback' => array($this, 'trigger_seo_analysis'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            // Re-audit one page: people who may edit that page's SEO.
+            'permission_callback' => function ($request) {
+                $id = (int) $request['id'];
+                return ($id > 0 && get_post($id))
+                    ? Digispot_Role_Manager::can_edit_post_seo($id)
+                    : $this->rest_permission_check($request);
+            }
         ));
 
         // Site-wide audit trigger endpoint
         register_rest_route('digispot-ai/v1', '/seo-audit/trigger-site', array(
             'methods' => 'POST',
             'callback' => array($this, 'trigger_site_audit'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Issue summary endpoint
         register_rest_route('digispot-ai/v1', '/seo-audit/issues/summary', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_issues_summary'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Filter pages by issue endpoint
         register_rest_route('digispot-ai/v1', '/seo-audit/pages/by-issue', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_pages_by_issue'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Images missing alt text across the site (drives the image bulk-fix UI)
         register_rest_route('digispot-ai/v1', '/seo-audit/images-without-alt', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_images_without_alt'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // CSV export endpoint
         register_rest_route('digispot-ai/v1', '/seo-audit/export', array(
             'methods' => 'GET',
             'callback' => array($this, 'export_seo_data'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Get analysis runs list
         register_rest_route('digispot-ai/v1', '/seo-audit/runs', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_analysis_runs'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Get run details
         register_rest_route('digispot-ai/v1', '/seo-audit/runs/(?P<run_id>[a-f0-9\-]+)', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_run_details'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // Get post history/trends
@@ -2296,15 +2147,20 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/seo-audit/recently-fixed', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_recently_fixed_issues'),
-            'permission_callback' => array($this, 'rest_permission_check')
+            'permission_callback' => array('Digispot_Role_Manager', 'rest_can_use_workspace')
         ));
 
         // AI generation endpoint
         register_rest_route('digispot-ai/v1', '/ai/generate', array(
             'methods' => 'POST',
             'callback' => array($this, 'ai_generate_content'),
-            'permission_callback' => function () {
-                return current_user_can('edit_posts');
+            'permission_callback' => function ($request) {
+                // Per-post check; a missing or unknown post_id falls through to
+                // the SEO-tier gate so the handler still answers 400/404.
+                $id = (int) $request->get_param('post_id');
+                return ($id > 0 && get_post($id))
+                    ? Digispot_Role_Manager::can_edit_post_seo($id)
+                    : Digispot_Role_Manager::rest_can_manage_seo();
             }
         ));
 
@@ -2312,58 +2168,44 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/site-settings', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_site_settings'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/site-settings', array(
             'methods' => 'POST',
             'callback' => array($this, 'save_site_settings'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         // Robots.txt endpoints
         register_rest_route('digispot-ai/v1', '/robots-info', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_robots_info'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/robots-config', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_robots_config_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/robots-config', array(
             'methods' => 'POST',
             'callback' => array($this, 'save_robots_config_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/robots-update-physical', array(
             'methods' => 'POST',
             'callback' => array($this, 'update_physical_robots_file_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/robots-reset', array(
             'methods' => 'POST',
             'callback' => array($this, 'reset_robots_config_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         // LLMs.txt endpoints
@@ -2378,9 +2220,7 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/llms-txt-settings', array(
             'methods' => 'POST',
             'callback' => array($this, 'save_llms_txt_settings_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         register_rest_route('digispot-ai/v1', '/llms-txt-preview', array(
@@ -2394,9 +2234,7 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/llms-txt-cache', array(
             'methods' => array('DELETE', 'POST'),
             'callback' => array($this, 'clear_llms_txt_cache_api'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' )
         ));
 
         // Google OAuth endpoints
@@ -2453,9 +2291,7 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/google/gsc/data', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_gsc_data'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' )
         ));
 
         register_rest_route('digispot-ai/v1', '/google/gsc/select-property', array(
@@ -2478,9 +2314,7 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/google/analytics/data', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_analytics_data'),
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' )
         ));
 
         register_rest_route('digispot-ai/v1', '/google/analytics/select-property', array(
@@ -2587,10 +2421,12 @@ class Digispot_AI
         wp_enqueue_script(
             'digispot-ai-app',
             DIGISPOT_AI_PLUGIN_URL . 'admin/js/digispot-ai-app.js',
-            array(),
+            // wp-date: dates in the site's own format, timezone and language (src/lib/siteDate.ts).
+            array('wp-i18n', 'wp-date'),
             file_exists($js_file) ? filemtime($js_file) : DIGISPOT_AI_VERSION,
             true
         );
+        Digispot_Script_Translations::set('digispot-ai-app');
 
         // Add module type attribute to the script
         add_filter('script_loader_tag', array($this, 'add_module_to_script'), 10, 3);
@@ -2633,7 +2469,20 @@ class Digispot_AI
                 'apiBase' => untrailingslashit(esc_url_raw(rest_url('digispot-ai/v1/'))),
                 'nonce' => wp_create_nonce('wp_rest'),
                 'pluginUrl' => DIGISPOT_AI_PLUGIN_URL,
-                'adminUrl' => admin_url('admin.php?page=digispot-ai')
+                'adminUrl' => admin_url('admin.php?page=digispot-ai'),
+                // Front-end URLs (robots.txt preview) — correct for sites in a subdirectory.
+                'homeUrl' => home_url('/'),
+                // Shows the Technical SEO → WooCommerce tab.
+                'woocommerce' => class_exists('WooCommerce'),
+                // Page Generator builds Elementor pages; its route exists only with Elementor.
+                'elementor' => (bool) did_action('elementor/loaded'),
+                // Shows the AI Agent (MCP) section (ai_agents module).
+                'aiAgents' => $this->module_enabled('ai_agents'),
+                // Shows the Technical SEO → Auto links tab (auto_links module).
+                'autoLinks' => $this->module_enabled('auto_links'),
+                // What this user can open: the app hides sections and tabs
+                // outside it (the REST routes enforce the same rules).
+                'access' => Digispot_Role_Manager::access_summary(),
             )),
             'before'
         );
@@ -2676,14 +2525,40 @@ class Digispot_AI
         wp_enqueue_script(
             'digispot-gutenberg-editor',
             DIGISPOT_AI_PLUGIN_URL . 'admin/js/digispot-ai-gutenberg-editor.js',
-            [], // Empty dependencies since we manually enqueued them
+            array('wp-i18n'), // Editor packages are enqueued above; wp-i18n carries the translations
             file_exists($gutenberg_js_file) ? filemtime($gutenberg_js_file) : DIGISPOT_AI_VERSION,
             true
         );
+        Digispot_Script_Translations::set('digispot-gutenberg-editor');
+
+        // Which plugin prints the SEO tags, so the SEO panel can say when values
+        // set here aren't shown on the site yet (no extra request). Attached
+        // to a core handle: the module-type tag filter below replaces our own.
+        $coexist = array( 'headOwner' => null, 'importUrl' => null, 'imported' => false );
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/migration/class-migration-detector.php';
+        $coexist_state = Digispot_Migration_Detector::coexist_state();
+        if ( null !== $coexist_state ) {
+            $coexist['headOwner'] = $coexist_state['owner'];
+            if ( current_user_can( 'manage_options' ) ) {
+                $coexist['importUrl'] = admin_url( 'admin.php?page=digispot-ai' ) . '#/settings/migration' . ( $coexist_state['source'] ? '?source=' . rawurlencode( $coexist_state['source'] ) : '' );
+                $coexist['imported']  = $coexist_state['imported'];
+            }
+        }
+        wp_add_inline_script( 'wp-plugins', 'window.digispotEditorCoexist = ' . wp_json_encode( $coexist ) . ';', 'after' );
+
+        // Live score bootstrap: enabled flag, REST root/nonce, and the server-
+        // declared instant-hint rules (Digispot_SEO_Analyzer::instant_rules()) so
+        // typing feedback is 0ms without a second scoring engine. See
+        // src/editors/shared/live-score/useLiveScore.ts. Same shape
+        // as the Classic metabox's bootstrap (Digispot_SEO_Metabox::enqueue_assets())
+        // — built once by digispot_live_score_bootstrap_data() (includes/core/module-helpers.php).
+        $live_score_data = digispot_live_score_bootstrap_data( get_post() );
+        wp_add_inline_script( 'wp-plugins', 'window.digispotLiveScore = ' . wp_json_encode( $live_score_data, JSON_HEX_TAG | JSON_HEX_AMP ) . ';', 'after' );
 
         // Editor-sidebar styles for the Gutenberg panel (content-update highlight
-        // animation etc.). Built by Vite from src/digispot-gutenberg-editor/
-        // gutenberg-editor.css. Depends on digispot-tokens for the --ds-* custom
+        // animation etc.). Built by Vite from src/editors/gutenberg/
+        // gutenberg-editor.css, which @imports src/editors/shared/editor-panel.css
+        // so this entry gets its own CSS file. Depends on digispot-tokens for the --ds-* custom
         // properties it references.
         $gutenberg_css_file = DIGISPOT_AI_PLUGIN_DIR . 'admin/css/digispot-ai-gutenberg-editor.css';
         digispot_register_design_tokens();
@@ -2705,13 +2580,16 @@ class Digispot_AI
     }
 
     /**
-     * Add type="module" to our Gutenberg Editor JS
+     * Add type="module" to our Gutenberg Editor JS and the Classic-editor
+     * live-score bundle — both are Vite ESM output, and (unlike the main SPA,
+     * handled by add_module_to_script()) both entries import shared code from
+     * src/lib/live-score/, which Rollup splits into a chunk loaded via a
+     * static `import`. A plain <script> tag can't run that.
      */
     public function add_module_type_to_gutenberg_editor($tag, $handle, $src)
     {
-        // Add module type attribute for this script
-        if ($handle === 'digispot-gutenberg-editor') {
-            return '<script type="module" src="' . esc_url($src) . '"></script>';
+        if ($handle === 'digispot-gutenberg-editor' || $handle === 'digispot-ai-classic-editor' || $handle === 'digispot-ai-builder-panel') {
+            return $this->module_tag($tag);
         }
         return $tag;
     }
@@ -2722,10 +2600,29 @@ class Digispot_AI
     public function add_module_to_script($tag, $handle, $src)
     {
         if ('digispot-ai-app' === $handle) {
-            // Inject type="module" without overwriting the whole tag
-            return str_replace('<script ', '<script type="module" ', $tag);
+            return $this->module_tag($tag);
         }
         return $tag;
+    }
+
+    /**
+     * Mark only the external (src) script tag as a module. $tag also holds the
+     * handle's inline tags (translations, before/after data), which must stay
+     * classic scripts in their original order so they run before the deferred
+     * module. Never rebuild the whole tag: that drops the translations script.
+     */
+    private function module_tag(string $tag): string
+    {
+        return preg_replace_callback(
+            '#<script\b[^>]*\ssrc=[^>]*>#',
+            static function ($m) {
+                // Drop any type WordPress printed (non-HTML5 contexts) before adding ours.
+                $open = preg_replace('#\stype=(["\'])[^"\']*\1#', '', $m[0]);
+                return preg_replace('#^<script#', '<script type="module"', $open);
+            },
+            $tag,
+            1
+        ) ?? $tag;
     }
 
     /**
@@ -2800,7 +2697,7 @@ class Digispot_AI
         if (!$data) {
             return new WP_Error(
                 'page_not_found',
-                'Page not found or not accessible',
+                __( 'Page not found or not accessible', 'digispot-ai' ),
                 array('status' => 404)
             );
         }
@@ -2868,8 +2765,8 @@ class Digispot_AI
         $post_id = $request['id'];
 
         // Security: Verify user can edit this specific post
-        if (!current_user_can('edit_post', $post_id)) {
-            return new WP_Error('forbidden', 'You do not have permission to edit this post', array('status' => 403));
+        if (!Digispot_Role_Manager::can_edit_post_seo((int) $post_id)) {
+            return new WP_Error('forbidden', __( 'You do not have permission to edit this post', 'digispot-ai' ), array('status' => 403));
         }
 
         // Read the page schema from the page-schemas table (the live store), falling
@@ -2949,7 +2846,12 @@ class Digispot_AI
             // Empty means no page override: a site template rule or the
             // post-type default decides.
             'schema_type' => $declared_schema_type,
+            // Schema builder values the editor typed (auto values are resolved per type by /page-schema/{id}/resolve-type).
+            'schema_fields' => (object) array_diff_key($declared_fields, array('type' => true)),
             'schema' => $merged_schema,
+            // Branch location this page represents (0 = site default) and the choices.
+            'local_location' => (int) get_post_meta($post_id, '_digispot_local_location', true),
+            'locations' => $this->editor_locations(),
             'social_cards_image' => $this->get_social_cards_image($post_id),
             'og_title' => get_post_meta($post_id, '_digispot_og_title', true),
             'og_description' => get_post_meta($post_id, '_digispot_og_description', true),
@@ -2961,6 +2863,28 @@ class Digispot_AI
     }
 
     /**
+     * Location choices for the editor's Location field: the site's own entity
+     * first (value 0), then every other Local SEO location.
+     *
+     * @return array<int, array{id:int, name:string, site:bool}>
+     */
+    private function editor_locations()
+    {
+        $loc = digispot_local_locations();
+        if (empty($loc['list'])) {
+            return array();
+        }
+        $site_name = $loc['site'] && isset($loc['list'][$loc['site']]) ? $loc['list'][$loc['site']] : get_bloginfo('name');
+        $out = array(array('id' => 0, 'name' => $site_name, 'site' => true));
+        foreach ($loc['list'] as $id => $name) {
+            if ($id !== $loc['site']) {
+                $out[] = array('id' => $id, 'name' => $name, 'site' => false);
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Update content and meta via REST API
      */
     public function update_content($request)
@@ -2968,7 +2892,7 @@ class Digispot_AI
         $params = $request->get_params();
 
         if (!isset($params['id']) || !isset($params['changes'])) {
-            return new WP_Error('missing_params', 'Required parameters are missing', array('status' => 400));
+            return new WP_Error('missing_params', __( 'Required parameters are missing', 'digispot-ai' ), array('status' => 400));
         }
 
         $post_id = intval($params['id']);
@@ -2976,8 +2900,8 @@ class Digispot_AI
 
         // Verify post exists and user can edit it
         $post = get_post($post_id);
-        if (!$post || !current_user_can('edit_post', $post_id)) {
-            return new WP_Error('permission_denied', 'You do not have permission to edit this post', array('status' => 403));
+        if (!$post || !Digispot_Role_Manager::can_edit_post_seo($post_id)) {
+            return new WP_Error('permission_denied', __( 'You do not have permission to edit this post', 'digispot-ai' ), array('status' => 403));
         }
 
         // Prefer the real post type when the client omits or sends a stale type
@@ -2986,33 +2910,15 @@ class Digispot_AI
             $params['type'] = $post->post_type;
         }
 
-        // Create a backup of the current content
-        $backup = array(
-            'post_title' => $post->post_title,
-            'post_content' => $post->post_content,
-            'post_name' => $post->post_name,
-            'meta' => array(
-                'title' => get_post_meta($post_id, '_digispot_meta_title', true),
-                'description' => get_post_meta($post_id, '_digispot_meta_description', true),
-                'canonical' => get_post_meta($post_id, '_digispot_canonical_url', true),
-                'meta_robots' => get_post_meta($post_id, '_digispot_meta_robots', true),
-                'schema' => get_post_meta($post_id, '_digispot_schema_markup', true),
-                'social_cards_image' => $this->get_social_cards_image($post_id)
-            )
-        );
-
-        // Store backup in post meta
-        update_post_meta($post_id, '_digispot_backup_' . time(), $backup);
-
         // Update post fields if provided
         $post_data = array('ID' => $post_id);
 
         if (isset($changes['title'])) {
-            $post_data['post_title'] = sanitize_text_field($changes['title']);
+            $post_data['post_title'] = wp_slash(sanitize_text_field($changes['title']));
         }
 
         if (isset($changes['content'])) {
-            $post_data['post_content'] = wp_kses_post($changes['content']);
+            $post_data['post_content'] = wp_slash(wp_kses_post($changes['content']));
         }
 
         if (isset($changes['slug'])) {
@@ -3036,6 +2942,11 @@ class Digispot_AI
         if (isset($changes['h1']) && !isset($changes['title'])) {
             require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-fix-executor.php';
             $h1_result = Digispot_Fix_Executor::set_post_h1($post_id, $changes['h1']);
+            if ($h1_result['status'] === 'unsupported') {
+                // Read-only builder (Divi/Bricks/WPBakery, or Elementor/Beaver
+                // Builder inactive) — the message is already user-readable.
+                return new WP_Error('h1_update_unsupported', $h1_result['message'], array('status' => 422));
+            }
             if ($h1_result['status'] !== 'applied') {
                 return new WP_Error('h1_update_failed', $h1_result['message'], array('status' => 400));
             }
@@ -3045,12 +2956,12 @@ class Digispot_AI
         if (isset($changes['meta'])) {
             if (isset($changes['meta']['title'])) {
                 $title = $this->sanitize_meta_title($changes['meta']['title']);
-                update_post_meta($post_id, '_digispot_meta_title', $title);
+                update_post_meta($post_id, '_digispot_meta_title', wp_slash($title));
             }
 
             if (isset($changes['meta']['description'])) {
                 $description = $this->sanitize_meta_description($changes['meta']['description']);
-                update_post_meta($post_id, '_digispot_meta_description', $description);
+                update_post_meta($post_id, '_digispot_meta_description', wp_slash($description));
             }
 
             if (isset($changes['meta']['canonical'])) {
@@ -3068,18 +2979,18 @@ class Digispot_AI
                 if ('' === $canonical) {
                     delete_post_meta($post_id, '_digispot_canonical_url');
                 } else {
-                    update_post_meta($post_id, '_digispot_canonical_url', $canonical);
+                    update_post_meta($post_id, '_digispot_canonical_url', wp_slash($canonical));
                 }
             }
 
             if (isset($changes['meta']['meta_robots'])) {
                 $meta_robots = sanitize_text_field($changes['meta']['meta_robots']);
-                update_post_meta($post_id, '_digispot_meta_robots', $meta_robots);
+                update_post_meta($post_id, '_digispot_meta_robots', wp_slash($meta_robots));
             }
 
             if (isset($changes['meta']['focus_keyword'])) {
                 $focus_keyword = sanitize_text_field($changes['meta']['focus_keyword']);
-                update_post_meta($post_id, '_digispot_focus_keyword', $focus_keyword);
+                update_post_meta($post_id, '_digispot_focus_keyword', wp_slash($focus_keyword));
             }
 
             // Secondary (additional) focus keywords. Accepts an array or a
@@ -3096,39 +3007,43 @@ class Digispot_AI
                         $clean[strtolower($kw)] = $kw; // de-dupe
                     }
                 }
-                update_post_meta($post_id, '_digispot_secondary_keywords', wp_json_encode(array_values($clean)));
+                update_post_meta($post_id, '_digispot_secondary_keywords', wp_slash(wp_json_encode(array_values($clean))));
             }
 
             // OG Tags
             if (isset($changes['meta']['og_title'])) {
                 $og_title = $this->sanitize_meta_title($changes['meta']['og_title']);
-                update_post_meta($post_id, '_digispot_og_title', $og_title);
+                update_post_meta($post_id, '_digispot_og_title', wp_slash($og_title));
             }
 
             if (isset($changes['meta']['og_description'])) {
                 $og_description = $this->sanitize_meta_description($changes['meta']['og_description']);
-                update_post_meta($post_id, '_digispot_og_description', $og_description);
+                update_post_meta($post_id, '_digispot_og_description', wp_slash($og_description));
             }
 
             if (isset($changes['meta']['og_image'])) {
                 $og_image = esc_url_raw($changes['meta']['og_image']);
-                update_post_meta($post_id, '_digispot_og_image', $og_image);
+                update_post_meta($post_id, '_digispot_og_image', wp_slash($og_image));
             }
 
             // Twitter Cards
             if (isset($changes['meta']['twitter_title'])) {
                 $twitter_title = $this->sanitize_meta_title($changes['meta']['twitter_title']);
-                update_post_meta($post_id, '_digispot_twitter_title', $twitter_title);
+                update_post_meta($post_id, '_digispot_twitter_title', wp_slash($twitter_title));
             }
 
             if (isset($changes['meta']['twitter_description'])) {
                 $twitter_description = $this->sanitize_meta_description($changes['meta']['twitter_description']);
-                update_post_meta($post_id, '_digispot_twitter_description', $twitter_description);
+                update_post_meta($post_id, '_digispot_twitter_description', wp_slash($twitter_description));
             }
 
             if (isset($changes['meta']['twitter_image'])) {
                 $twitter_image = esc_url_raw($changes['meta']['twitter_image']);
-                update_post_meta($post_id, '_digispot_twitter_image', $twitter_image);
+                update_post_meta($post_id, '_digispot_twitter_image', wp_slash($twitter_image));
+            }
+
+            if (isset($changes['meta']['local_location'])) {
+                digispot_set_page_location($post_id, absint($changes['meta']['local_location']));
             }
 
             // Handle schema markup (now with site-level and page-level)
@@ -3147,13 +3062,20 @@ class Digispot_AI
 
                 // Validation: Check if both schemas are identical and non-empty
                 if (!empty($site_schema) && !empty($page_schema) && $site_schema === $page_schema) {
-                    return new WP_Error('duplicate_schema', 'Site-level and page-level schemas cannot be identical. Please make them different or leave one empty.', array('status' => 400));
+                    return new WP_Error('duplicate_schema', __( 'Site-level and page-level schemas cannot be identical. Please make them different or leave one empty.', 'digispot-ai' ), array('status' => 400));
                 }
 
                 // Update site-level schema (requires manage_options capability for site-wide changes)
+                // Non-admins may send back the unchanged site schema the editor
+                // loaded; skip it rather than failing their whole save.
+                if (isset($changes['meta']['schema']['site_level_schema'])
+                    && !current_user_can('manage_options')
+                    && $this->is_current_site_schema($changes['meta']['schema']['site_level_schema'])) {
+                    unset($changes['meta']['schema']['site_level_schema']);
+                }
                 if (isset($changes['meta']['schema']['site_level_schema'])) {
                     if (!current_user_can('manage_options')) {
-                        return new WP_Error('insufficient_permissions', 'You do not have permission to update site-level schema markup.', array('status' => 403));
+                        return new WP_Error('insufficient_permissions', __( 'You do not have permission to update site-level schema markup.', 'digispot-ai' ), array('status' => 403));
                     }
                     $this->update_site_schema($site_schema);
                 }
@@ -3219,10 +3141,7 @@ class Digispot_AI
                     if (isset($changes['meta']['schema_type'])) {
                         require_once plugin_dir_path(__FILE__) . 'page-schema/class-schema-types.php';
                         $requested_type = sanitize_text_field($changes['meta']['schema_type']);
-                        $known_types    = array_merge(
-                            array('Article', 'WebPage', 'Product'),
-                            Digispot_Schema_Types::SUPPORTED
-                        );
+                        $known_types    = Digispot_Schema_Types::assignable();
 
                         $stored_fields = get_post_meta($post_id, '_digispot_schema_fields', true);
                         $stored_fields = is_array($stored_fields) ? $stored_fields : array();
@@ -3238,6 +3157,24 @@ class Digispot_AI
 
                     if ($has_page_schema) {
                         update_post_meta($post_id, '_digispot_schema_markup', $page_schema);
+                    }
+                }
+
+                // Schema builder field values for the page's type. Only what the
+                // editor typed is stored; auto-mapped values are built at render.
+                if (isset($changes['meta']['schema_fields']) && is_array($changes['meta']['schema_fields'])) {
+                    $stored_fields = get_post_meta($post_id, '_digispot_schema_fields', true);
+                    $stored_fields = is_array($stored_fields) ? $stored_fields : array();
+                    $post_obj      = get_post($post_id);
+                    $fields_type   = !empty($stored_fields['type']) ? $stored_fields['type'] : ($post_obj ? Digispot_Page_Schema_Manager::resolve($post_obj)['type'] : '');
+                    if (Digispot_Schema_Types::is_known($fields_type)) {
+                        // Values of other types are kept (switching type and back
+                        // loses nothing); this type's cleared fields are removed.
+                        foreach (Digispot_Schema_Types::fields_for($fields_type) as $field_def) {
+                            unset($stored_fields[$field_def['key']]);
+                        }
+                        $stored_fields = array_merge($stored_fields, Digispot_Schema_Types::filter_fields($fields_type, $changes['meta']['schema_fields']));
+                        update_post_meta($post_id, '_digispot_schema_fields', $stored_fields);
                     }
                 }
             }
@@ -3260,22 +3197,24 @@ class Digispot_AI
             }
         }
 
-        // Clear any caches
-        clean_post_cache($post_id);
-        delete_transient('digispot_rendered_' . $post_id);
-
-        // Auto re-analyze page so issues & scores immediately reflect the fix in Dashboard & AI Fixes
-        if (file_exists(DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php')) {
-            require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
-            if (class_exists('Digispot_SEO_Analyzer')) {
-                try {
-                    $analyzer = new Digispot_SEO_Analyzer();
-                    $analyzer->analyze_post($post_id);
-                } catch (\Throwable $e) {
-                    Digispot_Logger::debug( 'Digispot AI: Auto-reanalysis after update_content: ' . $e->getMessage() );
+        // Which live values this request changed (checked on the live page below).
+        $verify_fields = array();
+        $verify_overrides = array();
+        if (isset($changes['meta']) && is_array($changes['meta'])) {
+            $live_map = array('title' => 'title', 'description' => 'description', 'canonical' => 'canonical', 'meta_robots' => 'robots');
+            foreach ($live_map as $change_key => $field) {
+                if (isset($changes['meta'][$change_key])) {
+                    $verify_fields[] = $field;
                 }
             }
         }
+        if (is_array($h1_result) && 'applied' === $h1_result['status'] && is_string($h1_result['after'])) {
+            $verify_fields[] = 'h1';
+            $verify_overrides['h1'] = $h1_result['after'];
+        }
+
+        // Clear page caches → check the live page → re-analyse.
+        $verification = $this->finish_page_write($post_id, $verify_fields, $verify_overrides);
 
         // Return success response with updated data
         return rest_ensure_response(array(
@@ -3286,6 +3225,7 @@ class Digispot_AI
                 'url' => get_permalink($post_id),
                 'modified' => get_post_modified_time('c', true, $post_id),
                 'h1' => $h1_result,
+                'verification' => $verification,
                 'meta' => array(
                     'title' => get_post_meta($post_id, '_digispot_meta_title', true),
                     'description' => get_post_meta($post_id, '_digispot_meta_description', true),
@@ -3309,6 +3249,48 @@ class Digispot_AI
     }
 
     /**
+     * After a page write: clear its page cache, check the live page, then
+     * re-analyse (the check seeds the rendered-HTML cache, so the analysis needs
+     * no second fetch). Never fails the write.
+     *
+     * @param int      $post_id   Post that changed.
+     * @param string[] $fields    Live fields written (title/description/canonical/robots/h1).
+     * @param array    $overrides Explicit expected values (e.g. the H1 text).
+     * @return array Verification result (see Digispot_Live_Verifier::verify()).
+     */
+    private function finish_page_write($post_id, array $fields, array $overrides = array())
+    {
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-live-verifier.php';
+
+        $vendors = array();
+        try {
+            $purge = Digispot_Cache_Purger::purge_post((int) $post_id);
+            $vendors = $purge['vendors'];
+        } catch (\Throwable $e) {
+            clean_post_cache($post_id);
+            delete_transient('digispot_rendered_' . $post_id);
+        }
+
+        $expected = Digispot_Live_Verifier::expected_from_meta((int) $post_id, $fields, $overrides);
+        $verification = Digispot_Live_Verifier::verify((int) $post_id, $expected, $vendors);
+
+        // Auto re-analyze page so issues & scores immediately reflect the fix in Dashboard & AI Fixes
+        if (file_exists(DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php')) {
+            require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
+            if (class_exists('Digispot_SEO_Analyzer')) {
+                try {
+                    $analyzer = new Digispot_SEO_Analyzer();
+                    $analyzer->analyze_post($post_id);
+                } catch (\Throwable $e) {
+                    Digispot_Logger::debug( 'Digispot AI: Auto-reanalysis after update_content: ' . $e->getMessage() );
+                }
+            }
+        }
+
+        return $verification;
+    }
+
+    /**
      * Validate and execute a FixPlan via REST.
      *
      * Body: a signed FixPlan payload (see Digispot_FixPlan_Validator).
@@ -3319,7 +3301,7 @@ class Digispot_AI
         $payload = $request->get_json_params();
 
         if (!is_array($payload)) {
-            return new WP_Error('invalid_data', 'Request body must be a JSON FixPlan', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Request body must be a JSON FixPlan', 'digispot-ai' ), array('status' => 400));
         }
 
         $dry_run = !empty($payload['dry_run']);
@@ -3337,7 +3319,7 @@ class Digispot_AI
         $outcome = $executor->execute_plan($plan, $dry_run);
 
         $failed = count(array_filter($outcome['results'], function ($r) {
-            return !in_array($r['status'], array('applied', 'unsupported'), true);
+            return !in_array($r['status'], array('applied', 'unsupported', 'skipped'), true);
         }));
 
         return rest_ensure_response(array(
@@ -3359,7 +3341,7 @@ class Digispot_AI
     {
         $payload = $request->get_json_params();
         if (!is_array($payload) || empty($payload['fixes']) || !is_array($payload['fixes'])) {
-            return new WP_Error('invalid_data', 'Body must include a fixes array', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Body must include a fixes array', 'digispot-ai' ), array('status' => 400));
         }
 
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-fix-executor.php';
@@ -3376,7 +3358,7 @@ class Digispot_AI
                 $skipped[] = array('index' => $i, 'reason' => 'missing post_id/field/value');
                 continue;
             }
-            if (!current_user_can('edit_post', $post_id)) {
+            if (!Digispot_Role_Manager::can_edit_post_seo($post_id)) {
                 $skipped[] = array('index' => $i, 'reason' => 'not permitted for post ' . $post_id);
                 continue;
             }
@@ -3390,7 +3372,7 @@ class Digispot_AI
         }
 
         if (empty($entries)) {
-            return new WP_Error('no_valid_fixes', 'No applicable fixes in request', array('status' => 422));
+            return new WP_Error('no_valid_fixes', __( 'No applicable fixes in request', 'digispot-ai' ), array('status' => 422));
         }
 
         $signed = Digispot_FixPlan_Builder::build_and_sign($entries);
@@ -3405,7 +3387,7 @@ class Digispot_AI
         $outcome  = $executor->execute_plan($plan, !empty($payload['dry_run']));
 
         $failed = count(array_filter($outcome['results'], function ($r) {
-            return !in_array($r['status'], array('applied', 'unsupported'), true);
+            return !in_array($r['status'], array('applied', 'unsupported', 'skipped'), true);
         }));
 
         return rest_ensure_response(array(
@@ -3447,6 +3429,9 @@ class Digispot_AI
 
         $items = array();
         $seen = array(); // attachment_id => true (dedupe)
+        // A hand-written alt="" marks a decorative image unless the owner turned that off
+        // (Titles & meta → Images); a WordPress- or builder-generated alt="" is listed like a missing alt.
+        $keep_decorative = Digispot_Image_SEO::respects_decorative();
 
         foreach ($rows as $row) {
             $data = maybe_unserialize($row->data);
@@ -3459,8 +3444,9 @@ class Digispot_AI
                 $html_alt = isset($img['alt']) ? trim((string) $img['alt']) : '';
                 $library_alt = isset($img['wp_alt']) ? trim((string) $img['wp_alt']) : '';
 
-                // Already covered, or no attachment to write alt to.
-                if ('' !== $html_alt || '' !== $library_alt || $attachment_id <= 0) {
+                // Already covered, decorative, or no attachment to write alt to.
+                $decorative = $keep_decorative && Digispot_Image_SEO::is_decorative_image((array) $img, (int) $row->post_id);
+                if ('' !== $html_alt || '' !== $library_alt || $decorative || $attachment_id <= 0) {
                     continue;
                 }
                 if (isset($seen[$attachment_id])) {
@@ -3501,7 +3487,7 @@ class Digispot_AI
         $body = $request->get_json_params();
 
         if (!is_array($body) || empty($body['updates']) || !is_array($body['updates'])) {
-            return new WP_Error('invalid_data', 'Body must include a non-empty updates[] array', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Body must include a non-empty updates[] array', 'digispot-ai' ), array('status' => 400));
         }
 
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-fix-executor.php';
@@ -3511,6 +3497,19 @@ class Digispot_AI
         foreach ($body['updates'] as $update) {
             $attachment_id = isset($update['attachment_id']) ? (int) $update['attachment_id'] : 0;
             $alt = isset($update['alt']) ? (string) $update['alt'] : '';
+            // The route only checks edit_posts; each image must be one this user can edit.
+            if ($attachment_id > 0 && get_post($attachment_id) && !current_user_can('edit_post', $attachment_id)) {
+                $failed++;
+                $results[] = array(
+                    'status'        => 'failed',
+                    /* translators: %d: media library attachment ID */
+                    'message'       => sprintf(__('You cannot edit attachment %d.', 'digispot-ai'), $attachment_id),
+                    'attachment_id' => $attachment_id,
+                    'before'        => null,
+                    'after'         => null,
+                );
+                continue;
+            }
             $result = Digispot_Fix_Executor::set_image_alt($attachment_id, $alt);
             if ('applied' !== $result['status']) {
                 $failed++;
@@ -3584,6 +3583,9 @@ class Digispot_AI
             'api_key_configured' => '' !== $api_key,
             'psi_api_key' => $this->mask_secret($psi_api_key),
             'psi_api_key_configured' => '' !== $psi_api_key,
+            // PageSpeed also works without a key when a Digispot account is connected.
+            'pagespeed_available'    => function_exists( 'digispot_pagespeed_available' ) ? digispot_pagespeed_available() : ( '' !== $psi_api_key ),
+            'pagespeed_source'       => function_exists( 'digispot_pagespeed_source' ) ? digispot_pagespeed_source() : ( '' !== $psi_api_key ? 'google_key' : '' ),
             'google_client_id' => $google_client_id,
             'google_client_id_configured' => '' !== $google_client_id,
             'google_client_id_from_constant' => defined('DIGISPOT_GOOGLE_CLIENT_ID'),
@@ -3622,6 +3624,13 @@ class Digispot_AI
         $params = $request->get_params();
         $sitemap_settings_changed = false;
         $changed_settings = array();
+
+        // Site SEO settings (sitemap, verification) are open to "Change
+        // Digispot settings"; API keys and the Google client ID stay with
+        // administrators.
+        if (!current_user_can('manage_options')) {
+            unset($params['api_key'], $params['psi_api_key'], $params['google_client_id']);
+        }
 
         // Ignore masked placeholders echoed back from get_settings (•) so a
         // save that didn't change the key doesn't overwrite it with bullets.
@@ -3899,7 +3908,7 @@ class Digispot_AI
         $plugin = $request->get_param('plugin');
 
         if (!in_array($plugin, array('yoast', 'rankmath', 'aioseo'))) {
-            return new WP_Error('invalid_plugin', 'Invalid plugin specified', array('status' => 400));
+            return new WP_Error('invalid_plugin', __( 'Invalid plugin specified', 'digispot-ai' ), array('status' => 400));
         }
 
         $stats = array(
@@ -3995,7 +4004,7 @@ class Digispot_AI
         return rest_ensure_response(array(
             'success' => true,
             'stats' => $stats,
-            'message' => "Successfully migrated {$stats['migrated']} posts from {$plugin}"
+            'message' => sprintf( /* translators: 1: migrated, 2: plugin */ __( 'Successfully migrated %1$s posts from %2$s', 'digispot-ai' ), $stats['migrated'], $plugin )
         ));
     }
 
@@ -4006,8 +4015,17 @@ class Digispot_AI
     {
         $limit = $request->get_param('limit') ? intval($request->get_param('limit')) : 50;
         $offset = $request->get_param('offset') ? intval($request->get_param('offset')) : 0;
+        $filters = array(
+            'group'  => (string) $request->get_param('group'),
+            'state'  => in_array($request->get_param('state'), Digispot_Redirects_Manager::STATES, true) ? (string) $request->get_param('state') : '',
+            'status' => (string) $request->get_param('status'),
+            'type'   => (int) $request->get_param('type'),
+            'search' => sanitize_text_field((string) $request->get_param('search')),
+        );
+        $limit  = max(1, min(500, $limit));
+        $offset = max(0, $offset);
 
-        $result = $this->redirects_manager->get_redirects($limit, $offset);
+        $result = $this->redirects_manager->get_redirects($limit, $offset, $filters);
 
         return rest_ensure_response($result);
     }
@@ -4022,11 +4040,20 @@ class Digispot_AI
         // old_url is always required; new_url is required except for 410/451
         // (content-gone) which the manager validates per redirect_type.
         if (!isset($params['old_url'])) {
-            return new WP_Error('missing_params', 'old_url is required', array('status' => 400));
+            return new WP_Error('missing_params', __( 'old_url is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $redirect_type = isset($params['redirect_type']) ? intval($params['redirect_type']) : 301;
         $match_type = isset($params['match_type']) ? $params['match_type'] : 'exact';
+
+        // 1.0.1 optional fields: validate the window before creating anything.
+        $extras = self::redirect_extras($params);
+        if (isset($extras['starts_at']) || isset($extras['ends_at'])) {
+            $window = Digispot_Redirects_Manager::validate_window($extras['starts_at'] ?? '', $extras['ends_at'] ?? '', true);
+            if (is_wp_error($window)) {
+                return $window;
+            }
+        }
 
         $result = $this->redirects_manager->create_redirect(
             $params['old_url'],
@@ -4037,6 +4064,14 @@ class Digispot_AI
 
         if (is_wp_error($result)) {
             return $result;
+        }
+        if ($extras) {
+            $saved = $this->redirects_manager->set_extras((int) $result['id'], $extras, true);
+            if (is_wp_error($saved)) {
+                return $saved;
+            }
+            $row    = $this->redirects_manager->get_row((int) $result['id']);
+            $result = $row ? $this->redirects_manager->format_row($row) : $result;
         }
 
         return rest_ensure_response(array(
@@ -4054,11 +4089,19 @@ class Digispot_AI
         $params = $request->get_params();
 
         if (!isset($params['old_url'])) {
-            return new WP_Error('missing_params', 'old_url is required', array('status' => 400));
+            return new WP_Error('missing_params', __( 'old_url is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $redirect_type = isset($params['redirect_type']) ? intval($params['redirect_type']) : 301;
         $match_type = isset($params['match_type']) ? $params['match_type'] : 'exact';
+
+        $extras = self::redirect_extras($params);
+        if (isset($extras['starts_at']) || isset($extras['ends_at'])) {
+            $window = Digispot_Redirects_Manager::validate_window($extras['starts_at'] ?? '', $extras['ends_at'] ?? '', false);
+            if (is_wp_error($window)) {
+                return $window;
+            }
+        }
 
         $result = $this->redirects_manager->update_redirect(
             $id,
@@ -4071,11 +4114,35 @@ class Digispot_AI
         if (is_wp_error($result)) {
             return $result;
         }
+        if ($extras) {
+            $saved = $this->redirects_manager->set_extras((int) $id, $extras);
+            if (is_wp_error($saved)) {
+                return $saved;
+            }
+            $row    = $this->redirects_manager->get_row((int) $id);
+            $result = $row ? $this->redirects_manager->format_row($row) : $result;
+        }
 
         return rest_ensure_response(array(
             'success' => true,
             'data' => $result
         ));
+    }
+
+    /**
+     * The optional 1.0.1 redirect fields present in a request (screens from
+     * 1.0.0 send none of them, which leaves the redirect as it was).
+     *
+     * @return array<string,string>
+     */
+    private static function redirect_extras(array $params) {
+        $out = array();
+        foreach (array('starts_at', 'ends_at', 'group', 'note') as $key) {
+            if (array_key_exists($key, $params)) {
+                $out[$key] = null === $params[$key] ? '' : (string) $params[$key];
+            }
+        }
+        return $out;
     }
 
     /**
@@ -4088,12 +4155,12 @@ class Digispot_AI
         $result = $this->redirects_manager->delete_redirect($id);
 
         if (!$result) {
-            return new WP_Error('delete_failed', 'Failed to delete redirect', array('status' => 400));
+            return new WP_Error('delete_failed', __( 'Failed to delete redirect', 'digispot-ai' ), array('status' => 400));
         }
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Redirect deleted successfully'
+            'message' => __( 'Redirect deleted successfully', 'digispot-ai' )
         ));
     }
 
@@ -4181,10 +4248,10 @@ class Digispot_AI
 
         $source = $this->monitor_404->get_url($id);
         if (!$source) {
-            return new WP_Error('not_found', '404 log entry not found', array('status' => 404));
+            return new WP_Error('not_found', __( '404 log entry not found', 'digispot-ai' ), array('status' => 404));
         }
         if (empty($params['new_url'])) {
-            return new WP_Error('missing_params', 'new_url is required', array('status' => 400));
+            return new WP_Error('missing_params', __( 'new_url is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $redirect_type = isset($params['redirect_type']) ? (int) $params['redirect_type'] : 301;
@@ -4293,7 +4360,7 @@ class Digispot_AI
             $urls = array_filter(array_map('trim', preg_split('/[\r\n,]+/', $urls)));
         }
         if (empty($urls)) {
-            return new WP_Error('missing_urls', 'Provide one or more urls to submit', array('status' => 400));
+            return new WP_Error('missing_urls', __( 'Provide one or more urls to submit', 'digispot-ai' ), array('status' => 400));
         }
         $dry_run = isset($body['dry_run']) && filter_var($body['dry_run'], FILTER_VALIDATE_BOOLEAN);
 
@@ -4339,7 +4406,7 @@ class Digispot_AI
             $csv = $request->get_body();
         }
         if ('' === trim((string) $csv)) {
-            return new WP_Error('missing_csv', 'Provide CSV content to import', array('status' => 400));
+            return new WP_Error('missing_csv', __( 'Provide CSV content to import', 'digispot-ai' ), array('status' => 400));
         }
 
         $result = (new Digispot_SEO_CSV())->import($csv);
@@ -4361,7 +4428,7 @@ class Digispot_AI
     {
         $id = (int) $request['id'];
         if (!get_post($id)) {
-            return new WP_Error('not_found', 'Post not found', array('status' => 404));
+            return new WP_Error('not_found', __( 'Post not found', 'digispot-ai' ), array('status' => 404));
         }
         return rest_ensure_response((new Digispot_Link_Counter())->get_counts($id));
     }
@@ -4382,7 +4449,7 @@ class Digispot_AI
     {
         $body = $request->get_json_params() ?: $request->get_params();
         if (!is_array($body)) {
-            return new WP_Error('invalid_data', 'Invalid payload', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Invalid payload', 'digispot-ai' ), array('status' => 400));
         }
         return rest_ensure_response($this->role_manager->apply_settings($body));
     }
@@ -4428,7 +4495,7 @@ class Digispot_AI
     /**
      * Get complete site settings data (for dynamic schema injection)
      */
-    private function get_site_settings_data()
+    public static function get_site_settings_data()
     {
         static $cached = null;
 
@@ -4696,7 +4763,7 @@ class Digispot_AI
         $data = $request->get_json_params();
 
         if (!$data) {
-            return new WP_Error('invalid_data', 'Invalid data provided', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Invalid data provided', 'digispot-ai' ), array('status' => 400));
         }
 
         $table_name = $wpdb->prefix . 'digispot_site_settings';
@@ -4764,14 +4831,18 @@ class Digispot_AI
 
             // Clear caches when site settings are updated
             $this->clear_plugin_caches();
+            // Logo and social profiles feed the site schema (cached for 6 hours).
+            if (class_exists('Digispot_Schema_Renderer')) {
+                Digispot_Schema_Renderer::clear_site_schema_cache();
+            }
 
             return rest_ensure_response(array(
                 'success' => true,
-                'message' => 'Site settings saved successfully',
+                'message' => __( 'Site settings saved successfully', 'digispot-ai' ),
                 'data' => $site_data
             ));
         } else {
-            return new WP_Error('save_failed', 'Failed to save site settings', array('status' => 400));
+            return new WP_Error('save_failed', __( 'Failed to save site settings', 'digispot-ai' ), array('status' => 400));
         }
     }
 
@@ -4781,7 +4852,7 @@ class Digispot_AI
     public function get_robots_info()
     {
         if (!$this->robots_manager) {
-            return new WP_Error('robots_manager_not_initialized', 'Robots manager not initialized', array('status' => 400));
+            return new WP_Error('robots_manager_not_initialized', __( 'Robots manager not initialized', 'digispot-ai' ), array('status' => 400));
         }
 
         $info = $this->robots_manager->get_robots_info();
@@ -4798,7 +4869,7 @@ class Digispot_AI
     public function get_robots_config_api()
     {
         if (!$this->robots_manager) {
-            return new WP_Error('robots_manager_not_initialized', 'Robots manager not initialized', array('status' => 400));
+            return new WP_Error('robots_manager_not_initialized', __( 'Robots manager not initialized', 'digispot-ai' ), array('status' => 400));
         }
 
         // Get saved configuration
@@ -4818,13 +4889,13 @@ class Digispot_AI
     public function save_robots_config_api($request)
     {
         if (!$this->robots_manager) {
-            return new WP_Error('robots_manager_not_initialized', 'Robots manager not initialized', array('status' => 400));
+            return new WP_Error('robots_manager_not_initialized', __( 'Robots manager not initialized', 'digispot-ai' ), array('status' => 400));
         }
 
         $data = $request->get_json_params();
 
         if (!$data) {
-            return new WP_Error('invalid_data', 'Invalid configuration data provided', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Invalid configuration data provided', 'digispot-ai' ), array('status' => 400));
         }
 
         // Save configuration
@@ -4836,10 +4907,10 @@ class Digispot_AI
 
             return rest_ensure_response(array(
                 'success' => true,
-                'message' => 'Robots configuration saved successfully'
+                'message' => __( 'Robots configuration saved successfully', 'digispot-ai' )
             ));
         } else {
-            return new WP_Error('save_failed', 'Failed to save robots configuration', array('status' => 400));
+            return new WP_Error('save_failed', __( 'Failed to save robots configuration', 'digispot-ai' ), array('status' => 400));
         }
     }
 
@@ -4851,7 +4922,7 @@ class Digispot_AI
     public function update_physical_robots_file_api()
     {
         if (!$this->robots_manager) {
-            return new WP_Error('robots_manager_not_initialized', 'Robots manager not initialized', array('status' => 400));
+            return new WP_Error('robots_manager_not_initialized', __( 'Robots manager not initialized', 'digispot-ai' ), array('status' => 400));
         }
 
         $info = $this->robots_manager->get_robots_info();
@@ -4861,7 +4932,7 @@ class Digispot_AI
         if (empty($info['physical_file_exists'])) {
             return rest_ensure_response(array(
                 'success' => true,
-                'message' => 'No physical robots.txt file. WordPress is serving the virtual robots.txt.',
+                'message' => __( 'No physical robots.txt file. WordPress is serving the virtual robots.txt.', 'digispot-ai' ),
                 'updated_count' => 0,
                 'results' => array(),
             ));
@@ -4870,13 +4941,13 @@ class Digispot_AI
         if (!is_writable($path)) {
             return rest_ensure_response(array(
                 'success' => false,
-                'message' => 'Physical robots.txt exists but is not writable. Remove it or make it writable so the plugin can update it.',
+                'message' => __( 'Physical robots.txt exists but is not writable. Remove it or make it writable so the plugin can update it.', 'digispot-ai' ),
                 'updated_count' => 0,
                 'results' => array(
                     array(
                         'path' => $path,
                         'success' => false,
-                        'message' => 'Not writable',
+                        'message' => __( 'Not writable', 'digispot-ai' ),
                     ),
                 ),
             ));
@@ -4898,14 +4969,14 @@ class Digispot_AI
         return rest_ensure_response(array(
             'success' => $ok,
             'message' => $ok
-                ? 'Physical robots.txt updated from the plugin configuration.'
-                : 'Failed to write physical robots.txt.',
+                ? __( 'Physical robots.txt updated from the plugin configuration.', 'digispot-ai' )
+                : __( 'Failed to write physical robots.txt.', 'digispot-ai' ),
             'updated_count' => $ok ? 1 : 0,
             'results' => array(
                 array(
                     'path' => $path,
                     'success' => $ok,
-                    'message' => $ok ? 'Updated' : 'Write failed',
+                    'message' => $ok ? __( 'Updated', 'digispot-ai' ) : __( 'Write failed', 'digispot-ai' ),
                 ),
             ),
         ));
@@ -4917,14 +4988,14 @@ class Digispot_AI
     public function reset_robots_config_api()
     {
         if (!$this->robots_manager) {
-            return new WP_Error('robots_manager_not_initialized', 'Robots manager not initialized', array('status' => 400));
+            return new WP_Error('robots_manager_not_initialized', __( 'Robots manager not initialized', 'digispot-ai' ), array('status' => 400));
         }
 
         $default = $this->robots_manager->get_default_config();
         $saved = $this->robots_manager->save_robots_config($default);
 
         if (!$saved) {
-            return new WP_Error('save_failed', 'Failed to reset robots configuration', array('status' => 400));
+            return new WP_Error('save_failed', __( 'Failed to reset robots configuration', 'digispot-ai' ), array('status' => 400));
         }
 
         $this->clear_plugin_caches();
@@ -4933,7 +5004,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Robots configuration reset to defaults',
+            'message' => __( 'Robots configuration reset to defaults', 'digispot-ai' ),
             'new_config' => $default,
             'physical_file_update' => $physical_payload,
         ));
@@ -4967,7 +5038,7 @@ class Digispot_AI
         $data = $request->get_json_params();
 
         if (!$data) {
-            return new WP_Error('invalid_data', 'Invalid configuration data provided', array('status' => 400));
+            return new WP_Error('invalid_data', __( 'Invalid configuration data provided', 'digispot-ai' ), array('status' => 400));
         }
 
         $table_name = $wpdb->prefix . 'digispot_site_settings';
@@ -4983,15 +5054,18 @@ class Digispot_AI
             'llms_txt_include_custom_types' => isset($data['llms_txt_include_custom_types']) ? (int) (bool) $data['llms_txt_include_custom_types'] : 0,
         );
 
-        // Check if row exists
-        $exists = Digispot_Database_Helper::safe_get_var(
-            "SELECT COUNT(*) FROM %i",
+        // The settings row, picked the way every other writer of this table picks it.
+        // Its id is not always 1 (a deleted and re-created row gets a new one), and
+        // updating id 1 then matched nothing yet still reported success.
+        $existing_id = Digispot_Database_Helper::safe_get_var(
+            "SELECT id FROM %i ORDER BY id DESC LIMIT 1",
             $table_name
         );
+        $existing_id = is_wp_error($existing_id) ? 0 : (int) $existing_id;
 
-        if ($exists > 0) {
+        if ($existing_id > 0) {
             // Update existing row
-            $result = $wpdb->update($table_name, $update_data, array('id' => 1));
+            $result = $wpdb->update($table_name, $update_data, array('id' => $existing_id));
         } else {
             // Insert new row
             // TEXT columns have no DEFAULT; supply them so strict-mode hosts accept the insert.
@@ -5003,15 +5077,15 @@ class Digispot_AI
         }
 
         if ($result !== false) {
-            // Clear llms.txt cache
-            digispot_clear_llms_txt_cache();
+            // Rebuild llms.txt with the new settings (old copies dropped)
+            digispot_clear_llms_txt_cache(true);
 
             return rest_ensure_response(array(
                 'success' => true,
-                'message' => 'LLMs.txt settings saved successfully'
+                'message' => __( 'LLMs.txt settings saved successfully', 'digispot-ai' )
             ));
         } else {
-            return new WP_Error('save_failed', 'Failed to save llms.txt settings', array('status' => 400));
+            return new WP_Error('save_failed', __( 'Failed to save llms.txt settings', 'digispot-ai' ), array('status' => 400));
         }
     }
 
@@ -5023,7 +5097,7 @@ class Digispot_AI
         $config = digispot_get_llms_txt_config();
 
         if (!isset($config['enabled']) || !$config['enabled']) {
-            return new WP_Error('not_enabled', 'LLMs.txt is not enabled', array('status' => 400));
+            return new WP_Error('not_enabled', __( 'LLMs.txt is not enabled', 'digispot-ai' ), array('status' => 400));
         }
 
         // Generate content without using cache
@@ -5040,12 +5114,12 @@ class Digispot_AI
     public function clear_llms_txt_cache_api()
     {
         if (function_exists('digispot_clear_llms_txt_cache')) {
-            digispot_clear_llms_txt_cache();
+            digispot_clear_llms_txt_cache(true); // "Clear cache" means the next request is built fresh.
         }
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'LLMs.txt cache cleared',
+            'message' => __( 'LLMs.txt cache cleared', 'digispot-ai' ),
         ));
     }
 
@@ -5065,7 +5139,7 @@ class Digispot_AI
         }
 
         // Delegate to the role manager: admins, roles granted the SEO
-        // capability, or (unless restricted) anyone who can edit_posts.
+        // capability, or (unless restricted) anyone who can edit a managed post type.
         if (!$this->role_manager || !$this->role_manager->can_manage_seo()) {
             return new WP_Error(
                 'rest_forbidden',
@@ -5115,7 +5189,7 @@ class Digispot_AI
 
         $post = get_post($post_id);
         if (!$post) {
-            return new WP_Error('invalid_post', 'Post does not exist', array('status' => 404));
+            return new WP_Error('invalid_post', __( 'Post does not exist', 'digispot-ai' ), array('status' => 404));
         }
 
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
@@ -5129,7 +5203,22 @@ class Digispot_AI
         }
 
         if (!$analysis) {
-            return new WP_Error('no_analysis', 'No SEO analysis found for this post', array('status' => 404));
+            return new WP_Error('no_analysis', __( 'No SEO analysis found for this post', 'digispot-ai' ), array('status' => 404));
+        }
+
+        // Additive (1.0.1): which builder owns this page and whether its
+        // heading/text can be fixed here, so the SPA can show read-only
+        // guidance instead of an AI-fix button that would just fail.
+        $builder_adapter = Digispot_Builder_Registry::instance()->for_post($post);
+        $analysis['builder'] = array(
+            'id'             => $builder_adapter->id(),
+            'label'          => $builder_adapter->label(),
+            'can_write'      => $builder_adapter->can_write(),
+            'readonly_reason' => $builder_adapter->readonly_reason(),
+        );
+        // last_analyzed is site time; clients comparing with Date.now() need UTC.
+        if (!empty($analysis['last_analyzed'])) {
+            $analysis['last_analyzed_gmt'] = get_gmt_from_date((string) $analysis['last_analyzed']);
         }
 
         return rest_ensure_response($analysis);
@@ -5153,6 +5242,13 @@ class Digispot_AI
         $grade = $request->get_param('grade');
         $search = trim((string) $request->get_param('search'));
         $post_status = $request->get_param('post_status'); // optional override
+        $pack = sanitize_key((string) $request->get_param('pack')); // optional (1.0.1): sort by a pack's score
+        if ('' !== $pack) {
+            require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/packs.php';
+            if (!Digispot_Audit_Packs::get($pack)) {
+                return new WP_Error('digispot_unknown_pack', __('Unknown audit pack.', 'digispot-ai'), array('status' => 400));
+            }
+        }
 
         $table_analysis = $wpdb->prefix . 'digispot_seo_analysis';
 
@@ -5166,7 +5262,7 @@ class Digispot_AI
                 'page' => 1,
                 'per_page' => $per_page,
                 'pages' => 0,
-                'message' => 'SEO analysis table does not exist. Please reactivate the plugin.'
+                'message' => __( 'SEO analysis table does not exist. Please reactivate the plugin.', 'digispot-ai' )
             ));
         }
 
@@ -5194,22 +5290,59 @@ class Digispot_AI
             $like = '%' . $wpdb->esc_like($search) . '%';
             $where[] = $wpdb->prepare('(p.post_title LIKE %s OR p.post_name LIKE %s)', $like, $like);
         }
+        // Optional (1.0.1): only pages with an open issue from one checker, so
+        // an issue deep-link filters the list server-side. Same conditions as
+        // get_pages_by_issue() so both lists agree on which pages match.
+        $checker_id = sanitize_key((string) $request->get_param('checker_id'));
+        if ('' !== $checker_id) {
+            $issue_severity = (string) $request->get_param('severity');
+            $table_issues = $wpdb->prefix . 'digispot_seo_issues';
+            $severity_sql = in_array($issue_severity, array('critical', 'warning', 'info'), true)
+                ? $wpdb->prepare('i.severity = %s', $issue_severity)
+                : "i.severity IN ('critical', 'warning', 'info')";
+            $where[] = $wpdb->prepare(
+                "EXISTS (SELECT 1 FROM {$table_issues} i WHERE i.post_id = a.post_id AND i.checker_id = %s AND i.score < 90 AND (i.status = 'active' OR i.status IS NULL OR i.status = '') AND {$severity_sql})", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name and $severity_sql are prepared/literal.
+                $checker_id
+            );
+        }
         $where_sql = implode(' AND ', $where);
 
         // Get total count
         $total = $wpdb->get_var("SELECT COUNT(*) FROM $table_analysis a LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID WHERE $where_sql"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where_sql is implode()'d from $wpdb->prepare() fragments and hardcoded literals only.
 
         // Get paginated results - WordPress best practice: always filter by post_status
-        // JOIN with page_metrics to get GSC traffic data
+        // 30-day Search Console totals per post (one row per post: several
+        // addresses can map to the same post), named as the list reads them.
         $metrics_table = $wpdb->prefix . 'digispot_page_metrics';
-        $results = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where_sql is implode()'d from $wpdb->prepare() fragments and hardcoded literals only.
+
+        // 1.0.1: optional pack filter -- LEFT JOIN the latest pack score so a
+        // caller can sort the list by one pack (e.g. worst readability first).
+        // A page never re-audited since the pack-scores table existed simply
+        // has no row here (pack_score comes back null), same "not measured"
+        // convention as the 4 legacy score columns.
+        $pack_table = $wpdb->prefix . 'digispot_seo_pack_scores';
+        $pack_join = '';
+        $pack_select = '';
+        $order_by = 'a.last_analyzed DESC';
+        if ('' !== $pack) {
+            $pack_join = $wpdb->prepare("LEFT JOIN $pack_table ps ON ps.post_id = a.post_id AND ps.pack = %s", $pack);
+            $pack_select = ', ps.score AS pack_score';
+            // NULLs (not yet re-audited under the pack model) sort last regardless of engine default.
+            $order_by = '(ps.score IS NULL) ASC, ps.score ASC, a.post_id ASC';
+        }
+
+        $results = $wpdb->get_results($wpdb->prepare( // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- $where_sql/$pack_join are implode()'d from $wpdb->prepare() fragments and hardcoded literals only.
             "SELECT a.*, p.post_title, p.post_status, p.post_date, p.post_name as post_slug, p.post_type,
-                    m.gsc_clicks_30d, m.gsc_impressions_30d, m.gsc_ctr_30d
+                    m.gsc_clicks, m.gsc_impressions, m.gsc_clicks / NULLIF(m.gsc_impressions, 0) AS gsc_ctr{$pack_select}
             FROM $table_analysis a
             LEFT JOIN {$wpdb->posts} p ON a.post_id = p.ID
-            LEFT JOIN $metrics_table m ON a.post_id = m.post_id
+            LEFT JOIN (
+                SELECT post_id, SUM(gsc_clicks_30d) AS gsc_clicks, SUM(gsc_impressions_30d) AS gsc_impressions
+                FROM $metrics_table GROUP BY post_id
+            ) m ON a.post_id = m.post_id
+            {$pack_join}
             WHERE $where_sql
-            ORDER BY a.last_analyzed DESC
+            ORDER BY {$order_by}
             LIMIT %d OFFSET %d",
             $per_page,
             $offset
@@ -5219,6 +5352,9 @@ class Digispot_AI
         foreach ($results as &$result) {
             $result['post_url'] = get_permalink($result['post_id']);
             $result['post_slug'] = $result['post_slug'];
+            if ('' !== $pack) {
+                $result['pack_score'] = isset($result['pack_score']) && null !== $result['pack_score'] ? (int) $result['pack_score'] : null;
+            }
         }
 
         return rest_ensure_response(array(
@@ -5263,7 +5399,8 @@ class Digispot_AI
 
         // The analyzer only handles these types; use the same universe for both
         // the analyzed aggregate and the total below so not_analyzed is exact.
-        $supported_types = apply_filters('digispot_seo_supported_post_types', array('post', 'page'));
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
+        $supported_types = Digispot_SEO_Async_Handler::audited_post_types();
 
         // Analyzed-row aggregates. post_status=publish + post_type constrained to
         // the supported (or requested) types, joined to wp_posts as source of truth.
@@ -5362,6 +5499,22 @@ class Digispot_AI
     }
 
     /**
+     * Stop a running audit: remove the pages still waiting in the queue and
+     * return the updated queue stats.
+     */
+    public function cancel_seo_queue($request)
+    {
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
+        $handler = new Digispot_SEO_Async_Handler();
+        $cancelled = $handler->cancel_pending();
+
+        return rest_ensure_response(array(
+            'cancelled' => $cancelled,
+            'stats'     => $handler->get_queue_stats(),
+        ));
+    }
+
+    /**
      * Trigger SEO analysis for a post
      */
     public function trigger_seo_analysis($request)
@@ -5369,15 +5522,15 @@ class Digispot_AI
         $post_id = $request->get_param('id');
 
         if (!get_post($post_id)) {
-            return new WP_Error('invalid_post', 'Invalid post ID', array('status' => 404));
+            return new WP_Error('invalid_post', __( 'Invalid post ID', 'digispot-ai' ), array('status' => 404));
         }
 
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
         $handler = new Digispot_SEO_Async_Handler();
 
-        // Queue analysis with high priority (method needs to be public)
-        $post = get_post($post_id);
-        $handler->on_post_save($post_id, $post, true);
+        // A manual re-audit must run even when the content hash is unchanged
+        // (pack toggles, head settings and site changes don't alter it).
+        $handler->queue_analysis_from_hook((int) $post_id);
 
         // Drain promptly rather than waiting for the next visitor's WP-Cron tick.
         if (function_exists('spawn_cron')) {
@@ -5386,7 +5539,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'SEO analysis queued successfully'
+            'message' => __( 'SEO analysis queued successfully', 'digispot-ai' )
         ));
     }
 
@@ -5396,40 +5549,31 @@ class Digispot_AI
     public function trigger_site_audit($request)
     {
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
-        $handler = new Digispot_SEO_Async_Handler();
 
-        // Get all published posts and pages
-        $args = array(
-            'post_type' => array('post', 'page'),
-            'post_status' => 'publish',
-            'posts_per_page' => -1,
-            'fields' => 'ids'
-        );
+        // "Run site audit" re-scores every page, changed or not (settings,
+        // packs and site changes don't alter a page's content). One SQL
+        // statement: nothing is loaded per page, so large sites don't run out
+        // of memory half-way through.
+        $queued_count = Digispot_SEO_Async_Handler::queue_all_published(5);
 
-        $post_ids = get_posts($args);
-        $queued_count = 0;
+        // Kick a Site health refresh alongside the per-page queue — a single
+        // event so it runs once shortly after this request, not once per
+        // queued post. Also covers the "never audited" empty-state case.
+        wp_schedule_single_event(time(), 'digispot_site_audit_run', array('site_audit'));
 
-        // Queue each post for analysis
-        foreach ($post_ids as $post_id) {
-            $post = get_post($post_id);
-            if ($post) {
-                $handler->on_post_save($post_id, $post, true);
-                $queued_count++;
-            }
-        }
-
-        // Start draining the queue now instead of waiting for the next visitor to
-        // fire WP-Cron. On a low-traffic site this is the difference between
-        // "clicked Run Audit and nothing happened" and scores appearing promptly.
-        if ($queued_count > 0 && function_exists('spawn_cron')) {
+        // Start draining the queue (and the Site health event just scheduled)
+        // now instead of waiting for the next visitor to fire WP-Cron. On a
+        // low-traffic site this is the difference between "clicked Run Audit
+        // and nothing happened" and scores appearing promptly.
+        if (function_exists('spawn_cron')) {
             spawn_cron();
         }
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Site-wide SEO audit triggered successfully',
+            'message' => __( 'Site-wide SEO audit triggered successfully', 'digispot-ai' ),
             'queued_count' => $queued_count,
-            'total_posts' => count($post_ids)
+            'total_posts' => $queued_count
         ));
     }
 
@@ -5458,10 +5602,11 @@ class Digispot_AI
         $results = $wpdb->get_results("
             SELECT
                 i.checker_id,
-                i.checker_name,
-                i.category,
-                i.severity,
+                MAX(i.checker_name) as checker_name,
+                MAX(i.category) as category,
+                IF(SUM(i.severity = 'critical') > 0, 'critical', 'warning') as severity,
                 COUNT(DISTINCT i.post_id) as affected_pages,
+                COUNT(DISTINCT IF(i.severity = 'critical', i.post_id, NULL)) as critical_pages,
                 MIN(i.score) as min_score,
                 AVG(i.score) as avg_score
             FROM {$table_issues} i
@@ -5470,25 +5615,26 @@ class Digispot_AI
               AND i.severity IN ('critical', 'warning')
               AND i.score < 90
               AND (i.status = 'active' OR i.status IS NULL OR i.status = '')
-            GROUP BY i.checker_id, i.checker_name, i.category, i.severity
+            GROUP BY i.checker_id
             ORDER BY
-                CASE i.severity
-                    WHEN 'critical' THEN 1
-                    WHEN 'warning' THEN 2
-                    ELSE 3
-                END,
+                IF(SUM(i.severity = 'critical') > 0, 1, 2),
                 affected_pages DESC
             LIMIT 50
         ");
+
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-checker-registry.php';
+        $registry = Digispot_Checker_Registry::instance();
 
         $issues = array();
         foreach ($results as $row) {
             $issues[] = array(
                 'checker_id' => $row->checker_id,
-                'checker_name' => $row->checker_name,
+                'checker_name' => $registry->name_of( $row->checker_id, $row->checker_name ),
                 'category' => $row->category,
+                'pack' => $registry->pack_of($row->checker_id),
                 'severity' => $row->severity,
                 'affected_pages' => (int) $row->affected_pages,
+                'critical_pages' => (int) $row->critical_pages,
                 'min_score' => (int) $row->min_score,
                 'avg_score' => round((float) $row->avg_score, 1)
             );
@@ -5529,7 +5675,7 @@ class Digispot_AI
         $offset = ($page - 1) * $per_page;
 
         if (!$checker_id) {
-            return new WP_Error('missing_param', 'checker_id parameter is required', array('status' => 400));
+            return new WP_Error('missing_param', __( 'checker_id parameter is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $table_issues = $wpdb->prefix . 'digispot_seo_issues';
@@ -5592,14 +5738,31 @@ class Digispot_AI
             LIMIT %d OFFSET %d
         ", $per_page, $offset));
 
+        // Additive (1.0.1): so the bulk-fix UI can list a read-only
+        // builder page as skipped before ever opening the AI fix modal for
+        // it, instead of firing a request that comes back 422.
+        $builder_registry = Digispot_Builder_Registry::instance();
+
+        // Prime the post/meta object cache once for the whole page of
+        // results (1.0.1) — get_permalink() and for_post()'s meta
+        // reads below were each a fresh query per row (N+1 on both posts
+        // and postmeta) before this.
+        $ids = array_map('intval', wp_list_pluck($results, 'post_id'));
+        if ($ids) {
+            _prime_post_caches($ids, false, false);
+            update_meta_cache('post', $ids);
+        }
+
         $items = array();
         foreach ($results as $row) {
             $issue_data = maybe_unserialize($row->issue_data);
             if (!is_array($issue_data)) {
                 $issue_data = array();
             }
+            $row_builder = $builder_registry->for_post((int) $row->post_id);
             $items[] = array(
                 'id' => (int) $row->post_id,
+                'post_id' => (int) $row->post_id,
                 'title' => $row->post_title,
                 'post_type' => $row->post_type,
                 'post_status' => $row->post_status,
@@ -5613,7 +5776,13 @@ class Digispot_AI
                 'message' => $row->message,
                 'recommendation' => $row->recommendation,
                 'data' => $issue_data,
-                'post_date' => $row->post_date
+                'post_date' => $row->post_date,
+                'builder' => array(
+                    'id' => $row_builder->id(),
+                    'label' => $row_builder->label(),
+                    'can_write' => $row_builder->can_write(),
+                    'readonly_reason' => $row_builder->readonly_reason(),
+                ),
             );
         }
 
@@ -5776,7 +5945,7 @@ class Digispot_AI
         $run = Digispot_SEO_Run_Manager::get_run($run_id);
 
         if (!$run) {
-            return new WP_Error('run_not_found', 'Run not found', array('status' => 404));
+            return new WP_Error('run_not_found', __( 'Run not found', 'digispot-ai' ), array('status' => 404));
         }
 
         // Get history for this run
@@ -5839,7 +6008,7 @@ class Digispot_AI
         );
 
         if ($result === false) {
-            return new WP_Error('update_failed', 'Failed to mark issue as fixed', array('status' => 400));
+            return new WP_Error('update_failed', __( 'Failed to mark issue as fixed', 'digispot-ai' ), array('status' => 400));
         }
 
         // Bust analysis cache so the next fetch reflects the new status.
@@ -5858,7 +6027,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Issue marked as fixed'
+            'message' => __( 'Issue marked as fixed', 'digispot-ai' )
         ));
     }
 
@@ -5893,7 +6062,7 @@ class Digispot_AI
         );
 
         if ($result === false) {
-            return new WP_Error('update_failed', 'Failed to ignore issue', array('status' => 400));
+            return new WP_Error('update_failed', __( 'Failed to ignore issue', 'digispot-ai' ), array('status' => 400));
         }
 
         // Bust analysis cache so the next fetch reflects the new status.
@@ -5912,7 +6081,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Issue ignored'
+            'message' => __( 'Issue ignored', 'digispot-ai' )
         ));
     }
 
@@ -5944,10 +6113,10 @@ class Digispot_AI
                 LEFT JOIN {$wpdb->users} u ON i.fixed_by = u.ID
                 WHERE (i.status = 'fixed' OR i.fixed_manually = 1)
                   AND p.post_status NOT IN ('trash', 'auto-draft')
-                  AND (i.fixed_at IS NULL OR i.fixed_at >= DATE_SUB(NOW(), INTERVAL %d DAY))
+                  AND (i.fixed_at IS NULL OR i.fixed_at >= %s)
                 ORDER BY COALESCE(i.fixed_at, i.updated_at, i.created_at) DESC
                 LIMIT %d
-            ", $days, $limit),
+            ", wp_date('Y-m-d H:i:s', time() - $days * DAY_IN_SECONDS), $limit), // fixed_at is site time, not the database clock.
             ARRAY_A
         );
 
@@ -5977,11 +6146,16 @@ class Digispot_AI
         $context = $request->get_param('context') ?: array();
 
         if (!$post_id || !$field) {
-            return new WP_Error('missing_params', 'post_id and field are required', array('status' => 400));
+            return new WP_Error('missing_params', __( 'post_id and field are required', 'digispot-ai' ), array('status' => 400));
         }
 
         if (!get_post($post_id)) {
-            return new WP_Error('invalid_post', 'Invalid post ID', array('status' => 404));
+            return new WP_Error('invalid_post', __( 'Invalid post ID', 'digispot-ai' ), array('status' => 404));
+        }
+
+        // Output is written to this post's meta and may quote its content.
+        if (!Digispot_Role_Manager::can_edit_post_seo((int) $post_id)) {
+            return new WP_Error('forbidden', __( 'You are not allowed to edit this post.', 'digispot-ai' ), array('status' => 403));
         }
 
         // Load AI generator
@@ -6043,7 +6217,7 @@ class Digispot_AI
         }
 
         if (!$code || !$state || !$service) {
-            return new WP_Error('missing_params', 'Missing required parameters', array('status' => 400));
+            return new WP_Error('missing_params', __( 'Missing required parameters', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6055,7 +6229,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Connected successfully'
+            'message' => __( 'Connected successfully', 'digispot-ai' )
         ));
     }
 
@@ -6129,7 +6303,7 @@ class Digispot_AI
         $service = $request['service'];
         $allowed = array('gsc', 'analytics', 'gbp');
         if (! in_array($service, $allowed, true)) {
-            return new WP_Error('invalid_service', 'Unknown Google service', array('status' => 400));
+            return new WP_Error('invalid_service', __( 'Unknown Google service', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6137,7 +6311,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Disconnected successfully'
+            'message' => __( 'Disconnected successfully', 'digispot-ai' )
         ));
     }
 
@@ -6157,6 +6331,7 @@ class Digispot_AI
             'success'            => true,
             'properties'         => $result['properties'],
             'unmatched_count'    => $result['unmatched_count'],
+            'unverified'         => $result['unverified'],
             'site_host'          => $result['site_host'],
             'selected_property'  => $result['selected_property'],
         ));
@@ -6192,7 +6367,7 @@ class Digispot_AI
         $property = $request->get_param('property');
 
         if (!$property) {
-            return new WP_Error('missing_property', 'Property URL is required', array('status' => 400));
+            return new WP_Error('missing_property', __( 'Property URL is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6219,7 +6394,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Property saved successfully'
+            'message' => __( 'Property saved successfully', 'digispot-ai' )
         ));
     }
 
@@ -6271,7 +6446,7 @@ class Digispot_AI
         $property = $request->get_param('property');
 
         if (!$property) {
-            return new WP_Error('missing_property', 'Property ID is required', array('status' => 400));
+            return new WP_Error('missing_property', __( 'Property ID is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6298,7 +6473,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Property saved successfully'
+            'message' => __( 'Property saved successfully', 'digispot-ai' )
         ));
     }
 
@@ -6328,7 +6503,7 @@ class Digispot_AI
         $account_name = $request->get_param('account_name');
 
         if (!$account_name) {
-            return new WP_Error('missing_account', 'Account name is required', array('status' => 400));
+            return new WP_Error('missing_account', __( 'Account name is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6354,7 +6529,7 @@ class Digispot_AI
         $end_date = $request->get_param('end_date');
 
         if (!$location_name) {
-            return new WP_Error('missing_location', 'Location name is required', array('status' => 400));
+            return new WP_Error('missing_location', __( 'Location name is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6378,7 +6553,7 @@ class Digispot_AI
         $location = $request->get_param('location');
 
         if (!$location) {
-            return new WP_Error('missing_location', 'Location name is required', array('status' => 400));
+            return new WP_Error('missing_location', __( 'Location name is required', 'digispot-ai' ), array('status' => 400));
         }
 
         $google_oauth = digispot_init_google_oauth();
@@ -6386,7 +6561,7 @@ class Digispot_AI
 
         return rest_ensure_response(array(
             'success' => true,
-            'message' => 'Location saved successfully'
+            'message' => __( 'Location saved successfully', 'digispot-ai' )
         ));
     }
 
@@ -6400,13 +6575,26 @@ class Digispot_AI
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-async-handler.php';
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-checker-base.php';
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
+        // Content tab facts, recorded by analyze_post() and backfilled by cron.
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/content/class-content-facts.php';
+
+        // Version-gated ensure-schema: activation doesn't fire on a
+        // WordPress.org auto-update, so this is what actually brings an
+        // updating site's schema current (dbDelta is idempotent — a fast
+        // no-op once digispot_seo_db_version matches).
+        Digispot_SEO_Database_Installer::ensure_schema();
 
         // Initialize async handler
         new Digispot_SEO_Async_Handler();
 
-        // Initialize bulk editor
-        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-bulk-editor.php';
-        new Digispot_Bulk_Editor();
+        Digispot_Content_Facts::init();
+
+        // Optional email alert on a new critical Site health finding (off by default).
+        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-site-alerts.php';
+        Digispot_Site_Alerts::init();
+
+        // Posts/Pages list columns, dialogs, bulk actions and the bulk SEO editor
+        Digispot_List_Table::boot_bulk_editor();
 
         // Initialize SEO metabox for post edit screen
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-seo-metabox.php';
@@ -6423,7 +6611,7 @@ class Digispot_AI
     {
         $schedules['every_minute'] = array(
             'interval' => 60,
-            'display' => __('Every Minute', 'digispot-ai'),
+            'display' => did_action('after_setup_theme') ? __('Every Minute', 'digispot-ai') : 'Every Minute',
         );
         return $schedules;
     }

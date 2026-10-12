@@ -1,10 +1,16 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { BarChart3, Settings, FileText, Menu, X, Target, Link as LinkIcon, Network, Sparkles as AiIcon, Bot } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { NAV_SECTIONS, isSectionActive, visibleSections } from '../constants/navigation';
 import { useApp } from '../context/AppContext';
 import GoogleConnectionPills from './GoogleConnectionPills';
+import AccountPill from './AccountPill';
 import { useGoogleConnectionStatus } from '../hooks/useGoogleConnectionStatus';
 import { useWpAdminMenuOffset } from '../hooks/useWpAdminMenuOffset';
+import { FIXED_HEADER_ATTR } from '../hooks/useFixedHeaderOffset';
+import { LoadProgressBar, SlowLoadNote, useLoadActivity } from './LoadProgress';
+import { NewFeatureDot, useNewFeatureDots } from './NewFeatureDot';
 
 const Header: React.FC = () => {
   const location = useLocation();
@@ -12,20 +18,11 @@ const Header: React.FC = () => {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { status: servicesStatus, loading: servicesLoading, connectedCount } = useGoogleConnectionStatus();
   const menuLeft = useWpAdminMenuOffset();
+  const { activity, showBar, showNote } = useLoadActivity();
+  const isNew = useNewFeatureDots(location.pathname);
 
-  const navigation = [
-    { name: 'Dashboard', path: '/', icon: BarChart3 },
-    { name: 'SEO Audit', path: '/seo-audit', icon: Target },
-    { name: 'Performance', path: '/performance', icon: LinkIcon },
-    { name: 'AI Fixes', path: '/ai-seo', icon: AiIcon },
-    { name: 'Content', path: '/content', icon: FileText },
-    { name: 'Technical SEO', path: '/technical', icon: Network },
-    { name: 'Crawl Log', path: '/crawl-log', icon: Bot },
-    { name: 'Settings', path: '/settings', icon: Settings },
-  ];
-
-  const isNavActive = (path: string) =>
-    path === '/' ? location.pathname === '/' : location.pathname.startsWith(path);
+  const isNavActive = (section: (typeof NAV_SECTIONS)[number]) =>
+    isSectionActive(section, location.pathname);
 
   return (
     <>
@@ -46,7 +43,7 @@ const Header: React.FC = () => {
             type="button"
             className="text-gray-500 hover:text-gray-900 p-1"
             onClick={() => setSidebarOpen(false)}
-            aria-label="Close menu"
+            aria-label={__('Close menu', 'digispot-ai')}
           >
             <X size={22} />
           </button>
@@ -54,7 +51,7 @@ const Header: React.FC = () => {
 
         {siteScore && (
           <div className="px-4 py-3 border-b border-gray-100 bg-blue-50/40">
-            <p className="text-xs text-gray-500 mb-1">Site Score</p>
+            <p className="text-xs text-gray-500 mb-1">{__('Page Score', 'digispot-ai')}</p>
             <div className="flex items-center gap-2">
               <div className="flex-1 h-1.5 bg-blue-100 rounded-full overflow-hidden">
                 <div
@@ -71,18 +68,18 @@ const Header: React.FC = () => {
 
         <div className="px-4 py-3 border-b border-gray-100">
           <p className="text-2xs font-medium text-gray-500 uppercase tracking-wide mb-2">
-            Google ({connectedCount}/2)
+            {sprintf(_x('Google (%1$s/%2$s)', '%1$s: connected Google services, %2$s: total', 'digispot-ai'), connectedCount, 2)}
           </p>
           <GoogleConnectionPills status={servicesStatus} loading={servicesLoading} />
         </div>
 
         <nav className="flex-1 overflow-y-auto px-2 py-3">
-          {navigation.map((item) => {
+          {visibleSections().map((item) => {
             const Icon = item.icon;
-            const isActive = isNavActive(item.path);
+            const isActive = isNavActive(item);
             return (
               <Link
-                key={item.name}
+                key={item.id}
                 to={item.path}
                 className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg mb-0.5 ${
                   isActive
@@ -92,7 +89,8 @@ const Header: React.FC = () => {
                 onClick={() => setSidebarOpen(false)}
               >
                 <Icon size={18} className={isActive ? 'text-white' : 'text-gray-500'} />
-                {item.name}
+                {item.label}
+                {isNew(item.id) && <NewFeatureDot />}
               </Link>
             );
           })}
@@ -100,6 +98,7 @@ const Header: React.FC = () => {
       </div>
 
       <div
+        {...{ [FIXED_HEADER_ATTR]: '' }}
         className="hidden md:block z-50 fixed top-8 right-0 bg-white border-b border-gray-200 shadow-sm"
         style={{ left: menuLeft }}
       >
@@ -114,6 +113,7 @@ const Header: React.FC = () => {
           </div>
 
           <div className="flex items-center gap-2 min-w-0">
+            <AccountPill />
             <GoogleConnectionPills
               status={servicesStatus}
               loading={servicesLoading}
@@ -121,7 +121,7 @@ const Header: React.FC = () => {
             />
             {siteScore && (
               <div className="hidden lg:flex items-center gap-2 rounded-full border border-blue-100 bg-blue-50/60 px-3 py-1 shrink-0">
-                <span className="text-xs text-gray-600">Score</span>
+                <span className="text-xs text-gray-600">{__('Score', 'digispot-ai')}</span>
                 <div className="w-12 h-1 bg-blue-200 rounded-full overflow-hidden">
                   <div
                     className="h-full bg-blue-600 rounded-full"
@@ -137,12 +137,12 @@ const Header: React.FC = () => {
         </div>
 
         <nav className="flex gap-0.5 overflow-x-auto border-t border-gray-100 pl-6 pr-6 py-1.5 scrollbar-thin">
-          {navigation.map((item) => {
+          {visibleSections().map((item) => {
             const Icon = item.icon;
-            const isActive = isNavActive(item.path);
+            const isActive = isNavActive(item);
             return (
               <Link
-                key={item.name}
+                key={item.id}
                 to={item.path}
                 className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap rounded-md shrink-0 ${
                   isActive
@@ -151,26 +151,30 @@ const Header: React.FC = () => {
                 }`}
               >
                 <Icon size={15} className={isActive ? 'text-blue-600' : 'text-gray-400'} />
-                {item.name}
+                {item.label}
+                {isNew(item.id) && <NewFeatureDot />}
               </Link>
             );
           })}
         </nav>
+        <LoadProgressBar activity={activity} visible={showBar} />
       </div>
+      <SlowLoadNote activity={activity} visible={showNote} />
 
       <div className="md:hidden flex items-center justify-between h-14 bg-white border-b border-gray-200 px-3 sticky top-0 z-40">
+        <LoadProgressBar activity={activity} visible={showBar} />
         <button
           type="button"
           className="p-2 text-gray-600 hover:bg-gray-100 rounded-md"
           onClick={() => setSidebarOpen(true)}
-          aria-label="Open menu"
+          aria-label={__('Open menu', 'digispot-ai')}
         >
           <Menu size={22} />
         </button>
         <div className="flex flex-col items-center min-w-0">
           <span className="text-sm font-bold text-gray-900 truncate">Digispot AI</span>
           {!servicesLoading && (
-            <span className="text-2xs text-gray-500">Google {connectedCount}/2</span>
+            <span className="text-2xs text-gray-500">{sprintf(_x('Google %1$s/%2$s', '%1$s: connected Google services, %2$s: total', 'digispot-ai'), connectedCount, 2)}</span>
           )}
         </div>
         {siteScore ? (

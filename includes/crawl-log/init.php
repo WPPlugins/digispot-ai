@@ -22,6 +22,10 @@
  * Self-registers REST routes on rest_api_init (google-services/cloud pattern) so
  * the class-digispot-ai.php monolith doesn't grow. All routes admin-gated.
  *
+ * IP origin (Digispot_Ip_Intel): every crawler IP is resolved in cron to its
+ * published crawler range (if any), ASN/owner/country (Team Cymru DNS, RDAP
+ * fallback) and confirmed reverse DNS, cached in wp_digispot_ip_intel for 14 days.
+ *
  * Routes (namespace digispot-ai/v1, all manage_options):
  *   GET    /crawl-log                  → paginated recent per-URL hits (bot/verification filter)
  *   GET    /crawl-log/events            → raw per-request log, newest first
@@ -32,6 +36,8 @@
  *   GET    /crawl-log/referrals         → recent AI-referral landings (platform filter)
  *   GET    /crawl-log/referrals/trends  → daily referral series per platform
  *   DELETE /crawl-log/{id}              → delete one hot row
+ *   GET    /crawl-log/ip-intel?ip=      → origin of one IP (&refresh=1 re-resolves)
+ *   GET    /crawl-log/ip-ranges         → documented published crawler ranges + cache state
  *   GET    /crawl-log/settings          → { trust_proxy }
  *   POST   /crawl-log/settings          → update { trust_proxy }
  *
@@ -48,6 +54,7 @@ require_once __DIR__ . '/class-referral-store.php';
 require_once __DIR__ . '/class-crawl-logger.php';
 require_once __DIR__ . '/class-crawl-events.php';
 require_once __DIR__ . '/class-crawl-verifier.php';
+require_once __DIR__ . '/class-ip-intel.php';
 require_once __DIR__ . '/class-crawl-store.php';
 require_once __DIR__ . '/class-crawl-cron.php';
 
@@ -57,7 +64,7 @@ require_once __DIR__ . '/class-crawl-cron.php';
  * the `crawl_log` module is enabled.
  */
 /** Bump when any crawl-log table definition changes (drives ensure_schema). */
-const DIGISPOT_CRAWL_DB_VERSION = '1.1.0';
+const DIGISPOT_CRAWL_DB_VERSION = '1.3.0';
 
 /**
  * Register the every-minute interval this module depends on.
@@ -75,7 +82,9 @@ add_filter(
         if ( ! isset( $schedules['every_minute'] ) ) {
             $schedules['every_minute'] = array(
                 'interval' => 60,
-                'display'  => __( 'Every Minute', 'digispot-ai' ),
+                // Schedules can be read before translations may load (a missing
+                // event is scheduled early): translate only once it is allowed.
+                'display'  => did_action( 'after_setup_theme' ) ? __( 'Every Minute', 'digispot-ai' ) : 'Every Minute',
             );
         }
         return $schedules;
@@ -95,6 +104,13 @@ function digispot_crawl_log_ensure_schema() {
         return;
     }
     digispot_crawl_log_create_tables();
+    global $wpdb;
+    // Stamp the version only once the tables exist, so a failed create is retried.
+    foreach ( array( 'digispot_crawl_hot', 'digispot_crawl_referrals' ) as $table ) {
+        if ( ! Digispot_Database_Helper::table_exists( $wpdb->prefix . $table ) ) {
+            return;
+        }
+    }
     update_option( 'digispot_crawl_db_version', DIGISPOT_CRAWL_DB_VERSION, false );
 }
 
@@ -105,8 +121,16 @@ function digispot_crawl_log_init() {
     ( new Digispot_Crawl_Logger() )->init();
     ( new Digispot_Crawl_Cron() )->init();
 
-    // Schedule cron events if missing. 'every_minute' is registered by this
-    // module's own filter above, so this no longer depends on load order.
+    // Schedule missing cron events on init, not at file load: scheduling reads
+    // the cron_schedules filters, whose labels are translated.
+    add_action( 'init', 'digispot_crawl_log_schedule_events', 20 );
+}
+
+/**
+ * Schedule the crawl-log cron events that are missing. 'every_minute' is
+ * registered by this module's own filter above.
+ */
+function digispot_crawl_log_schedule_events() {
     if ( ! wp_next_scheduled( 'digispot_crawl_verify' ) ) {
         wp_schedule_event( time() + 60, 'every_minute', 'digispot_crawl_verify' );
     }
@@ -119,7 +143,7 @@ function digispot_crawl_log_init() {
     // 'claimed', so the whole verified/spoofed story would read blank for a day.
     if ( ! wp_next_scheduled( 'digispot_crawl_bootstrap_ranges' ) ) {
         $ranges = get_option( Digispot_Crawl_Verifier::OPT_RANGES, array() );
-        if ( empty( $ranges['google'] ) && empty( $ranges['bing'] ) ) {
+        if ( empty( $ranges['lists'] ) ) {
             wp_schedule_single_event( time() + 30, 'digispot_crawl_bootstrap_ranges' );
         }
     }
@@ -133,6 +157,7 @@ function digispot_crawl_log_create_tables() {
     ( new Digispot_Crawl_Store() )->create_table();
     ( new Digispot_Referral_Store() )->create_table();
     ( new Digispot_Crawl_Events() )->create_table();
+    ( new Digispot_Ip_Intel() )->create_table();
 }
 
 /**
@@ -144,9 +169,23 @@ function digispot_crawl_log_clear_cron() {
     wp_clear_scheduled_hook( 'digispot_crawl_bootstrap_ranges' );
 }
 
+// Switching the Crawl Log off stops its background jobs (they used to keep
+// firing every minute with no handler); switching it on reschedules them.
+add_action(
+    'digispot_module_toggled',
+    static function ( $id, $enabled ) {
+        if ( 'crawl_log' === $id && ! $enabled ) {
+            digispot_crawl_log_clear_cron();
+        }
+    },
+    10,
+    2
+);
+
 /** manage_options permission callback shared by all crawl-log routes. */
 function digispot_crawl_admin_permission() {
-    return current_user_can( 'manage_options' );
+    // Site SEO settings level: the people who manage robots.txt and redirects.
+    return class_exists( 'Digispot_Role_Manager' ) ? Digispot_Role_Manager::rest_can_manage_settings() : current_user_can( 'manage_options' );
 }
 
 add_action(
@@ -219,6 +258,37 @@ add_action(
         );
         register_rest_route(
             'digispot-ai/v1',
+            '/crawl-log/ip-intel',
+            array(
+                'methods'             => 'GET',
+                'permission_callback' => $perm,
+                'callback'            => 'digispot_crawl_ip_intel_callback',
+                'args'                => array(
+                    'ip'      => array(
+                        'required'          => true,
+                        'type'              => 'string',
+                        'validate_callback' => function ( $v ) {
+                            return false !== filter_var( trim( (string) $v ), FILTER_VALIDATE_IP );
+                        },
+                    ),
+                    'refresh' => array(
+                        'type'    => 'boolean',
+                        'default' => false,
+                    ),
+                ),
+            )
+        );
+        register_rest_route(
+            'digispot-ai/v1',
+            '/crawl-log/ip-ranges',
+            array(
+                'methods'             => 'GET',
+                'permission_callback' => $perm,
+                'callback'            => 'digispot_crawl_ip_ranges_callback',
+            )
+        );
+        register_rest_route(
+            'digispot-ai/v1',
             '/crawl-log/settings',
             array(
                 array(
@@ -237,8 +307,10 @@ add_action(
 );
 
 function digispot_crawl_list_callback( WP_REST_Request $request ) {
-    // Proactively resolve any pending verifications so the UI never gets stuck on "Verifying..."
-    ( new Digispot_Crawl_Cron() )->verify_pending();
+    // Resolve a few pending verifications so the list rarely shows "Verifying…":
+    // published-range checks only, the cron does DNS / ASN lookups (they would
+    // hold up the admin screen and every agent call to crawl-urls).
+    ( new Digispot_Crawl_Cron() )->verify_pending( 10, true );
 
     $store = new Digispot_Crawl_Store();
     $data  = $store->get_recent(
@@ -247,6 +319,7 @@ function digispot_crawl_list_callback( WP_REST_Request $request ) {
         (string) $request->get_param( 'bot_id' ),
         (string) $request->get_param( 'verification' )
     );
+    $data['items'] = ( new Digispot_Ip_Intel() )->annotate( (array) $data['items'] );
     return rest_ensure_response( $data );
 }
 
@@ -269,6 +342,7 @@ function digispot_crawl_events_callback( WP_REST_Request $request ) {
         trim( (string) $request->get_param( 'search' ) ),
         $hours
     );
+    $data['items'] = ( new Digispot_Ip_Intel() )->annotate( $data['items'] );
     // Summary rides along so the UI shows the crawl-budget insight without a
     // second round-trip.
     $data['summary']   = $events->get_summary( $hours );
@@ -356,6 +430,7 @@ function digispot_crawl_stats_callback( WP_REST_Request $request ) {
             'by_bot'           => $by_bot,
             'funnel'           => $funnel,
             'ranges_fetched_at' => isset( $ranges['fetched_at'] ) ? $ranges['fetched_at'] : null,
+            'spoofed_networks' => digispot_crawl_spoofed_networks(),
             'note'             => 'Best-effort within PHP; requests served from a full-page cache or CDN may not reach WordPress and are not counted.',
         )
     );
@@ -401,4 +476,104 @@ function digispot_crawl_set_settings_callback( WP_REST_Request $request ) {
     $trust = (bool) $request->get_param( 'trust_proxy' );
     update_option( 'digispot_crawl_trust_proxy', $trust, false );
     return rest_ensure_response( array( 'trust_proxy' => $trust ) );
+}
+
+/**
+ * Where fake crawlers come from: spoofed hot rows grouped by owning network
+ * (from the IP-origin cache). "Fake Googlebot from AS14061 DigitalOcean, NL" is
+ * the line an SEO takes to their firewall/CDN rules.
+ *
+ * @return array<int, array>
+ */
+function digispot_crawl_spoofed_networks() {
+    global $wpdb;
+    $hot   = $wpdb->prefix . 'digispot_crawl_hot';
+    $intel = ( new Digispot_Ip_Intel() )->table();
+
+    // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- table names are built from $wpdb->prefix; no user input.
+    $rows = $wpdb->get_results(
+        "SELECT i.asn, i.as_name, i.country, i.network_type,
+                SUM(h.hits) AS hits, COUNT(DISTINCT h.ip) AS ips,
+                GROUP_CONCAT(DISTINCT h.bot_id ORDER BY h.bot_id SEPARATOR ',') AS bots
+         FROM {$hot} h JOIN {$intel} i ON i.ip = h.ip
+         WHERE h.verification = 'spoofed' AND i.asn IS NOT NULL
+         GROUP BY i.asn, i.as_name, i.country, i.network_type
+         ORDER BY hits DESC
+         LIMIT 5",
+        ARRAY_A
+    ) ?: array();
+
+    $hosting = digispot_hosting_asns();
+    return array_map(
+        function ( $r ) use ( $hosting ) {
+            $asn = (int) $r['asn'];
+            return array(
+                'asn'          => $asn,
+                'org'          => Digispot_Ip_Intel::org_from_as_name( $r['as_name'] ),
+                'country'      => $r['country'],
+                'network_type' => $r['network_type'],
+                'hosting'      => isset( $hosting[ $asn ] ) ? $hosting[ $asn ] : null,
+                'hits'         => (int) $r['hits'],
+                'ips'          => (int) $r['ips'],
+                'bots'         => array_values( array_filter( explode( ',', (string) $r['bots'] ) ) ),
+            );
+        },
+        $rows
+    );
+}
+
+/** Origin of one IP (cached; ?refresh=1 re-resolves). */
+function digispot_crawl_ip_intel_callback( WP_REST_Request $request ) {
+    $origin = ( new Digispot_Ip_Intel() )->lookup( trim( (string) $request->get_param( 'ip' ) ), (bool) $request->get_param( 'refresh' ) );
+    if ( null === $origin ) {
+        return new WP_Error( 'digispot_invalid_ip', __( 'Enter a valid IPv4 or IPv6 address.', 'digispot-ai' ), array( 'status' => 400 ) );
+    }
+    return rest_ensure_response( $origin );
+}
+
+/**
+ * The documented crawler IP ranges: every published list, which bots it
+ * verifies, how many prefixes are cached and when they were fetched.
+ */
+function digispot_crawl_ip_ranges_callback() {
+    $ranges = get_option( Digispot_Crawl_Verifier::OPT_RANGES, array() );
+    $lists  = isset( $ranges['lists'] ) && is_array( $ranges['lists'] ) ? $ranges['lists'] : array();
+
+    $bots_by_set = array();
+    foreach ( digispot_crawler_dictionary() as $c ) {
+        $bots_by_set[ $c['verify'] ][] = $c['name'];
+    }
+
+    $sources = array();
+    foreach ( digispot_ip_range_sources() as $id => $src ) {
+        $sources[] = array(
+            'id'       => $id,
+            'operator' => $src['operator'],
+            'label'    => $src['label'],
+            'url'      => $src['url'],
+            'docs'     => $src['docs'],
+            'bots'     => isset( $bots_by_set[ $src['set'] ] ) ? $bots_by_set[ $src['set'] ] : array(),
+            'prefixes' => isset( $lists[ $id ] ) ? count( (array) $lists[ $id ] ) : 0,
+        );
+    }
+
+    // Bots verified another way, so the page documents the whole picture.
+    $other = array();
+    foreach ( digispot_crawler_dictionary() as $c ) {
+        if ( 'dns' === $c['verify'] || 'none' === $c['verify'] || 0 === strpos( $c['verify'], 'asn:' ) ) {
+            $other[] = array(
+                'name'   => $c['name'],
+                'method' => 0 === strpos( $c['verify'], 'asn:' ) ? 'asn' : $c['verify'],
+                'asn'    => 0 === strpos( $c['verify'], 'asn:' ) ? (int) substr( $c['verify'], 4 ) : null,
+            );
+        }
+    }
+
+    return rest_ensure_response(
+        array(
+            'fetched_at' => isset( $ranges['fetched_at'] ) ? $ranges['fetched_at'] : null,
+            'sources'    => $sources,
+            'other_bots' => $other,
+        )
+    );
 }

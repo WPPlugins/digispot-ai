@@ -50,7 +50,7 @@ class Digispot_Schema_AI_Filler {
         if ( ! $manager->is_configured() ) {
             return new WP_Error(
                 'ai_not_configured',
-                'No AI provider is configured. Add a provider key (or connect Digispot) in AI Settings.',
+                'No AI provider is configured. Add a provider key (or connect Digispot) in Settings → AI Provider.',
                 array( 'status' => 503 )
             );
         }
@@ -72,7 +72,7 @@ class Digispot_Schema_AI_Filler {
                 'title'       => get_the_title( $post->ID ),
                 'content'     => $content,
             ),
-            array( 'max_tokens' => 1500 )
+            array( 'max_tokens' => 1500, 'language_post_id' => (int) $post->ID )
         );
 
         if ( is_wp_error( $result ) ) {

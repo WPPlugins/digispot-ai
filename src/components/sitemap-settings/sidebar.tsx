@@ -1,9 +1,10 @@
 import { Settings, FileType, Tags } from 'lucide-react';
+import { __ } from '@wordpress/i18n';
 
 export const SITEMAP_SECTIONS = [
-  { id: 'general', label: 'General', icon: Settings },
-  { id: 'post-types', label: 'Post types', icon: FileType },
-  { id: 'taxonomy', label: 'Taxonomy', icon: Tags },
+  { id: 'general', label: __('General', 'digispot-ai'), icon: Settings },
+  { id: 'post-types', label: __('Post types', 'digispot-ai'), icon: FileType },
+  { id: 'taxonomy', label: __('Taxonomy', 'digispot-ai'), icon: Tags },
 ] as const;
 
 export type SitemapSectionId = (typeof SITEMAP_SECTIONS)[number]['id'];
@@ -21,7 +22,7 @@ export function SitemapSectionTabs({
   return (
     <nav
       className="flex flex-wrap gap-1 border-b border-gray-200 pb-px mb-4"
-      aria-label="Sitemap settings sections"
+      aria-label={__('Sitemap settings sections', 'digispot-ai')}
     >
       {SITEMAP_SECTIONS.map((item) => {
         const Icon = item.icon;

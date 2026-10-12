@@ -2,8 +2,9 @@ import React, { useState, useEffect } from 'react';
 import type { TimePeriod } from '../TimePeriodSelector';
 import { CheckCircle, Target, TrendingUp, TrendingDown, AlertCircle } from 'lucide-react';
 import { Link } from 'react-router-dom';
-import { getAPIBase, getDefaultHeaders } from '../../api/apiConfig';
-import { readResponseJson } from '../../api/getApi';
+import { getGscSummaryInsights } from '../../api/googleApi';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface InsightsData {
   whatsWorking: {
@@ -33,19 +34,11 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
 
   const fetchInsights = async () => {
     try {
-      const response = await fetch(`${getAPIBase()}/google-services/gsc/insights?window=${window}`, {
-        headers: getDefaultHeaders(),
-      });
-
-      if (!response.ok) {
-        throw new Error('Failed to fetch insights');
-      }
-
-      const data = await readResponseJson<InsightsData>(response);
+      const data = await getGscSummaryInsights<InsightsData>(window);
       setInsights(data);
     } catch (err) {
       console.error('Failed to load performance insights:', err);
-      setError(err instanceof Error ? err.message : 'Failed to load insights');
+      setError(err instanceof Error ? err.message : __('Failed to load insights', 'digispot-ai'));
     } finally {
       setLoading(false);
     }
@@ -77,16 +70,22 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
   }
 
   return (
-    <div className="border border-gray-200 rounded-lg overflow-hidden">
+    // Side by side from md up (short bullet lists waste a full-width row);
+    // one section alone still spans the whole card.
+    <div
+      className={`border border-gray-200 rounded-lg overflow-hidden grid grid-cols-1 ${
+        hasPositiveMetrics && hasOpportunities ? 'md:grid-cols-2' : ''
+      }`}
+    >
       {/* What's Working Section */}
       {hasPositiveMetrics && (
-        <div className="p-5 bg-green-50 border-b border-green-100">
+        <div className="p-5 bg-green-50 border-b border-green-100 md:border-b-0 md:border-r">
           <h3 className="text-base font-semibold text-green-900 mb-3 flex items-center">
             <CheckCircle size={18} className="mr-2 text-green-600" />
-            What's Working
+            {__('What\'s Working', 'digispot-ai')}
             {/* Compared against the previous window of equal length. */}
             <span className="ml-2 text-xs font-normal text-green-700">
-              Last {parseInt(window, 10)} days vs previous {parseInt(window, 10)}
+              {sprintf(_x('Last %1$s days vs previous %2$s', '%1$s: number of days, %2$s: number of days', 'digispot-ai'), parseInt(window, 10), parseInt(window, 10))}
             </span>
           </h3>
           <ul className="space-y-2">
@@ -94,9 +93,9 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
               <li className="flex items-start text-sm text-green-800">
                 <TrendingUp size={14} className="mr-2 mt-0.5 flex-shrink-0 text-green-600" />
                 <span>
-                  Total clicks up <strong>{whatsWorking.clicksIncrease.toFixed(1)}%</strong>
+                  {__('Total clicks up', 'digispot-ai')} <strong>{whatsWorking.clicksIncrease.toFixed(1)}%</strong>
                   {whatsWorking.clicksDelta > 0 && (
-                    <> ({whatsWorking.clicksDelta.toLocaleString()} more than last period)</>
+                    <> {sprintf(_x('(%s more than last period)', '%s: clicks delta', 'digispot-ai'), whatsWorking.clicksDelta.toLocaleString())}</>
                   )}
                 </span>
               </li>
@@ -105,9 +104,9 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
               <li className="flex items-start text-sm text-green-800">
                 <TrendingUp size={14} className="mr-2 mt-0.5 flex-shrink-0 text-green-600" />
                 <span>
-                  CTR improved by <strong>{(whatsWorking.ctrImprovement * 100).toFixed(2)}%</strong>
+                  {__('CTR improved by', 'digispot-ai')} <strong>{(whatsWorking.ctrImprovement * 100).toFixed(2)}%</strong>
                   {whatsWorking.ctrImprovement * 100 > 5.8 && (
-                    <> (above industry average 5.8%)</>
+                    <> {__('(above industry average 5.8%)', 'digispot-ai')}</>
                   )}
                 </span>
               </li>
@@ -116,7 +115,7 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
               <li className="flex items-start text-sm text-green-800">
                 <TrendingUp size={14} className="mr-2 mt-0.5 flex-shrink-0 text-green-600" />
                 <span>
-                  <strong>{whatsWorking.pagesImproved} pages</strong> improved position by 2+ spots
+                  {interpolate(sprintf(_nx('<strong>%s page</strong> improved position by 2+ spots', '<strong>%s pages</strong> improved position by 2+ spots', whatsWorking.pagesImproved, '%s: number of pages', 'digispot-ai'), whatsWorking.pagesImproved), { strong: (c) => <strong>{c}</strong> })}
                 </span>
               </li>
             )}
@@ -129,7 +128,7 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
         <div className="p-5 bg-blue-50">
           <h3 className="text-base font-semibold text-blue-900 mb-3 flex items-center">
             <Target size={18} className="mr-2 text-blue-600" />
-            Opportunities
+            {__('Opportunities', 'digispot-ai')}
           </h3>
           <ul className="space-y-2">
             {opportunities.nearPageOne > 0 && (
@@ -139,10 +138,7 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
                     for every term, so a page-level average position would call
                     a page ranking #4 and #40 "almost page 1". */}
                 <span>
-                  <strong>
-                    {opportunities.nearPageOne} {opportunities.nearPageOne === 1 ? 'keyword' : 'keywords'}
-                  </strong>{' '}
-                  ranking #11-20 (almost page 1)
+                  {interpolate(sprintf(_nx('<strong>%s keyword</strong> ranking #11-20 (almost page 1)', '<strong>%s keywords</strong> ranking #11-20 (almost page 1)', opportunities.nearPageOne, '%s: number of keywords', 'digispot-ai'), opportunities.nearPageOne), { strong: (c) => <strong>{c}</strong> })}
                 </span>
               </li>
             )}
@@ -151,13 +147,13 @@ const PerformanceInsights: React.FC<PerformanceInsightsProps> = ({ window = '30d
                 <TrendingDown size={14} className="mr-2 mt-0.5 flex-shrink-0 text-blue-600" />
                 <div className="flex-1">
                   <div>
-                    <strong>{opportunities.lowCTRPages} pages</strong> with high impressions but low clicks (&lt;3% CTR)
+                    {interpolate(sprintf(_nx('<strong>%s page</strong> with high impressions but low clicks (<3%% CTR)', '<strong>%s pages</strong> with high impressions but low clicks (<3%% CTR)', opportunities.lowCTRPages, '%s: number of pages', 'digispot-ai'), opportunities.lowCTRPages), { strong: (c) => <strong>{c}</strong> })}
                   </div>
                   <Link
                     to="/seo-audit"
                     className="text-xs text-blue-700 hover:text-blue-800 font-medium mt-1 inline-block"
                   >
-                    View Low-CTR Pages →
+                    {__('View Low-CTR Pages →', 'digispot-ai')}
                   </Link>
                 </div>
               </li>

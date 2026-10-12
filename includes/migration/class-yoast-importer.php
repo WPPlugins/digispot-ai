@@ -9,122 +9,91 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class Digispot_Yoast_Importer {
+require_once __DIR__ . '/abstract-importer.php';
 
-	public static function migrate_settings() {
-		$yoast_titles = get_option( 'wpseo_titles', array() );
-		if ( ! is_array( $yoast_titles ) ) {
-			$yoast_titles = array();
-		}
+class Digispot_Yoast_Importer extends Digispot_Importer_Base {
 
-		$digispot_settings = get_option( 'digispot_site_settings', array() );
-		if ( ! is_array( $digispot_settings ) ) {
-			$digispot_settings = array();
-		}
+	/** Yoast key => Digispot key, and how the value is cleaned. */
+	const FIELD_MAP = array(
+		'_yoast_wpseo_title'                 => array( '_digispot_meta_title', 'text' ),
+		'_yoast_wpseo_metadesc'              => array( '_digispot_meta_description', 'textarea' ),
+		'_yoast_wpseo_focuskw'               => array( '_digispot_focus_keyword', 'text' ),
+		'_yoast_wpseo_canonical'             => array( '_digispot_canonical_url', 'url' ),
+		'_yoast_wpseo_opengraph-title'       => array( '_digispot_og_title', 'text' ),
+		'_yoast_wpseo_opengraph-description' => array( '_digispot_og_description', 'textarea' ),
+		'_yoast_wpseo_opengraph-image'       => array( '_digispot_og_image', 'url' ),
+		'_yoast_wpseo_twitter-title'         => array( '_digispot_twitter_title', 'text' ),
+		'_yoast_wpseo_twitter-description'   => array( '_digispot_twitter_description', 'textarea' ),
+		'_yoast_wpseo_twitter-image'         => array( '_digispot_twitter_image', 'url' ),
+	);
 
-		if ( ! empty( $yoast_titles['title-home-wpseo'] ) && empty( $digispot_settings['home_title'] ) ) {
-			$digispot_settings['home_title'] = sanitize_text_field( self::convert_variables( $yoast_titles['title-home-wpseo'] ) );
-		}
-		if ( ! empty( $yoast_titles['metadesc-home-wpseo'] ) && empty( $digispot_settings['home_description'] ) ) {
-			$digispot_settings['home_description'] = sanitize_textarea_field( self::convert_variables( $yoast_titles['metadesc-home-wpseo'] ) );
-		}
-
-		update_option( 'digispot_site_settings', $digispot_settings );
-
-		return array(
-			'success'   => true,
-			'message'   => 'Settings migrated successfully',
-			'processed' => 1,
-		);
+	public function id(): string {
+		return 'yoast';
 	}
 
-	public static function migrate_postmeta( $offset = 0, $limit = 50 ) {
-		global $wpdb;
-
-		$condition = self::source_meta_condition();
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is $wpdb->prefix or a validated identifier; all values are bound via $wpdb->prepare().
-		$post_ids  = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
-				 WHERE {$condition}
-				 ORDER BY post_id ASC
-				 LIMIT %d OFFSET %d",
-				$limit,
-				$offset
-			)
-		);
-
-		if ( empty( $post_ids ) ) {
-			return array(
-				'success'   => true,
-				'processed' => 0,
-				'message'   => 'No more posts to process',
-			);
-		}
-
-		$processed = 0;
-		foreach ( $post_ids as $post_id ) {
-			self::migrate_single_post( (int) $post_id );
-			$processed++;
-		}
-
-		return array(
-			'success'   => true,
-			'processed' => $processed,
-			'message'   => "Processed {$processed} posts",
-		);
+	public function label(): string {
+		return 'Yoast SEO';
 	}
 
-	private static function migrate_single_post( $post_id ) {
-		$mapping = array(
-			'_yoast_wpseo_title'          => '_digispot_meta_title',
-			'_yoast_wpseo_metadesc'       => '_digispot_meta_description',
-			'_yoast_wpseo_focuskw'        => '_digispot_focus_keyword',
-			'_yoast_wpseo_canonical'      => '_digispot_canonical_url',
-			'_yoast_wpseo_opengraph-title' => '_digispot_og_title',
-			'_yoast_wpseo_opengraph-description' => '_digispot_og_description',
-			'_yoast_wpseo_opengraph-image' => '_digispot_og_image',
-			'_yoast_wpseo_twitter-title'  => '_digispot_twitter_title',
-			'_yoast_wpseo_twitter-description' => '_digispot_twitter_description',
-			'_yoast_wpseo_twitter-image'  => '_digispot_twitter_image',
+	public function plugin_files(): array {
+		return array( 'wordpress-seo/wp-seo.php', 'wordpress-seo-premium/wp-seo-premium.php' );
+	}
+
+	public function active_constant(): string {
+		return 'WPSEO_VERSION';
+	}
+
+	protected function settings_values(): array {
+		$titles = get_option( 'wpseo_titles', array() );
+		$titles = is_array( $titles ) ? $titles : array();
+		$wpseo  = get_option( 'wpseo', array() );
+		$wpseo  = is_array( $wpseo ) ? $wpseo : array();
+
+		$values = array(
+			'home_title'          => (string) ( $titles['title-home-wpseo'] ?? '' ),
+			'home_description'    => (string) ( $titles['metadesc-home-wpseo'] ?? '' ),
+			'meta_description'    => (string) ( $titles['metadesc-home-wpseo'] ?? '' ),
+			'google_verification' => (string) ( $wpseo['googleverify'] ?? '' ),
 		);
+		return array_filter( $values, 'strlen' );
+	}
 
-		foreach ( $mapping as $src => $dst ) {
-			$val = get_post_meta( $post_id, $src, true );
-			if ( '' === $val || null === $val || get_post_meta( $post_id, $dst, true ) ) {
-				continue;
-			}
-			$val = self::convert_variables( $val, $post_id );
-			if ( false !== strpos( $dst, 'description' ) ) {
-				update_post_meta( $post_id, $dst, sanitize_textarea_field( $val ) );
-			} elseif ( false !== strpos( $dst, 'image' ) || false !== strpos( $dst, 'canonical' ) ) {
-				update_post_meta( $post_id, $dst, esc_url_raw( $val ) );
-			} else {
-				update_post_meta( $post_id, $dst, sanitize_text_field( $val ) );
-			}
+	/**
+	 * SQL condition matching only the meta keys this importer migrates —
+	 * a LIKE '_yoast_wpseo_%' scan also counted internal keys
+	 * (content_score, estimated-reading-time, …) and
+	 * inflated the progress totals.
+	 */
+	protected function source_meta_condition(): string {
+		$keys   = array_keys( self::FIELD_MAP );
+		$keys[] = '_yoast_wpseo_meta-robots-noindex';
+		$keys[] = '_yoast_wpseo_meta-robots-nofollow';
+		$keys[] = '_yoast_wpseo_primary_category';
+		$keys[] = '_yoast_wpseo_primary_product_cat';
+		return "meta_key IN ('" . implode( "','", array_map( 'esc_sql', $keys ) ) . "')";
+	}
+
+	protected function import_single_post( int $post_id, Digispot_Import_Stats $stats ): void {
+		foreach ( self::FIELD_MAP as $src => $dst ) {
+			$this->write_meta( $post_id, $dst[0], get_post_meta( $post_id, $src, true ), $stats, $dst[1] );
 		}
 
-		if ( ! get_post_meta( $post_id, '_digispot_meta_robots', true ) ) {
-			$noindex = get_post_meta( $post_id, '_yoast_wpseo_meta-robots-noindex', true );
-			$nofollow = get_post_meta( $post_id, '_yoast_wpseo_meta-robots-nofollow', true );
-			$parts = array();
-			if ( '1' === (string) $noindex ) {
-				$parts[] = 'noindex';
-			}
-			if ( '1' === (string) $nofollow ) {
-				$parts[] = 'nofollow';
-			}
-			if ( ! empty( $parts ) ) {
-				update_post_meta( $post_id, '_digispot_meta_robots', implode( ',', $parts ) );
-			}
+		$parts = array();
+		if ( '1' === (string) get_post_meta( $post_id, '_yoast_wpseo_meta-robots-noindex', true ) ) {
+			$parts[] = 'noindex';
 		}
+		if ( '1' === (string) get_post_meta( $post_id, '_yoast_wpseo_meta-robots-nofollow', true ) ) {
+			$parts[] = 'nofollow';
+		}
+		$this->write_robots( $post_id, $parts, $stats );
+
+		$this->write_primary_term( $post_id, 'category', get_post_meta( $post_id, '_yoast_wpseo_primary_category', true ), $stats );
+		$this->write_primary_term( $post_id, 'product_cat', get_post_meta( $post_id, '_yoast_wpseo_primary_product_cat', true ), $stats );
 	}
 
 	/**
 	 * Read all Yoast Premium redirects. They live in OPTIONS, not a custom
-	 * table (the previous implementation queried a `yoast_seo_redirects`
-	 * table that no Yoast version creates, so redirect migration always
-	 * reported "table not found" and imported nothing):
+	 * table (no Yoast version creates one):
 	 * - wpseo-premium-redirects-base:   [{origin, url, type, format}, …]
 	 * - plain entries have format=plain; regex rules have format=regex.
 	 *
@@ -158,75 +127,51 @@ class Digispot_Yoast_Importer {
 		return $normalized;
 	}
 
-	public static function migrate_redirects( $offset = 0, $limit = 50 ) {
-		global $wpdb;
-		$ds_table = $wpdb->prefix . 'digispot_redirects';
-
-		$rows  = self::read_redirect_rows();
-		$batch = array_slice( $rows, $offset, $limit );
-
-		if ( empty( $batch ) ) {
-			return array(
-				'success'   => true,
-				'processed' => 0,
-				'message'   => empty( $rows ) ? 'No Yoast redirects found (Premium option absent)' : 'No more redirects to process',
-			);
-		}
-
-		$processed = 0;
-		foreach ( $batch as $row ) {
-			$from = $row['origin'];
-			if ( '' === $from ) {
-				continue;
-			}
-
-			$is_regex = 'regex' === $row['format'];
-			if ( $is_regex && str_starts_with( $from, '^' ) && ! str_starts_with( $from, '^/' ) ) {
-				// Yoast regexes are authored against a slash-stripped URI;
-				// digispot's matcher runs against a leading-slash path.
-				$from = '^/' . ltrim( substr( $from, 1 ), '/' );
-			}
-			$old_url = $is_regex ? $from : self::normalize_path( $from );
-
-			$exists = $wpdb->get_var(
-				$wpdb->prepare( "SELECT id FROM {$ds_table} WHERE old_url = %s", $old_url )
-			);
-			if ( $exists ) {
-				$processed++;
-				continue;
-			}
-
-			$wpdb->insert(
-				$ds_table,
-				array(
-					'old_url'       => $old_url,
-					'new_url'       => $row['url'],
-					'redirect_type' => $row['type'],
-					'match_type'    => $is_regex ? 'regex' : 'exact',
-					'status'        => 'active',
-					'hits'          => 0,
-					'created_at'    => current_time( 'mysql' ),
-				),
-				array( '%s', '%s', '%d', '%s', '%s', '%d', '%s' )
-			);
-			$processed++;
-		}
-
+	public function count_redirects(): array {
+		$n = count( self::read_redirect_rows() );
 		return array(
-			'success'   => true,
-			'processed' => $processed,
-			'message'   => "Processed {$processed} redirects",
+			'importable' => $n,
+			'total'      => $n,
 		);
 	}
 
 	/**
-	 * Normalize a redirect source into the path form the runtime matcher
-	 * compares against. Delegates to the single implementation in the
-	 * Rank Math importer so the two can never drift apart.
+	 * Cursor = position in the option list (1-based), so `after_id` and the
+	 * legacy `offset` address the same rows.
 	 */
-	private static function normalize_path( $url ) {
-		require_once __DIR__ . '/class-rankmath-importer.php';
-		return Digispot_RankMath_Importer::normalize_path( $url );
+	protected function redirect_rows( int $after_id, int $offset, int $limit ): array {
+		$start = $offset > 0 ? $offset : $after_id;
+		$out   = array();
+		foreach ( array_slice( self::read_redirect_rows(), $start, $limit ) as $i => $row ) {
+			$is_regex = 'regex' === $row['format'];
+			// Yoast regexes are authored against a slash-stripped URI.
+			$from  = $is_regex ? self::anchor_regex( $row['origin'] ) : self::normalize_path( $row['origin'] );
+			$out[] = array(
+				'cursor' => $start + $i + 1,
+				'items'  => array(
+					array(
+						'old_url'        => $from,
+						// Digispot 1.0.0 stored this same single-anchored value; the
+						// full ^.*?(?:…).*$ wrap only happens at import time
+						// (Digispot_Importer_Base::whole_path_regex()), so a 1.0.0
+						// import's row is keyed on $from too — a re-import must
+						// find it and not insert a second row next to it.
+						'legacy_old_url' => $from,
+						'new_url'        => $row['url'],
+						'type'           => $row['type'],
+						'regex'          => $is_regex,
+						'hits'           => 0,
+						'enabled'        => true,
+						'reason'         => null,
+					),
+				),
+			);
+		}
+		return $out;
+	}
+
+	protected function materialize( $value, int $post_id = 0 ) {
+		return self::convert_variables( $value, $post_id );
 	}
 
 	/**
@@ -239,14 +184,15 @@ class Digispot_Yoast_Importer {
 			return $value;
 		}
 
+		$sep          = self::separator();
 		$replacements = array(
-			'%%title%%'        => $post_id ? get_the_title( $post_id ) : get_bloginfo( 'name' ),
-			'%%sitename%%'     => get_bloginfo( 'name' ),
-			'%%sitedesc%%'     => get_bloginfo( 'description' ),
-			'%%sep%%'          => '-',
-			'%%currentyear%%'  => gmdate( 'Y' ),
-			'%%page%%'         => '',
-			'%%excerpt%%'      => '',
+			'%%title%%'            => $post_id ? get_the_title( $post_id ) : get_bloginfo( 'name' ),
+			'%%sitename%%'         => get_bloginfo( 'name' ),
+			'%%sitedesc%%'         => get_bloginfo( 'description' ),
+			'%%sep%%'              => $sep,
+			'%%currentyear%%'      => gmdate( 'Y' ),
+			'%%page%%'             => '',
+			'%%excerpt%%'          => '',
 			'%%primary_category%%' => '',
 		);
 		$value = strtr( $value, $replacements );
@@ -254,44 +200,29 @@ class Digispot_Yoast_Importer {
 		// Drop any remaining unknown %%token%% placeholders.
 		$value = (string) preg_replace( '/%%[a-z0-9_]+%%/i', '', $value );
 
-		return trim( preg_replace( '/\s{2,}/', ' ', trim( $value ) ), " \t-|" );
+		return self::trim_separators( $value, $sep );
 	}
 
-	/**
-	 * SQL condition matching only the meta keys this importer migrates —
-	 * a LIKE '_yoast_wpseo_%' scan also counted internal keys
-	 * (content_score, estimated-reading-time, primary_category, …) and
-	 * inflated the progress totals.
-	 */
-	private static function source_meta_condition() {
-		$keys = array(
-			'_yoast_wpseo_title',
-			'_yoast_wpseo_metadesc',
-			'_yoast_wpseo_focuskw',
-			'_yoast_wpseo_canonical',
-			'_yoast_wpseo_opengraph-title',
-			'_yoast_wpseo_opengraph-description',
-			'_yoast_wpseo_opengraph-image',
-			'_yoast_wpseo_twitter-title',
-			'_yoast_wpseo_twitter-description',
-			'_yoast_wpseo_twitter-image',
-			'_yoast_wpseo_meta-robots-noindex',
-			'_yoast_wpseo_meta-robots-nofollow',
+	/** Yoast's `separator` setting is a key (sc-pipe, …); the character it prints. */
+	public static function separator(): string {
+		$map    = array(
+			'sc-dash'   => '-',
+			'sc-ndash'  => '–',
+			'sc-mdash'  => '—',
+			'sc-colon'  => ':',
+			'sc-middot' => '·',
+			'sc-bull'   => '•',
+			'sc-star'   => '*',
+			'sc-smstar' => '⋆',
+			'sc-pipe'   => '|',
+			'sc-tilde'  => '~',
+			'sc-laquo'  => '«',
+			'sc-raquo'  => '»',
+			'sc-lt'     => '<',
+			'sc-gt'     => '>',
 		);
-		return "meta_key IN ('" . implode( "','", array_map( 'esc_sql', $keys ) ) . "')";
-	}
-
-	public static function get_stats() {
-		global $wpdb;
-
-		$condition = self::source_meta_condition();
-
-		return array(
-			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is $wpdb->prefix or a validated identifier; all values are bound via $wpdb->prepare().
-			'posts'     => (int) $wpdb->get_var(
-				"SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE {$condition}"
-			),
-			'redirects' => count( self::read_redirect_rows() ),
-		);
+		$titles = get_option( 'wpseo_titles', array() );
+		$key    = is_array( $titles ) ? (string) ( $titles['separator'] ?? '' ) : '';
+		return $map[ $key ] ?? '-';
 	}
 }

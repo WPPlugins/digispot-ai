@@ -2,6 +2,7 @@
 
 import { useState, useRef, useEffect } from "react"
 import { X, ChevronDown } from "lucide-react"
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface SearchSelectProps {
   label?: string
@@ -118,7 +119,7 @@ export function SearchSelect({
               <>
                 {searchTerm.trim() === "" && (
                   <div className="px-4 py-2 bg-gray-50 border-b border-gray-100">
-                    <p className="text-xs text-gray-600 font-medium">Available items ({filteredOptions.length})</p>
+                    <p className="text-xs text-gray-600 font-medium">{sprintf(_x('Available items (%s)', '%s: filtered options count', 'digispot-ai'), filteredOptions.length)}</p>
                   </div>
                 )}
                 {filteredOptions.map((option) => (
@@ -143,7 +144,7 @@ export function SearchSelect({
             ) : (
               <div className="p-4">
                 <p className="text-sm text-gray-500 text-center">
-                  {searchTerm.trim() === "" ? "All items are already selected" : `No results found for "${searchTerm}"`}
+                  {searchTerm.trim() === "" ? __('All items are already selected', 'digispot-ai') : sprintf(_x('No results found for "%s"', '%s: search term', 'digispot-ai'), searchTerm)}
                 </p>
               </div>
             )}
@@ -157,12 +158,12 @@ export function SearchSelect({
       {selectedItems.length > 0 && (
         <div className="mt-4">
           <div className="flex items-center justify-between mb-2">
-            <h4 className="text-sm font-semibold text-gray-800">Selected Items ({selectedItems.length})</h4>
+            <h4 className="text-sm font-semibold text-gray-800">{sprintf(_x('Selected Items (%s)', '%s: selected items count', 'digispot-ai'), selectedItems.length)}</h4>
             <button
               onClick={() => onSelectionChange([])}
               className="text-xs text-red-600 hover:text-red-800 font-medium transition-colors duration-200"
             >
-              Clear All
+              {__('Clear All', 'digispot-ai')}
             </button>
           </div>
           <div className="flex flex-wrap gap-2 max-h-40 overflow-y-auto">
@@ -175,7 +176,7 @@ export function SearchSelect({
                 <button
                   onClick={() => handleRemove(item.id)}
                   className="ml-2 p-1 text-red-600 hover:text-red-800 hover:bg-red-200 rounded-full transition-all duration-200 group-hover:scale-110"
-                  title="Remove from exclusion list"
+                  title={__('Remove from exclusion list', 'digispot-ai')}
                 >
                   <X className="h-3 w-3" />
                 </button>

@@ -84,7 +84,7 @@ class Digispot_GBP_Endpoints {
         if (!$business) {
             return rest_ensure_response([
                 'connected' => false,
-                'message' => 'No Google Business Profile connected'
+                'message' => __( 'No Google Business Profile connected', 'digispot-ai' )
             ]);
         }
 

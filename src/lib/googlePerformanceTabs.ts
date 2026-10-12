@@ -2,6 +2,7 @@
 export type GooglePerformanceTab =
   | 'search-console'
   | 'analytics'
+  | 'pages'
   | 'business-profile'
   | 'pagespeed'
   | 'sync-log';
@@ -12,6 +13,7 @@ export const DEFAULT_GOOGLE_TAB: GooglePerformanceTab = 'search-console';
 const VALID_TABS = new Set<string>([
   'search-console',
   'analytics',
+  'pages',
   'business-profile',
   'pagespeed',
   'sync-log',

@@ -27,12 +27,15 @@ class Digispot_IndexNow {
     const OPT_KEY      = 'digispot_indexnow_key';
     const OPT_ENABLED  = 'digispot_indexnow_enabled';
     const ENDPOINT     = 'https://api.indexnow.org/indexnow';
+    const CRON_HOOK    = 'digispot_indexnow_submit';
 
     public function init() {
         // Serve the key verification file at /<key>.txt.
         add_action( 'template_redirect', array( $this, 'maybe_serve_key_file' ), 0 );
 
-        // Auto-submit on publish/update when enabled.
+        // Auto-submit on publish/update when enabled. The ping runs a moment
+        // later in the background, never inside the editor's save.
+        add_action( self::CRON_HOOK, array( $this, 'submit_post' ) );
         if ( get_option( self::OPT_ENABLED, false ) ) {
             add_action( 'transition_post_status', array( $this, 'on_transition' ), 10, 3 );
         }
@@ -67,8 +70,10 @@ class Digispot_IndexNow {
         if ( ! is_string( $path ) ) {
             return;
         }
-        // Match /<32-hex>.txt exactly against our key.
-        if ( $path === $this->key_file_path() ) {
+        // Match /<32-hex>.txt exactly against our key, under the site's own path
+        // (keyLocation is home_url(), so a site in /blog/ serves /blog/<key>.txt).
+        $base = untrailingslashit( (string) wp_parse_url( home_url( '/' ), PHP_URL_PATH ) );
+        if ( $path === $base . $this->key_file_path() ) {
             status_header( 200 );
             header( 'Content-Type: text/plain; charset=utf-8' );
             echo esc_html( $this->get_key() );
@@ -175,6 +180,30 @@ class Digispot_IndexNow {
             return;
         }
         if ( wp_is_post_revision( $post ) || wp_is_post_autosave( $post ) ) {
+            return;
+        }
+        // One background ping per post, however many saves happen meanwhile.
+        $args = array( (int) $post->ID );
+        if ( ! wp_next_scheduled( self::CRON_HOOK, $args ) ) {
+            wp_schedule_single_event( time() + 30, self::CRON_HOOK, $args );
+        }
+    }
+
+    /**
+     * Cron: submit one post's URL if it is still published and indexable
+     * (noindex, password-protected and sitemap-excluded pages are skipped).
+     *
+     * @param int $post_id Post ID.
+     */
+    public function submit_post( $post_id ) {
+        if ( ! get_option( self::OPT_ENABLED, false ) ) {
+            return;
+        }
+        $post = get_post( (int) $post_id );
+        if ( ! $post || 'publish' !== $post->post_status ) {
+            return;
+        }
+        if ( class_exists( 'Digispot_Sitemap_Generator' ) && ! ( new Digispot_Sitemap_Generator() )->is_indexable_post( $post ) ) {
             return;
         }
         $this->submit( array( get_permalink( $post ) ) );

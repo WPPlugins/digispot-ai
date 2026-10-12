@@ -3,14 +3,15 @@ import { Link } from 'react-router-dom';
 import { Sparkles, CheckCircle2 } from 'lucide-react';
 import { getRecentFixes, AuditHistoryIssue } from '../../api/auditHistoryApi';
 import { DashboardCard, DashboardCardSkeleton, WidgetEmpty } from './DashboardCard';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 const LABELS: Record<string, string> = {
-  meta_title: 'Meta title',
-  meta_description: 'Meta description',
-  h1_tag: 'H1 heading',
+  meta_title: __('Meta title', 'digispot-ai'),
+  meta_description: __('Meta description', 'digispot-ai'),
+  h1_tag: __('H1 heading', 'digispot-ai'),
   schema_markup: 'Schema',
-  canonical_url: 'Canonical URL',
-  image_alt: 'Image alt text',
+  canonical_url: __('Canonical URL', 'digispot-ai'),
+  image_alt: __('Image alt text', 'digispot-ai'),
 };
 
 export const RecentFixesWidget: React.FC = () => {
@@ -28,16 +29,16 @@ export const RecentFixesWidget: React.FC = () => {
 
   return (
     <DashboardCard
-      title="Recent AI fixes"
+      title={__('Recent AI fixes', 'digispot-ai')}
       icon={<Sparkles size={16} />}
-      actionLabel="Fix workspace"
+      actionLabel={__('Fix workspace', 'digispot-ai')}
       actionTo="/ai-seo"
     >
       {issues.length === 0 ? (
         <WidgetEmpty
-          title="No fixes applied yet"
-          body="When you apply AI suggestions, they will show up here."
-          ctaLabel="Open AI Fixes"
+          title={__('No fixes applied yet', 'digispot-ai')}
+          body={__('When you apply AI suggestions, they will show up here.', 'digispot-ai')}
+          ctaLabel={__('Open AI Fixes', 'digispot-ai')}
           ctaTo="/ai-seo"
         />
       ) : (
@@ -53,7 +54,7 @@ export const RecentFixesWidget: React.FC = () => {
                   <p className="text-xs text-gray-900 truncate">
                     {LABELS[issue.checker_id] || issue.checker_id.replace(/_/g, ' ')}
                   </p>
-                  <p className="text-2xs text-gray-500 truncate">{issue.post_title || (issue.post_id ? `Post #${issue.post_id}` : '')}</p>
+                  <p className="text-2xs text-gray-500 truncate">{issue.post_title || (issue.post_id ? sprintf(_x('Post #%s', '%s: post id', 'digispot-ai'), issue.post_id) : '')}</p>
                 </div>
               </Link>
             </li>

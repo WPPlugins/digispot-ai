@@ -49,7 +49,9 @@ class Digispot_SEO_History_Manager {
 				'critical_issues'  => $analysis_data['critical_issues'],
 				'warning_issues'   => $analysis_data['warning_issues'],
 				'info_issues'      => $analysis_data['info_issues'],
-				'analyzed_at'      => current_time( 'mysql' ),
+				// When the snapshotted analysis ran (the row being replaced), so
+				// "score at time T" reads the score that was live at T.
+				'analyzed_at'      => ! empty( $analysis_data['last_analyzed'] ) ? (string) $analysis_data['last_analyzed'] : current_time( 'mysql' ),
 				'snapshot_data'    => wp_json_encode( $snapshot ),
 			),
 			array( '%d', '%s', '%d', '%d', '%d', '%d', '%d', '%s', '%d', '%d', '%d', '%s', '%s' )

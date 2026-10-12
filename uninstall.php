@@ -4,7 +4,7 @@
  *
  * Runs when the plugin is deleted (not merely deactivated).
  *
- * Default (Yoast / Rank Math style): keep user SEO content — meta titles,
+ * Default: keep user SEO content — meta titles,
  * descriptions, focus keywords, schema, redirects, local SEO, robots, and
  * site settings — so AI-applied fixes survive reinstall. Operational data
  * (audit queues, Google sync caches, crawl logs) and secrets (API keys,
@@ -45,7 +45,16 @@ if ( file_exists( $digispot_telemetry ) ) {
 $digispot_clear_all = (bool) apply_filters( 'digispot_clear_data_on_uninstall', false );
 
 require_once __DIR__ . '/includes/uninstall-cleanup.php';
-digispot_run_uninstall_cleanup( $digispot_clear_all );
+if ( is_multisite() ) {
+	// Every site holds its own tables, keys and OAuth tokens.
+	foreach ( get_sites( array( 'fields' => 'ids', 'number' => 0 ) ) as $digispot_site_id ) {
+		switch_to_blog( (int) $digispot_site_id );
+		digispot_run_uninstall_cleanup( $digispot_clear_all );
+		restore_current_blog();
+	}
+} else {
+	digispot_run_uninstall_cleanup( $digispot_clear_all );
+}
 
 if ( defined( 'WP_DEBUG' ) && WP_DEBUG ) {
 	if ( $digispot_clear_all ) {

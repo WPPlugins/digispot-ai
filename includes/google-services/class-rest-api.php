@@ -51,8 +51,8 @@ class Digispot_Google_Services_REST_API {
         register_rest_route($this->namespace, '/google/metrics/(?P<id>\d+)', [
             'methods' => 'GET',
             'callback' => [$this, 'get_page_metrics'],
-            'permission_callback' => function() {
-                return current_user_can('edit_posts');
+            'permission_callback' => function ($request) {
+                return Digispot_Role_Manager::can_edit_post_seo((int) $request['id']);
             },
             'args' => [
                 'id' => [
@@ -78,7 +78,7 @@ class Digispot_Google_Services_REST_API {
             'args' => [
                 'window' => [
                     'default' => '7d',
-                    'enum' => ['7d', '14d', '30d', '90d']
+                    'type' => 'string', 'enum' => Digispot_Google_Window::keys()
                 ],
                 'metric' => [
                     'default' => 'clicks',
@@ -100,8 +100,8 @@ class Digispot_Google_Services_REST_API {
         register_rest_route($this->namespace, '/google/sync/(?P<id>\d+)', [
             'methods' => 'POST',
             'callback' => [$this, 'sync_page'],
-            'permission_callback' => function() {
-                return current_user_can('edit_posts');
+            'permission_callback' => function ($request) {
+                return Digispot_Role_Manager::can_edit_post_seo((int) $request['id']);
             },
             'args' => [
                 'id' => [
@@ -117,27 +117,21 @@ class Digispot_Google_Services_REST_API {
         register_rest_route($this->namespace, '/google/sync-status', [
             'methods' => 'GET',
             'callback' => [$this, 'get_sync_status'],
-            'permission_callback' => function() {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' )
         ]);
 
         // Get database statistics
         register_rest_route($this->namespace, '/google/stats', [
             'methods' => 'GET',
             'callback' => [$this, 'get_stats'],
-            'permission_callback' => function() {
-                return current_user_can('manage_options');
-            }
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' )
         ]);
 
         // Trigger service-wide sync
         register_rest_route($this->namespace, '/google/sync/(?P<service>gsc|ga4|gbp)', [
             'methods' => 'POST',
             'callback' => [$this, 'sync_service'],
-            'permission_callback' => function() {
-                return current_user_can('manage_options');
-            },
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_manage_settings' ),
             'args' => [
                 'service' => [
                     'required' => true,
@@ -177,7 +171,7 @@ class Digispot_Google_Services_REST_API {
                     // tied to page_metrics, not the additive page_metrics_ext) —
                     // it always falls through to a live get_site_summary('90d')
                     // calculation below, which is correct, just uncached.
-                    'enum' => ['7d', '14d', '30d', '90d'],
+                    'type' => 'string', 'enum' => Digispot_Google_Window::keys(),
                     'sanitize_callback' => 'sanitize_text_field'
                 ]
             ],
@@ -264,9 +258,7 @@ class Digispot_Google_Services_REST_API {
         register_rest_route($this->namespace, '/google/pagespeed', [
             'methods' => 'GET',
             'callback' => [$this, 'get_pagespeed_snapshot'],
-            'permission_callback' => function () {
-                return current_user_can('manage_options');
-            },
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' ),
             'args' => [
                 'strategy' => [
                     'default' => 'mobile',
@@ -289,11 +281,11 @@ class Digispot_Google_Services_REST_API {
      * GET /wp-json/digispot-ai/v1/google/pagespeed?strategy=mobile&force=0
      */
     public function get_pagespeed_snapshot($request) {
-        if (!function_exists('digispot_get_psi_api_key') || '' === digispot_get_psi_api_key()) {
+        if (!function_exists('digispot_pagespeed_available') || !digispot_pagespeed_available()) {
             return new WP_REST_Response([
                 'status' => 'no_key',
                 'configured' => false,
-                'message' => __('Add a PageSpeed Insights API key in Settings → PageSpeed.', 'digispot-ai'),
+                'message' => __('Connect your Digispot account or add a PageSpeed Insights API key in Settings → PageSpeed.', 'digispot-ai'),
             ], 200);
         }
 
@@ -306,6 +298,18 @@ class Digispot_Google_Services_REST_API {
         }
 
         $result = Digispot_PageSpeed_Insights::analyze($url, $strategy, $force, 55);
+        $stale  = null;
+        if (!in_array($result['status'] ?? '', array('ok', 'no_key'), true)) {
+            // PageSpeed didn't answer: show the last measurement (marked) and measure again in the background.
+            $last = Digispot_PageSpeed_Insights::last_good($url, $strategy);
+            if ('mobile' === $strategy) {
+                Digispot_PageSpeed_Insights::schedule_retry($url, (int) get_option('page_on_front'));
+            }
+            if ($last) {
+                $stale  = (string) ($result['message'] ?? '');
+                $result = $last;
+            }
+        }
         if ('ok' !== ($result['status'] ?? '')) {
             $code = ('no_key' === ($result['status'] ?? '')) ? 200 : 502;
             return new WP_REST_Response([
@@ -329,8 +333,11 @@ class Digispot_Google_Services_REST_API {
         return new WP_REST_Response([
             'status' => 'ok',
             'configured' => true,
-            'cached' => !empty($result['cached']),
+            'source' => $result['source'] ?? 'google_key',
+            'cached' => !empty($result['cached']) || null !== $stale,
             'fetched_at' => $result['fetched_at'] ?? null,
+            // Set when this is an earlier measurement because the new one failed (the reason).
+            'stale' => $stale,
             'url' => $url,
             'strategy' => $strategy,
             'performance_score' => $data['performance_score'] ?? null,
@@ -366,7 +373,7 @@ class Digispot_Google_Services_REST_API {
         if (!$row) {
             return new WP_Error(
                 'no_data',
-                'No metrics found for this page',
+                __( 'No metrics found for this page', 'digispot-ai' ),
                 ['status' => 404]
             );
         }
@@ -539,7 +546,7 @@ class Digispot_Google_Services_REST_API {
         if (!$business) {
             return rest_ensure_response([
                 'connected' => false,
-                'message' => 'No Google Business Profile connected'
+                'message' => __( 'No Google Business Profile connected', 'digispot-ai' )
             ]);
         }
 
@@ -592,7 +599,7 @@ class Digispot_Google_Services_REST_API {
         if ($last_sync) {
             return new WP_Error(
                 'rate_limited',
-                'Please wait 5 minutes between manual syncs',
+                __( 'Please wait 5 minutes between manual syncs', 'digispot-ai' ),
                 ['status' => 429]
             );
         }
@@ -612,7 +619,7 @@ class Digispot_Google_Services_REST_API {
         return rest_ensure_response([
             'status' => 'success',
             'post_id' => $post_id,
-            'message' => 'Page metrics refreshed successfully',
+            'message' => __( 'Page metrics refreshed successfully', 'digispot-ai' ),
             'timestamp' => current_time('mysql')
         ]);
     }
@@ -690,43 +697,14 @@ class Digispot_Google_Services_REST_API {
         require_once plugin_dir_path(__FILE__) . 'class-metrics-cache-manager.php';
         $cache_manager = new Digispot_Metrics_Cache_Manager();
 
-        // Try cache first
+        // Search Console numbers are always computed from the daily table (a
+        // cheap SUM): the cache was built from per-page window columns that
+        // undercount and averaged CTR/position, and its deltas were percentages
+        // where the UI expects absolute differences, so the Dashboard and the
+        // Search Console tab disagreed. GA4 users/sessions still come from it.
         $cached = $cache_manager->get_summary_cache($period);
+        $ga4    = is_array($cached) && isset($cached['data']) ? $cached['data'] : array();
 
-        if ($cached) {
-            Digispot_Logger::debug( "Digispot API: Cache HIT for summary ({$period})" );
-
-            $data = $cached['data'];
-            $meta = $cached['meta'];
-
-            return rest_ensure_response([
-                'source' => 'cache',
-                'is_partial' => $meta['is_partial'],
-                'sync_progress' => $meta['sync_progress'],
-                'data_quality' => $meta['data_quality'],
-                'current' => [
-                    'total_clicks' => (int) $data['gsc_total_clicks'],
-                    'total_impressions' => (int) $data['gsc_total_impressions'],
-                    'avg_ctr' => (float) $data['gsc_avg_ctr'],
-                    'avg_position' => (float) $data['gsc_avg_position'],
-                    'total_users' => (int) $data['ga4_total_users'],
-                    'total_sessions' => (int) $data['ga4_total_sessions'],
-                    'total_pages' => (int) $data['gsc_total_pages'],
-                ],
-                'deltas' => [
-                    'delta_clicks' => (float) $data['gsc_delta_clicks'],
-                    'delta_impressions' => (float) $data['gsc_delta_impressions'],
-                    'delta_ctr' => (float) $data['gsc_delta_ctr'],
-                    'delta_position' => (float) $data['gsc_delta_position'],
-                    'delta_users' => (float) $data['ga4_delta_users'],
-                    'delta_sessions' => (float) $data['ga4_delta_sessions'],
-                ],
-                'calculated_at' => $data['calculated_at']
-            ]);
-        }
-
-        // Cache miss - fallback to live calculation
-        Digispot_Logger::debug( "Digispot API: Cache MISS for summary ({$period}) - calculating live" );
 
         require_once plugin_dir_path(__FILE__) . 'queries/class-gsc-query-helper.php';
         $helper = new Digispot_GSC_Query_Helper();
@@ -737,7 +715,7 @@ class Digispot_Google_Services_REST_API {
             'is_partial' => false,
             'sync_progress' => 100,
             'data_quality' => [
-                'label' => 'Live Calculation',
+                'label' => __( 'Live Calculation', 'digispot-ai' ),
                 'description' => 'Calculated on demand',
                 'color' => 'blue',
                 'icon' => 'zap'
@@ -747,8 +725,8 @@ class Digispot_Google_Services_REST_API {
                 'total_impressions' => (int) ($summary['total_impressions'] ?? 0),
                 'avg_ctr' => (float) ($summary['avg_ctr'] ?? 0),
                 'avg_position' => (float) ($summary['avg_position'] ?? 0),
-                'total_users' => 0,
-                'total_sessions' => 0,
+                'total_users' => (int) ($ga4['ga4_total_users'] ?? 0),
+                'total_sessions' => (int) ($ga4['ga4_total_sessions'] ?? 0),
                 'total_pages' => (int) ($summary['total_pages'] ?? 0),
             ],
             'deltas' => [
@@ -756,9 +734,10 @@ class Digispot_Google_Services_REST_API {
                 'delta_impressions' => (float) ($summary['delta_impressions'] ?? 0),
                 'delta_ctr' => (float) ($summary['delta_ctr'] ?? 0),
                 'delta_position' => (float) ($summary['delta_position'] ?? 0),
-                'delta_users' => 0,
-                'delta_sessions' => 0,
+                'delta_users' => (float) ($ga4['ga4_delta_users'] ?? 0),
+                'delta_sessions' => (float) ($ga4['ga4_delta_sessions'] ?? 0),
             ],
+            'has_deltas' => !empty($summary['has_deltas']),
             'calculated_at' => current_time('mysql')
         ]);
     }
@@ -781,7 +760,7 @@ class Digispot_Google_Services_REST_API {
         $progress = $manager->get_job_progress($job_id);
 
         if (!$progress) {
-            return new WP_Error('job_not_found', 'Sync job not found', ['status' => 404]);
+            return new WP_Error('job_not_found', __( 'Sync job not found', 'digispot-ai' ), ['status' => 404]);
         }
 
         return rest_ensure_response($progress);
@@ -816,7 +795,7 @@ class Digispot_Google_Services_REST_API {
                 $sync_service = new Digispot_GBP_Sync_Service();
                 break;
             default:
-                return new WP_Error('invalid_service', 'Invalid service type');
+                return new WP_Error('invalid_service', __( 'Invalid service type', 'digispot-ai' ));
         }
 
         // Use Intelligent Sync Manager for chunked, rate-limit-aware processing
@@ -844,13 +823,18 @@ class Digispot_Google_Services_REST_API {
 
         // Clear stale paused/running GSC jobs so sync is not blocked
         $jobs_table = $wpdb->prefix . 'digispot_sync_jobs';
+        // completed_at stays site-local, same clock as started_at. Not MySQL NOW().
+        $site_now = current_time('mysql');
         $wpdb->query(
-            "UPDATE {$jobs_table}
-             SET status = 'failed',
-                 completed_at = NOW(),
-                 error_message = 'Superseded by direct sync'
-             WHERE job_type = 'gsc'
-               AND status IN ('running', 'pending')"
+            $wpdb->prepare(
+                "UPDATE {$jobs_table}
+                 SET status = 'failed',
+                     completed_at = %s,
+                     error_message = 'Superseded by direct sync'
+                 WHERE job_type = 'gsc'
+                   AND status IN ('running', 'pending')",
+                $site_now
+            )
         );
 
         $started_at = current_time('mysql');
@@ -890,7 +874,7 @@ class Digispot_Google_Services_REST_API {
                     'service' => 'gsc',
                     'pages_synced' => $pages_synced,
                     'completed_steps' => array_keys($completed_steps),
-                    'message' => 'Google API rate limit reached after partial sync (' . implode(', ', array_keys($completed_steps)) . '). Try again shortly for the rest.',
+                    'message' => sprintf( /* translators: %s: completed steps */ __( 'Google API rate limit reached after partial sync (%s). Try again shortly for the rest.', 'digispot-ai' ), implode(', ', array_keys($completed_steps)) ),
                 ]);
             }
 
@@ -932,8 +916,8 @@ class Digispot_Google_Services_REST_API {
             'rows_received' => (int) ($steps['7d']['rows_received'] ?? 0),
             'completed_steps' => array_keys($steps),
             'message' => $pages_synced > 0
-                ? "Synced {$pages_synced} pages from Search Console (queries, pages, devices, countries)"
-                : 'Sync completed — no GSC data for this date range yet',
+                ? sprintf( /* translators: %s: pages synced */ __( 'Synced %s pages from Search Console (queries, pages, devices, countries)', 'digispot-ai' ), $pages_synced )
+                : __( 'Sync completed — no GSC data for this date range yet', 'digispot-ai' ),
         ]);
     }
 
@@ -947,13 +931,18 @@ class Digispot_Google_Services_REST_API {
         $sync_service = new Digispot_GA4_Sync_Service();
 
         $jobs_table = $wpdb->prefix . 'digispot_sync_jobs';
+        // completed_at stays site-local, same clock as started_at. Not MySQL NOW().
+        $site_now = current_time('mysql');
         $wpdb->query(
-            "UPDATE {$jobs_table}
-             SET status = 'failed',
-                 completed_at = NOW(),
-                 error_message = 'Superseded by direct sync'
-             WHERE job_type = 'ga4'
-               AND status IN ('running', 'pending')"
+            $wpdb->prepare(
+                "UPDATE {$jobs_table}
+                 SET status = 'failed',
+                     completed_at = %s,
+                     error_message = 'Superseded by direct sync'
+                 WHERE job_type = 'ga4'
+                   AND status IN ('running', 'pending')",
+                $site_now
+            )
         );
 
         $started_at = current_time('mysql');
@@ -991,7 +980,7 @@ class Digispot_Google_Services_REST_API {
                     'service' => 'ga4',
                     'pages_synced' => $pages_synced,
                     'completed_steps' => array_keys($completed_steps),
-                    'message' => 'Google API rate limit reached after partial sync (' . implode(', ', array_keys($completed_steps)) . '). Try again shortly for the rest.',
+                    'message' => sprintf( /* translators: %s: completed steps */ __( 'Google API rate limit reached after partial sync (%s). Try again shortly for the rest.', 'digispot-ai' ), implode(', ', array_keys($completed_steps)) ),
                 ]);
             }
 
@@ -1033,8 +1022,8 @@ class Digispot_Google_Services_REST_API {
             'pages_synced' => $pages_synced,
             'completed_steps' => array_keys($steps),
             'message' => $pages_synced > 0
-                ? "Synced {$pages_synced} pages from Google Analytics (countries, devices, trends)"
-                : 'Sync completed — no GA4 data for this date range yet',
+                ? sprintf( /* translators: %s: pages synced */ __( 'Synced %s pages from Google Analytics (countries, devices, trends)', 'digispot-ai' ), $pages_synced )
+                : __( 'Sync completed — no GA4 data for this date range yet', 'digispot-ai' ),
         ]);
     }
 
@@ -1083,8 +1072,7 @@ class Digispot_Google_Services_REST_API {
                 pages_synced,
                 error_message,
                 started_at,
-                completed_at,
-                TIMESTAMPDIFF(SECOND, started_at, COALESCE(completed_at, NOW())) as duration_seconds
+                completed_at
             FROM $jobs_table
             WHERE $where
             ORDER BY created_at DESC
@@ -1102,7 +1090,15 @@ class Digispot_Google_Services_REST_API {
         );
 
         // Format response
+        require_once plugin_dir_path(__FILE__) . 'class-intelligent-sync-manager.php';
+        // started_at is site-local. Duration and started_at_unix use the mutex
+        // clock (get_gmt_from_date), not MySQL NOW(). The local string stays
+        // so the history table can keep displaying site time.
         $formatted_jobs = array_map(function($job) {
+            $started_unix = Digispot_Intelligent_Sync_Manager::mysql_local_to_unix($job['started_at']);
+            $completed_unix = Digispot_Intelligent_Sync_Manager::mysql_local_to_unix($job['completed_at']);
+            $end = $completed_unix ? $completed_unix : time();
+            $duration = $started_unix ? max(0, $end - $started_unix) : 0;
             return [
                 'id' => (int) $job['id'],
                 'service' => $job['job_type'],
@@ -1111,8 +1107,10 @@ class Digispot_Google_Services_REST_API {
                 'pages_synced' => (int) $job['pages_synced'],
                 'error' => $job['error_message'],
                 'started_at' => $job['started_at'],
+                'started_at_unix' => $started_unix,
                 'completed_at' => $job['completed_at'],
-                'duration' => (int) $job['duration_seconds'],
+                'completed_at_unix' => $completed_unix,
+                'duration' => (int) $duration,
             ];
         }, $jobs);
 
@@ -1135,52 +1133,60 @@ class Digispot_Google_Services_REST_API {
     public function clear_stuck_jobs($request) {
         global $wpdb;
         $jobs_table = $wpdb->prefix . 'digispot_sync_jobs';
-
-        // Find jobs stuck in running, or orphaned pending (no rate-limit pause timestamp)
-        $stuck_jobs = $wpdb->get_results(
-            "SELECT id, job_type, status, started_at,
-                    TIMESTAMPDIFF(MINUTE, started_at, NOW()) as running_minutes
-             FROM $jobs_table
-             WHERE (
+        require_once plugin_dir_path(__FILE__) . 'class-intelligent-sync-manager.php';
+        // started_at is site-local current_time('mysql') for old and new rows.
+        // Compare and stamp completion on that clock, never MySQL NOW().
+        $site_now = Digispot_Intelligent_Sync_Manager::site_mysql_now();
+        $predicate = "(
                  status = 'running'
-                 AND TIMESTAMPDIFF(MINUTE, started_at, NOW()) > 10
+                 AND TIMESTAMPDIFF(MINUTE, started_at, %s) > 10
              ) OR (
                  status = 'pending'
                  AND paused_at IS NULL
-                 AND TIMESTAMPDIFF(MINUTE, started_at, NOW()) > 10
-             )",
+                 AND TIMESTAMPDIFF(MINUTE, started_at, %s) > 10
+             )";
+
+        // Find jobs stuck in running, or orphaned pending (no rate-limit pause timestamp)
+        $stuck_jobs = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT id, job_type, status, started_at,
+                        TIMESTAMPDIFF(MINUTE, started_at, %s) as running_minutes
+                 FROM {$jobs_table}
+                 WHERE {$predicate}",
+                $site_now,
+                $site_now,
+                $site_now
+            ),
             ARRAY_A
         );
 
         if (empty($stuck_jobs)) {
             return rest_ensure_response([
                 'status' => 'success',
-                'message' => 'No stuck jobs found',
+                'message' => __( 'No stuck jobs found', 'digispot-ai' ),
                 'cleared_count' => 0
             ]);
         }
 
         // Clear stuck jobs (never rate-limited pending jobs — they have paused_at set)
         $cleared_count = $wpdb->query(
-            "UPDATE $jobs_table
-             SET status = 'failed',
-                 completed_at = NOW(),
-                 error_message = COALESCE(NULLIF(error_message, ''), 'Sync timed out — click Sync to retry')
-             WHERE (
-                 status = 'running'
-                 AND TIMESTAMPDIFF(MINUTE, started_at, NOW()) > 10
-             ) OR (
-                 status = 'pending'
-                 AND paused_at IS NULL
-                 AND TIMESTAMPDIFF(MINUTE, started_at, NOW()) > 10
-             )"
+            $wpdb->prepare(
+                "UPDATE {$jobs_table}
+                 SET status = 'failed',
+                     completed_at = %s,
+                     error_message = COALESCE(NULLIF(error_message, ''), 'Sync timed out — click Sync to retry')
+                 WHERE {$predicate}",
+                $site_now,
+                $site_now,
+                $site_now
+            )
         );
 
         Digispot_Logger::debug( "Digispot: Manually cleared $cleared_count stuck sync jobs" );
 
         return rest_ensure_response([
             'status' => 'success',
-            'message' => "Cleared $cleared_count stuck job(s)",
+            'message' => sprintf( /* translators: %s: cleared count */ __( 'Cleared %s stuck job(s)', 'digispot-ai' ), $cleared_count ),
             'cleared_count' => $cleared_count,
             'cleared_jobs' => array_map(function($job) {
                 return [

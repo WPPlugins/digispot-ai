@@ -13,16 +13,14 @@ import {
   Trash2,
   ArrowRight,
   CheckCircle2,
-  Eye,
-  ShieldAlert,
   Bot,
   FileQuestion,
   Info,
-  Sparkles,
   ShieldCheck,
-  RefreshCw,
 } from 'lucide-react';
 import AppNotice from '../ui/app-notice';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface Monitor404PanelProps {
   onRedirectCreated?: () => void;
@@ -55,7 +53,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
       setItems(listRes.items || []);
       setTotal(listRes.total || 0);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to load 404 logs');
+      setError(e instanceof Error ? e.message : __('Failed to load 404 logs', 'digispot-ai'));
     } finally {
       setLoading(false);
     }
@@ -74,26 +72,26 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
     setBusyId(id);
     try {
       await delete404Log(id);
-      setSuccess('404 log entry dismissed.');
+      setSuccess(__('404 log entry dismissed.', 'digispot-ai'));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Delete failed');
+      setError(e instanceof Error ? e.message : __('Delete failed', 'digispot-ai'));
     } finally {
       setBusyId(null);
     }
   };
 
   const handleClearBots = async () => {
-    if (!window.confirm('Dismiss all automated bot scanner and protocol probe logs? Genuine content 404s will remain intact.')) {
+    if (!window.confirm(__('Dismiss all automated bot scanner and protocol probe logs? Genuine content 404s will remain intact.', 'digispot-ai'))) {
       return;
     }
     setClearingBots(true);
     try {
       const res = await clearBotLogs();
-      setSuccess(`Dismissed ${res.deleted} automated scanner records. Clean 404 status preserved.`);
+      setSuccess(sprintf(_x('Dismissed %s automated scanner records. Clean 404 status preserved.', '%s: deleted', 'digispot-ai'), res.deleted));
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Failed to clear bot logs');
+      setError(e instanceof Error ? e.message : __('Failed to clear bot logs', 'digispot-ai'));
     } finally {
       setClearingBots(false);
     }
@@ -102,19 +100,19 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
   const handleRedirect = async (id: number, source: string) => {
     const newUrl = (redirectDraft[id] || '').trim();
     if (!newUrl) {
-      setError('Please enter a destination URL before creating a redirect.');
+      setError(__('Please enter a destination URL before creating a redirect.', 'digispot-ai'));
       return;
     }
     setBusyId(id);
     try {
       await createRedirectFrom404(id, newUrl, 301);
-      setSuccess(`Created 301 redirect from ${source} to ${newUrl}`);
+      setSuccess(sprintf(_x('Created 301 redirect from %1$s to %2$s', '%1$s: source, %2$s: new url', 'digispot-ai'), source, newUrl));
       if (onRedirectCreated) {
         onRedirectCreated();
       }
       await load();
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create redirect');
+      setError(e instanceof Error ? e.message : __('Could not create redirect', 'digispot-ai'));
     } finally {
       setBusyId(null);
     }
@@ -138,7 +136,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
       <div className="bg-brand-50/70 border border-brand-200 rounded-xl p-3.5 flex items-start gap-3 shadow-2xs">
         <Info className="w-5 h-5 text-brand-600 shrink-0 mt-0.5" />
         <div className="text-xs text-brand-900 leading-relaxed">
-          <span className="font-semibold">Google SEO Best Practice:</span> Returning a 404 status is the correct, standard behavior for bot scanners and non-existent files. Blanket-redirecting bot noise to your homepage triggers Google <strong className="font-semibold">Soft 404</strong> penalties. Only create 301 redirects for genuine pages that have moved or have external backlinks.
+          {interpolate(__('<span>Google SEO Best Practice:</span> Returning a 404 status is the correct, standard behavior for bot scanners and non-existent files. Blanket-redirecting bot noise to your homepage triggers Google <strong>Soft 404</strong> penalties. Only create 301 redirects for genuine pages that have moved or have external backlinks.', 'digispot-ai'), { span: (c) => <span className="font-semibold">{c}</span>, strong: (c) => <strong className="font-semibold">{c}</strong> })}
         </div>
       </div>
 
@@ -157,10 +155,10 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
               <FileQuestion size={18} />
             </div>
             <div className="min-w-0">
-              <p className="text-xs text-gray-500 font-medium">Needs Review (Content)</p>
+              <p className="text-xs text-gray-500 font-medium">{__('Needs Review (Content)', 'digispot-ai')}</p>
               <p className="text-xl font-bold text-amber-700 mt-0.5">
                 {stats.needs_review.toLocaleString()}
-                <span className="text-xs font-normal text-gray-500 ml-1.5">actionable</span>
+                <span className="text-xs font-normal text-gray-500 ml-1.5">{__('actionable', 'digispot-ai')}</span>
               </p>
             </div>
           </div>
@@ -169,7 +167,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
             onClick={() => handleFilterChange('bots')}
             className={`border rounded-xl p-4 shadow-2xs flex items-center gap-3.5 cursor-pointer transition-all ${
               filter === 'bots'
-                ? 'bg-slate-50 border-slate-300 ring-2 ring-slate-400/20'
+                ? 'bg-gray-50 border-gray-300 ring-2 ring-gray-400/20'
                 : 'bg-white border-gray-200/90 hover:border-gray-300'
             }`}
           >
@@ -177,10 +175,10 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
               <Bot size={18} />
             </div>
             <div className="min-w-0">
-              <p className="text-xs text-gray-500 font-medium">Bot Scanners & Probes</p>
+              <p className="text-xs text-gray-500 font-medium">{__('Bot Scanners & Probes', 'digispot-ai')}</p>
               <p className="text-xl font-bold text-gray-800 mt-0.5">
                 {stats.bot_probes.toLocaleString()}
-                <span className="text-xs font-normal text-gray-500 ml-1.5">keep 404</span>
+                <span className="text-xs font-normal text-gray-500 ml-1.5">{__('keep 404', 'digispot-ai')}</span>
               </p>
             </div>
           </div>
@@ -190,10 +188,10 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
               <CheckCircle2 size={18} />
             </div>
             <div className="min-w-0">
-              <p className="text-xs text-gray-500 font-medium">Resolved via 301 Redirect</p>
+              <p className="text-xs text-gray-500 font-medium">{__('Resolved via 301 Redirect', 'digispot-ai')}</p>
               <p className="text-xl font-bold text-emerald-700 mt-0.5">
                 {stats.redirected.toLocaleString()}
-                <span className="text-xs font-normal text-gray-500 ml-1.5">active</span>
+                <span className="text-xs font-normal text-gray-500 ml-1.5">{__('active', 'digispot-ai')}</span>
               </p>
             </div>
           </div>
@@ -221,7 +219,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
             }`}
           >
             <FileQuestion size={13} className="text-amber-600" />
-            <span>Needs Review</span>
+            <span>{__('Needs Review', 'digispot-ai')}</span>
             {stats && (
               <span className={`px-1.5 py-0.2 rounded-full text-3xs font-bold ${
                 stats.needs_review > 0 ? 'bg-amber-100 text-amber-700' : 'bg-gray-200 text-gray-600'
@@ -241,7 +239,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
             }`}
           >
             <Bot size={13} className="text-gray-500" />
-            <span>Bot Scanners & Probes</span>
+            <span>{__('Bot Scanners & Probes', 'digispot-ai')}</span>
             {stats && (
               <span className="px-1.5 py-0.2 rounded-full text-3xs font-semibold bg-gray-200 text-gray-700">
                 {stats.bot_probes}
@@ -258,7 +256,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
                 : 'text-gray-600 hover:text-gray-900'
             }`}
           >
-            <span>All 404s</span>
+            <span>{__('All 404s', 'digispot-ai')}</span>
             {stats && (
               <span className="px-1.5 py-0.2 rounded-full text-3xs font-semibold bg-gray-200 text-gray-700">
                 {stats.total_urls}
@@ -273,10 +271,10 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
             disabled={clearingBots}
             onClick={handleClearBots}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-gray-700 bg-white hover:bg-gray-50 border border-gray-200/90 rounded-lg shadow-2xs transition-colors cursor-pointer disabled:opacity-60"
-            title="Dismiss all bot scanner and protocol probe logs"
+            title={__('Dismiss all bot scanner and protocol probe logs', 'digispot-ai')}
           >
             {clearingBots ? <Loader2 size={13} className="animate-spin text-gray-500" /> : <Trash2 size={13} className="text-gray-400" />}
-            <span>Dismiss All Bot Scans ({stats.bot_probes})</span>
+            <span>{sprintf(_x('Dismiss All Bot Scans (%s)', '%s: bot probes', 'digispot-ai'), stats.bot_probes)}</span>
           </button>
         )}
       </div>
@@ -284,8 +282,8 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
       {loading && !items.length ? (
         <div className="bg-white rounded-xl border border-gray-200/90 py-16 text-center shadow-2xs">
           <Loader2 className="mx-auto mb-3 h-7 w-7 animate-spin text-brand-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Loading 404 monitor data…</h3>
-          <p className="text-xs text-gray-500 mt-1">Filtering inbound traffic according to SEO best practices</p>
+          <h3 className="text-sm font-semibold text-gray-900">{__('Loading 404 monitor data…', 'digispot-ai')}</h3>
+          <p className="text-xs text-gray-500 mt-1">{__('Filtering inbound traffic according to SEO best practices', 'digispot-ai')}</p>
         </div>
       ) : items.length === 0 ? (
         <div className="bg-white border border-gray-200/90 rounded-xl p-12 text-center shadow-2xs">
@@ -294,15 +292,15 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
           </div>
           <h3 className="text-sm font-semibold text-gray-900">
             {filter === 'needs_review'
-              ? 'No content URLs need review'
+              ? __('No content URLs need review', 'digispot-ai')
               : filter === 'bots'
-              ? 'No bot scanner records logged'
-              : 'No unresolved 404 URLs'}
+              ? __('No bot scanner records logged', 'digispot-ai')
+              : __('No unresolved 404 URLs', 'digispot-ai')}
           </h3>
           <p className="text-xs text-gray-500 mt-1 max-w-sm mx-auto">
             {filter === 'needs_review'
-              ? 'All real website pages and backlinks are resolving cleanly. Any new content 404s will appear here.'
-              : 'Your site traffic is clean. New 404 events will be captured automatically.'}
+              ? __('All real website pages and backlinks are resolving cleanly. Any new content 404s will appear here.', 'digispot-ai')
+              : __('Your site traffic is clean. New 404 events will be captured automatically.', 'digispot-ai')}
           </p>
         </div>
       ) : (
@@ -311,12 +309,12 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-gray-50/80 border-b border-gray-200 text-3xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <th className="px-4 py-3">Missing 404 URL</th>
-                  <th className="px-4 py-3 w-28">Type</th>
-                  <th className="px-4 py-3 w-20">Hits</th>
-                  <th className="px-4 py-3 w-36">Last Seen</th>
-                  <th className="px-4 py-3">Recommended Action</th>
-                  <th className="px-4 py-3 w-24 text-right">Dismiss</th>
+                  <th className="px-4 py-3">{__('Missing 404 URL', 'digispot-ai')}</th>
+                  <th className="px-4 py-3 w-28">{__('Type', 'digispot-ai')}</th>
+                  <th className="px-4 py-3 w-20">{__('Hits', 'digispot-ai')}</th>
+                  <th className="px-4 py-3 w-36">{__('Last Seen', 'digispot-ai')}</th>
+                  <th className="px-4 py-3">{__('Recommended Action', 'digispot-ai')}</th>
+                  <th className="px-4 py-3 w-24 text-right">{__('Dismiss', 'digispot-ai')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
@@ -331,7 +329,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
                           row.category
                         )}`}
                       >
-                        {row.badge_label || (row.is_bot ? 'Bot Scan' : 'Content URL')}
+                        {row.badge_label || (row.is_bot ? __('Bot Scan', 'digispot-ai') : __('Content URL', 'digispot-ai'))}
                       </span>
                     </td>
                     <td className="px-4 py-3 text-gray-700 font-mono">
@@ -343,9 +341,9 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
                     <td className="px-4 py-2.5">
                       {row.is_bot ? (
                         <div className="flex items-center gap-2 text-xs text-gray-500">
-                          <span className="inline-flex items-center gap-1 text-2xs font-medium text-slate-600 bg-slate-50 border border-slate-200 px-2 py-1 rounded-md">
-                            <ShieldCheck size={12} className="text-slate-500" />
-                            Safe to keep 404 (Do not redirect)
+                          <span className="inline-flex items-center gap-1 text-2xs font-medium text-gray-600 bg-gray-50 border border-gray-200 px-2 py-1 rounded-md">
+                            <ShieldCheck size={12} className="text-gray-500" />
+                            {__('Safe to keep 404 (Do not redirect)', 'digispot-ai')}
                           </span>
                         </div>
                       ) : (
@@ -364,10 +362,10 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
                             disabled={busyId === row.id}
                             onClick={() => handleRedirect(row.id, row.url)}
                             className="inline-flex items-center gap-1 h-8 px-3 text-xs font-semibold text-white bg-brand-500 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs rounded-lg transition-all duration-150 shrink-0 disabled:opacity-60 cursor-pointer shadow-2xs"
-                            title="Create 301 redirect"
+                            title={__('Create 301 redirect', 'digispot-ai')}
                           >
                             <ArrowRight size={12} />
-                            <span>Fix 404</span>
+                            <span>{__('Fix 404', 'digispot-ai')}</span>
                           </button>
                         </div>
                       )}
@@ -378,7 +376,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
                         disabled={busyId === row.id}
                         onClick={() => handleDelete(row.id)}
                         className="p-1.5 text-gray-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors cursor-pointer"
-                        title="Dismiss 404 log"
+                        title={__('Dismiss 404 log', 'digispot-ai')}
                       >
                         <Trash2 size={14} />
                       </button>
@@ -394,7 +392,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
       {total > perPage && (
         <div className="flex justify-between items-center text-xs text-gray-600 pt-2">
           <span>
-            Showing {(page - 1) * perPage + 1} to {Math.min(page * perPage, total)} of {total} items
+            {sprintf(_x('Showing %1$s to %2$s of %3$s items', '%1$s: page, %2$s: min, %3$s: total', 'digispot-ai'), (page - 1) * perPage + 1, Math.min(page * perPage, total), total)}
           </span>
           <div className="flex gap-2">
             <button
@@ -403,7 +401,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
               onClick={() => setPage((p) => p - 1)}
               className="px-3 py-1.5 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 disabled:opacity-40 font-medium cursor-pointer shadow-2xs"
             >
-              Previous
+              {__('Previous', 'digispot-ai')}
             </button>
             <button
               type="button"
@@ -411,7 +409,7 @@ export function Monitor404Panel({ onRedirectCreated }: Monitor404PanelProps) {
               onClick={() => setPage((p) => p + 1)}
               className="px-3 py-1.5 border border-gray-300 rounded-lg bg-white hover:bg-gray-50 disabled:opacity-40 font-medium cursor-pointer shadow-2xs"
             >
-              Next
+              {__('Next', 'digispot-ai')}
             </button>
           </div>
         </div>

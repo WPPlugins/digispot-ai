@@ -4,6 +4,7 @@ import type React from "react"
 
 import { useEffect, useRef, useState } from "react"
 import { Badge } from "../../ui/badge"
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface SchemaGraphViewProps {
   schemaData: any
@@ -49,7 +50,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
             // Central organization node
     newNodes.push({
       id: "organization",
-      label: schemaData.name || "Organization",
+      label: schemaData.name || __('Organization', 'digispot-ai'),
       type: "organization",
       x: 450,
       y: 350,
@@ -67,7 +68,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
     if (schemaData.businessType || schemaData.priceRange || (schemaData.industry && schemaData.industry.length > 0)) {
       newNodes.push({
         id: "business",
-        label: "Business Details",
+        label: __('Business Details', 'digispot-ai'),
         type: "business",
         x: 250,
         y: 200,
@@ -95,13 +96,13 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
         
         contactData = {
           telephone: phones,
-          email: email || 'Not specified'
+          email: email || __('Not specified', 'digispot-ai')
         }
       }
       
       newNodes.push({
         id: "contact",
-        label: "Contact Info",
+        label: __('Contact Info', 'digispot-ai'),
         type: "contact",
         x: 650,
         y: 200,
@@ -109,14 +110,14 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
         size: 35,
         data: contactData,
       })
-      newEdges.push({ from: "organization", to: "contact", label: "contactPoint" })
+      newEdges.push({ from: "organization", to: "contact", label: __('contactPoint', 'digispot-ai') })
     }
 
     // Address node
     if (schemaData.address) {
       newNodes.push({
         id: "address",
-        label: "Address",
+        label: __('Address', 'digispot-ai'),
         type: "address",
         x: 250,
         y: 500,
@@ -130,7 +131,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
       if (schemaData.address.geo) {
         newNodes.push({
           id: "geo",
-          label: "Location",
+          label: __('Location', 'digispot-ai'),
           type: "geo",
           x: 150,
           y: 500,
@@ -149,7 +150,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
     if (schemaData.openingHours && schemaData.openingHours.length > 0) {
       newNodes.push({
         id: "hours",
-        label: "Business Hours",
+        label: __('Business Hours', 'digispot-ai'),
         type: "hours",
         x: 650,
         y: 500,
@@ -157,7 +158,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
         size: 35,
         data: { openingHours: schemaData.openingHours },
       })
-      newEdges.push({ from: "organization", to: "hours", label: "openingHours" })
+      newEdges.push({ from: "organization", to: "hours", label: __('openingHours', 'digispot-ai') })
     }
 
     // Founder node
@@ -199,7 +200,7 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
             size: 22,
             data: { url },
           })
-          newEdges.push({ from: "organization", to: `social-${index}`, label: "sameAs" })
+          newEdges.push({ from: "organization", to: `social-${index}`, label: __('sameAs', 'digispot-ai') })
         }
       })
     }
@@ -330,13 +331,13 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
     <div className="space-y-6">
       <div className="bg-gradient-to-br from-gray-50 to-gray-100 rounded-xl p-6 border border-gray-200">
         <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-gray-900">Schema Graph Visualization</h3>
+          <h3 className="text-base font-semibold text-gray-900">{__('Schema Graph Visualization', 'digispot-ai')}</h3>
           <div className="flex items-center gap-2">
             <Badge variant="outline" className="bg-blue-100 text-blue-800">
-              Interactive
+              {__('Interactive', 'digispot-ai')}
             </Badge>
             <Badge variant="outline" className="bg-green-100 text-green-800">
-              {nodes.length} Nodes
+              {sprintf(_x('%s Nodes', '%s: nodes count', 'digispot-ai'), nodes.length)}
             </Badge>
           </div>
         </div>
@@ -347,29 +348,29 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
             width={900}
             height={700}
             onClick={handleCanvasClick}
-            className="border border-slate-200 rounded-lg bg-white cursor-pointer shadow-sm hover:shadow-md transition-shadow duration-200"
+            className="border border-gray-200 rounded-lg bg-white cursor-pointer shadow-sm hover:shadow-md transition-shadow duration-200"
             style={{ width: '800px', height: '700px' }}
           />
 
           {selectedNode && (
-            <div className="absolute top-4 right-4 bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 p-4 max-w-xs border border-slate-200">
+            <div className="absolute top-4 right-4 bg-white rounded-card border border-gray-200 shadow-card hover:shadow-md transition-all duration-200 p-4 max-w-xs border border-gray-200">
               <div className="flex items-center gap-2 mb-3">
                 <div 
                   className="w-3 h-3 rounded-full" 
                   style={{ backgroundColor: selectedNode.color }}
                 />
-                <h4 className="font-medium text-slate-900">{selectedNode.label}</h4>
+                <h4 className="font-medium text-gray-900">{selectedNode.label}</h4>
               </div>
               <div className="space-y-2 text-sm">
                 <div>
-                  <span className="text-slate-500">Type:</span>
-                  <span className="ml-2 text-slate-700 capitalize">{selectedNode.type}</span>
+                  <span className="text-gray-500">{__('Type:', 'digispot-ai')}</span>
+                  <span className="ml-2 text-gray-700 capitalize">{selectedNode.type}</span>
                 </div>
                 {selectedNode.data &&
                   Object.entries(selectedNode.data).map(([key, value]) => (
                     <div key={key}>
-                      <span className="text-slate-500 capitalize">{key.replace(/([A-Z])/g, " $1")}:</span>
-                      <span className="ml-2 text-slate-700">
+                      <span className="text-gray-500 capitalize">{key.replace(/([A-Z])/g, " $1")}:</span>
+                      <span className="ml-2 text-gray-700">
                         {Array.isArray(value) ? value.join(", ") : String(value)}
                       </span>
                     </div>
@@ -379,8 +380,8 @@ export function SchemaGraphView({ schemaData }: SchemaGraphViewProps) {
           )}
         </div>
 
-        <div className="mt-4 text-xs text-slate-500">
-          Click on any node to view details
+        <div className="mt-4 text-xs text-gray-500">
+          {__('Click on any node to view details', 'digispot-ai')}
         </div>
       </div>
     </div>

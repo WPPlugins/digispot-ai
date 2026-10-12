@@ -74,14 +74,14 @@ const ReputationCard: React.FC<ReputationCardProps> = ({ rating, reviewCount, re
                   {new Date(review.date).toLocaleDateString()}
                 </p>
                 {review.reply && (
-                  <span className="text-[10px] bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-medium">
+                  <span className="text-3xs bg-blue-50 text-blue-600 px-1.5 py-0.5 rounded font-medium">
                     Replied
                   </span>
                 )}
               </div>
               {review.reply && (
                 <div className="mt-2 pl-2 border-l-2 border-gray-200 bg-gray-50/50 p-1.5 rounded">
-                  <p className="text-[10px] font-semibold text-gray-500">Your Response</p>
+                  <p className="text-3xs font-semibold text-gray-500">Your Response</p>
                   <p className="text-xs text-gray-600 mt-0.5 italic">{review.reply}</p>
                 </div>
               )}

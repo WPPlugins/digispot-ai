@@ -28,6 +28,10 @@ abstract class Digispot_Module_Base implements Digispot_Module {
         return true;
     }
 
+    public function requires(): string {
+        return '';
+    }
+
     public function dependencies(): array {
         return array();
     }

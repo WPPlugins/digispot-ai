@@ -22,7 +22,7 @@ function digispot_module_enabled( string $module_id ): bool {
 		return true;
 	}
 
-	$defaults_off = array( 'llms_txt', 'crawl_log' );
+	$defaults_off = array( 'llms_txt', 'crawl_log', 'auto_links', 'analytics_tag' );
 	$map          = get_option( 'digispot_enabled_modules', array() );
 
 	if ( is_array( $map ) && array_key_exists( $module_id, $map ) ) {
@@ -30,6 +30,41 @@ function digispot_module_enabled( string $module_id ): bool {
 	}
 
 	return ! in_array( $module_id, $defaults_off, true );
+}
+
+/**
+ * Whether the live-score preview (POST /seo-audit/preview and the editor
+ * bundles that call it) is on for this site: the seo_analysis module plus
+ * the digispot_live_score_enabled kill switch (no settings UI yet).
+ * Single source of truth for both editor bootstraps
+ * (digispot_live_score_bootstrap_data()) and Digispot_Preview_Endpoint::handle().
+ */
+function digispot_live_score_enabled(): bool {
+	return digispot_module_enabled( 'seo_analysis' ) && apply_filters( 'digispot_live_score_enabled', true );
+}
+
+/**
+ * window.digispotLiveScore bootstrap data, identical for the Gutenberg editor
+ * (enqueue_gutenberg_editor_assets()) and the Classic metabox
+ * (Digispot_SEO_Metabox::enqueue_assets()) — previously built twice.
+ *
+ * @param WP_Post|null $post The post being edited.
+ * @return array{enabled:bool,restRoot:string,nonce:string,postId:int,postType:string,debounceMs:int,instantRules:array,isBuilder:bool}
+ */
+function digispot_live_score_bootstrap_data( $post ): array {
+	require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
+	require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-audit-source.php';
+
+	return array(
+		'enabled'      => digispot_live_score_enabled(),
+		'restRoot'     => esc_url_raw( rest_url( 'digispot-ai/v1/' ) ),
+		'nonce'        => wp_create_nonce( 'wp_rest' ),
+		'postId'       => $post ? $post->ID : 0,
+		'postType'     => $post ? $post->post_type : 'post',
+		'debounceMs'   => (int) apply_filters( 'digispot_live_score_debounce_ms', 800 ),
+		'instantRules' => ( new Digispot_SEO_Analyzer() )->instant_rules(),
+		'isBuilder'    => $post ? ( '' !== Digispot_Builder_Registry::builder_for( $post ) ) : false,
+	);
 }
 
 /**
@@ -89,4 +124,74 @@ function digispot_ai_add_inline_style( string $id, string $css ): void {
 	}
 	wp_enqueue_style( $handle );
 	wp_add_inline_style( $handle, $css );
+}
+
+/**
+ * Every other SEO plugin currently active, in priority order. Single source
+ * of truth for "another SEO plugin" detection: the migration head-owner
+ * check, the coexistence notice/editor hint, and the audit's SEO-plugin
+ * conflict check all read this same list instead of their own defined()/
+ * class_exists() checks.
+ *
+ * @return string[] Display names of active competing SEO plugins.
+ */
+function digispot_other_seo_plugins_active() {
+	/**
+	 * Filters the SEO plugins Digispot AI stands down for. Keys are display
+	 * names, values whether that plugin is active.
+	 *
+	 * @param array<string,bool> $plugins
+	 */
+	$plugins = apply_filters(
+		'digispot_other_seo_plugins',
+		array(
+			'Yoast SEO'         => defined( 'WPSEO_VERSION' ) || class_exists( 'WPSEO_Options', false ),
+			'Rank Math'         => defined( 'RANK_MATH_VERSION' ) || class_exists( 'RankMath', false ),
+			'All in One SEO'    => defined( 'AIOSEO_VERSION' ) || class_exists( 'AIOSEO\\Plugin\\AIOSEO', false ),
+			'SEOPress'          => defined( 'SEOPRESS_VERSION' ),
+			'The SEO Framework' => defined( 'THE_SEO_FRAMEWORK_VERSION' ) || function_exists( 'the_seo_framework' ),
+		)
+	);
+	$active = array();
+	if ( is_array( $plugins ) ) {
+		foreach ( $plugins as $name => $is_active ) {
+			if ( $is_active ) {
+				$active[] = (string) $name;
+			}
+		}
+	}
+	return $active;
+}
+
+/**
+ * Name of another SEO plugin that owns the <head>, or false when none is
+ * active: the first (highest-priority) entry of digispot_other_seo_plugins_active().
+ *
+ * @return string|false
+ */
+function digispot_other_seo_plugin_active() {
+	$active = digispot_other_seo_plugins_active();
+	return $active ? $active[0] : false;
+}
+
+/**
+ * Merge new robots directives into a stored robots meta value.
+ *
+ * $set goes first; every stored directive not in $covered (compared
+ * case-insensitively) is kept after it, so an edit that only changes
+ * index/follow leaves max-snippet, noarchive and the like alone.
+ *
+ * @param string   $stored  Stored `_digispot_meta_robots` value (comma list).
+ * @param string[] $set     Directives to write.
+ * @param string[] $covered Lowercase directives the caller owns and replaces.
+ * @return string Comma-separated robots value.
+ */
+function digispot_merge_robots( $stored, array $set, array $covered ): string {
+	$extra = array_filter(
+		array_map( 'trim', explode( ',', (string) $stored ) ),
+		function ( $directive ) use ( $covered ) {
+			return '' !== $directive && ! in_array( strtolower( $directive ), $covered, true );
+		}
+	);
+	return implode( ',', array_merge( $set, $extra ) );
 }

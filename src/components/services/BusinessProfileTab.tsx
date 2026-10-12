@@ -3,11 +3,11 @@ import { MapPin, RefreshCw, Database, AlertCircle, Calendar } from 'lucide-react
 import { useServiceConnection } from '../../hooks/useServiceConnection';
 import { useSyncManager } from '../../hooks/useSyncManager';
 import * as googleApi from '../../api/googleApi';
-import TimePeriodSelector, { type TimePeriod } from '../TimePeriodSelector';
 import BusinessMetricsCards from '../gbp-widgets/BusinessMetricsCards';
 import ReputationCard from '../gbp-widgets/ReputationCard';
 import TopQueriesTable from '../gbp-widgets/TopQueriesTable';
 import { ServiceTabSkeleton } from '../ui/skeleton';
+import { AppSelect } from '../ui/app-select';
 
 const BusinessProfileTab: React.FC = () => {
   const { connected, needsReconnect, loading, checking, error: connectionError, properties, selectedProperty, connect, disconnect, selectProperty, clearError } =
@@ -190,35 +190,33 @@ const BusinessProfileTab: React.FC = () => {
         <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-3">
           {/* Left: Location Selector */}
           <div className="flex-1">
-            <label className="block text-xs text-gray-500 mb-1">Business Location</label>
-            <select
+            <label htmlFor="gbp-business-location" className="block text-xs text-gray-500 mb-1">Business Location</label>
+            <AppSelect
+              id="gbp-business-location"
               value={selectedProperty}
-              onChange={(e) => handlePropertyChange(e.target.value)}
+              onChange={(v) => handlePropertyChange(v)}
               disabled={loading || syncing}
-              className="w-full text-sm border-gray-300 rounded-md focus:ring-green-500 focus:border-green-500 disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {properties.map((loc: any) => (
-                <option key={loc.name} value={loc.name}>
-                  {loc.accountName || loc.title || loc.name}
-                </option>
-              ))}
-            </select>
+              options={properties.map((loc: any) => ({
+                value: loc.name,
+                label: loc.accountName || loc.title || loc.name,
+              }))}
+            />
           </div>
 
           {/* Right: Data Controls (Time Period + Sync) */}
           <div className="flex items-center gap-3">
             <div className="flex items-center space-x-2">
               <Calendar size={16} className="text-gray-500" />
-              <select
+              <AppSelect
                 value={timePeriod}
-                onChange={(e) => setTimePeriod(e.target.value as '7d' | '30d')}
-                className="text-sm border border-gray-300 rounded-md px-3 py-1.5 bg-white
-                           hover:border-gray-400 focus:outline-none focus:ring-2
-                           focus:ring-blue-500 focus:border-transparent transition-all"
-              >
-                <option value="7d">Last 7 days</option>
-                <option value="30d">Last 30 days</option>
-              </select>
+                onChange={(v) => setTimePeriod(v as '7d' | '30d')}
+                className="w-auto min-w-[9rem]"
+                aria-label="Time period"
+                options={[
+                  { value: '7d', label: 'Last 7 days' },
+                  { value: '30d', label: 'Last 30 days' },
+                ]}
+              />
             </div>
             {selectedProperty && (
               shouldHideSyncButton ? (

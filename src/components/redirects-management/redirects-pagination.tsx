@@ -2,6 +2,8 @@
 
 import { Button } from "../ui/button"
 import { ChevronLeft, ChevronRight, MoreHorizontal } from "lucide-react"
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface RedirectsPaginationProps {
   currentPage: number
@@ -42,15 +44,12 @@ export function RedirectsPagination({ currentPage, totalPages, totalItems, onPag
   const endItem = Math.min(currentPage * 10, totalItems)
 
   return (
-    <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white p-4">
+    <div className="flex items-center justify-between bg-white border border-gray-200 rounded-card shadow-card p-4">
         <div className="flex items-center gap-1.5 text-sm text-gray-600">
-          <span>Showing</span>
-          <span className="font-semibold text-gray-900">{startItem}</span>
-          <span>to</span>
-          <span className="font-semibold text-gray-900">{endItem}</span>
-          <span>of</span>
-          <span className="font-semibold text-gray-900">{totalItems}</span>
-          <span>results</span>
+          {interpolate(
+            sprintf(_x('Showing <b>%1$s</b> to <b>%2$s</b> of <b>%3$s</b> results', '%1$s: first row shown, %2$s: last row shown, %3$s: total rows', 'digispot-ai'), startItem, endItem, totalItems),
+            { b: (c) => <span className="font-semibold text-gray-900">{c}</span> },
+          )}
         </div>
 
         <div className="flex items-center gap-1">

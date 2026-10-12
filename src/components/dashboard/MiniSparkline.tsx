@@ -1,4 +1,3 @@
-import React from 'react';
 
 /** Tiny SVG sparkline for dashboard KPI cards. */
 export default function MiniSparkline({

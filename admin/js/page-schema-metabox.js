@@ -55,7 +55,8 @@
 					$('textarea[name="digispot_schema_json"]').val(formatted);
 				})
 				.fail(function (xhr) {
-					var message = (xhr.responseJSON && xhr.responseJSON.message) || 'Failed to generate schema preview.';
+					var i18n = (window.digispotPageSchema && window.digispotPageSchema.i18n) || {};
+					var message = (xhr.responseJSON && xhr.responseJSON.message) || i18n.previewFailed;
 					window.alert(message);
 				})
 				.always(function () {

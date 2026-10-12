@@ -1,0 +1,28 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/toc",
+	"title": "Table of Contents",
+	"category": "text",
+	"icon": "list-view",
+	"description": "Links to the headings on this page, built automatically and kept up to date.",
+	"keywords": [ "toc", "table of contents", "contents", "headings", "jump links" ],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"title": { "type": "string", "default": "" },
+		"levels": { "type": "array", "default": [ 2, 3 ] },
+		"ordered": { "type": "boolean", "default": false },
+		"collapsible": { "type": "boolean", "default": false }
+	},
+	"supports": {
+		"html": false,
+		"multiple": false,
+		"anchor": true,
+		"align": [ "wide", "full" ],
+		"color": { "text": true, "background": true, "link": true },
+		"spacing": { "margin": true, "padding": true },
+		"typography": { "fontSize": true }
+	},
+	"editorScript": "file:./index.js",
+	"style": "file:./style.css"
+}

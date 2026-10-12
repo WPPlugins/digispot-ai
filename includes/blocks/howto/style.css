@@ -1,0 +1,5 @@
+.wp-block-digispot-howto .digispot-howto__time { font-size: .9em; opacity: .8; }
+.wp-block-digispot-howto .digispot-howto__steps { padding-left: 1.4em; }
+.wp-block-digispot-howto .digispot-howto__step { margin-bottom: 1em; }
+.wp-block-digispot-howto .digispot-howto__step-name { margin: 0 0 .3em; }
+.wp-block-digispot-howto .digispot-howto__step-text > :last-child { margin-bottom: 0; }

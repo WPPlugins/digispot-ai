@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react"
 import { Input } from "../ui/input"
 import { Label } from "../ui/label"
+import { AppSelect } from "../ui/app-select"
 import { Textarea } from "../ui/textarea"
 import { Button } from "../ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "../ui/card"
@@ -19,7 +20,10 @@ import {
 } from "lucide-react"
 import { SchemaViewer } from "./schema-views/SchemaViewer"
 import type { SiteSettingsProps } from "./types"
-import { getAPIBase, getDefaultHeaders } from "../../api/apiConfig"
+import { localSeoApi } from "../../api/localSeoApi"
+import { saveSiteSchemaConfig } from "../../api/siteSettingsApi"
+import { __ } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface LocalSEOProfile {
   id: number
@@ -40,7 +44,6 @@ interface SchemaMarkupProps extends SiteSettingsProps {
 
 export function SchemaMarkup({
   formData,
-  onInputChange,
   onSubmit,
   onSubmitImported,
   onEdit,
@@ -67,23 +70,12 @@ export function SchemaMarkup({
   useEffect(() => {
     const loadProfiles = async () => {
       try {
-        const response = await fetch(`${getAPIBase()}/local-seo`, {
-          headers: getDefaultHeaders(),
-        })
-        if (response.ok) {
-          const payload = await response.json()
-          // API returns { success, data, count } — not a bare array.
-          const profiles = Array.isArray(payload)
-            ? payload
-            : Array.isArray(payload?.data)
-              ? payload.data
-              : []
-          setLocalSeoProfiles(profiles)
+        const profiles = (await localSeoApi.get()) as unknown as Array<LocalSEOProfile & { isSiteSchema?: boolean }>
+        setLocalSeoProfiles(profiles)
 
-          const siteSchemaProfile = profiles.find((p: { isSiteSchema?: boolean }) => p.isSiteSchema)
-          if (siteSchemaProfile) {
-            setSelectedProfileId(siteSchemaProfile.id)
-          }
+        const siteSchemaProfile = profiles.find((p) => p.isSiteSchema)
+        if (siteSchemaProfile) {
+          setSelectedProfileId(siteSchemaProfile.id)
         }
       } catch (error) {
         console.error('Failed to load Local SEO profiles:', error)
@@ -126,37 +118,28 @@ export function SchemaMarkup({
           if (success) {
             setSaveSuccess(true)
           } else {
-            setJsonError("Failed to save imported schema")
-            setSaveError("Could not save imported schema. Try again.")
+            setJsonError(__('Failed to save imported schema', 'digispot-ai'))
+            setSaveError(__('Could not save imported schema. Try again.', 'digispot-ai'))
           }
           setLoading(false)
           return
         } catch (error) {
-          setJsonError("Invalid JSON format")
-          setSaveError("Invalid JSON format")
+          setJsonError(__('Invalid JSON format', 'digispot-ai'))
+          setSaveError(__('Invalid JSON format', 'digispot-ai'))
           setLoading(false)
           return
         }
       }
 
       // Save schema configuration
-      const response = await fetch(`${getAPIBase()}/schema/site`, {
-        method: 'POST',
-        headers: getDefaultHeaders(),
-        body: JSON.stringify(schemaData),
-      })
-
-      if (response.ok) {
-        setSaveSuccess(true)
-        // Best-effort sync of site_level_schema / submitted flag — digispot_schema_config
-        // (this POST) is the live renderer source of truth.
-        await onSubmit()
-      } else {
-        throw new Error('Failed to save schema')
-      }
+      await saveSiteSchemaConfig(schemaData)
+      setSaveSuccess(true)
+      // Best-effort sync of site_level_schema / submitted flag — digispot_schema_config
+      // (this POST) is the live renderer source of truth.
+      await onSubmit()
     } catch (error) {
       console.error('Save error:', error)
-      setSaveError('Failed to save schema configuration. Try again.')
+      setSaveError(__('Failed to save schema configuration. Try again.', 'digispot-ai'))
     } finally {
       setLoading(false)
     }
@@ -171,12 +154,12 @@ export function SchemaMarkup({
       {/* Header */}
       <div className="mb-8">
         <div className="flex items-center gap-3 mb-2">
-          <div className="p-3 bg-gradient-to-br from-blue-600 to-brand-600 rounded-xl shadow-lg">
-            <Code2 className="h-6 w-6 text-white" />
+          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-brand-50 text-brand-600">
+            <Code2 className="h-4 w-4" />
           </div>
           <div>
-            <h2 className="text-2xl font-bold text-gray-900">Schema Markup</h2>
-            <p className="text-gray-600">Choose how you'd like to create your structured data</p>
+            <h2 className="text-base font-semibold text-gray-900">{__('Schema Markup', 'digispot-ai')}</h2>
+            <p className="text-xs text-gray-500 mt-0.5">{__('Choose how you\'d like to create your structured data', 'digispot-ai')}</p>
           </div>
         </div>
       </div>
@@ -184,9 +167,9 @@ export function SchemaMarkup({
       {/* Source Selection */}
       <Card className="border-2">
         <CardHeader>
-          <CardTitle>Select Schema Source</CardTitle>
+          <CardTitle>{__('Select Schema Source', 'digispot-ai')}</CardTitle>
           <CardDescription>
-            Choose the method that best fits your business type and needs
+            {__('Choose the method that best fits your business type and needs', 'digispot-ai')}
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -210,32 +193,32 @@ export function SchemaMarkup({
                 <div className="flex items-center gap-2 mb-2">
                   <Link2 className="h-5 w-5 text-brand-600" />
                   <h3 className="font-semibold text-gray-900">
-                    Use Local SEO Profile <span className="text-brand-600">(Recommended)</span>
+                    {interpolate(__('Use Local SEO Profile <span>(Recommended)</span>', 'digispot-ai'), { span: (c) => <span className="text-brand-600">{c}</span> })}
                   </h3>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
-                  Link to an existing Local SEO business profile. Perfect for businesses with physical locations.
+                  {__('Link to an existing Local SEO business profile. Perfect for businesses with physical locations.', 'digispot-ai')}
                 </p>
 
                 {schemaSource === 'local-seo' && (
                   <div className="mt-4 space-y-3">
                     {localSeoProfiles.length > 0 ? (
                       <>
-                        <Label className="text-sm font-medium">Select Profile</Label>
-                        <select
-                          value={selectedProfileId || ''}
-                          onChange={(e) => setSelectedProfileId(Number(e.target.value))}
-                          className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
-                        >
-                          <option value="">-- Select a profile --</option>
-                          {localSeoProfiles.map((profile) => (
-                            <option key={profile.id} value={profile.id}>
-                              {profile.businessName} - {profile.city}, {profile.stateProvince}
-                            </option>
-                          ))}
-                        </select>
+                        <Label htmlFor="schema-local-seo-profile" className="text-sm font-medium">{__('Select Profile', 'digispot-ai')}</Label>
+                        <AppSelect
+                          id="schema-local-seo-profile"
+                          value={selectedProfileId ? String(selectedProfileId) : ''}
+                          onChange={(v) => setSelectedProfileId(Number(v))}
+                          options={[
+                            { value: '', label: __('-- Select a profile --', 'digispot-ai') },
+                            ...localSeoProfiles.map((profile) => ({
+                              value: String(profile.id),
+                              label: `${profile.businessName} - ${profile.city}, ${profile.stateProvince}`,
+                            })),
+                          ]}
+                        />
                         <p className="text-xs text-gray-500">
-                          The selected profile's data will be used for your site-wide schema markup
+                          {__('The selected profile\'s data will be used for your site-wide schema markup', 'digispot-ai')}
                         </p>
                       </>
                     ) : (
@@ -243,16 +226,16 @@ export function SchemaMarkup({
                         <div className="flex items-start gap-2">
                           <AlertCircle className="h-5 w-5 text-amber-600 flex-shrink-0 mt-0.5" />
                           <div>
-                            <p className="text-sm font-medium text-amber-900">No Local SEO profiles found</p>
+                            <p className="text-sm font-medium text-amber-900">{__('No Local SEO profiles found', 'digispot-ai')}</p>
                             <p className="text-xs text-amber-700 mt-1">
-                              Create a Local SEO profile first, then come back here to link it.
+                              {__('Create a Local SEO profile first, then come back here to link it.', 'digispot-ai')}
                             </p>
                             <a
                               href="?page=digispot-ai-local-seo"
                               className="inline-flex items-center gap-1 text-xs text-amber-800 font-medium mt-2 hover:underline"
                             >
                               <MapPin className="h-3 w-3" />
-                              Go to Local SEO
+                              {__('Go to Local SEO', 'digispot-ai')}
                               <ExternalLink className="h-3 w-3" />
                             </a>
                           </div>
@@ -284,53 +267,55 @@ export function SchemaMarkup({
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-2">
                   <Building className="h-5 w-5 text-brand-600" />
-                  <h3 className="font-semibold text-gray-900">Manual Organization Schema</h3>
+                  <h3 className="font-semibold text-gray-900">{__('Manual Organization Schema', 'digispot-ai')}</h3>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
-                  Enter basic organization details manually. Ideal for online-only businesses, SaaS, or e-commerce.
+                  {__('Enter basic organization details manually. Ideal for online-only businesses, SaaS, or e-commerce.', 'digispot-ai')}
                 </p>
 
                 {schemaSource === 'manual' && (
                   <div className="mt-4 space-y-4">
                     <div>
-                      <Label className="text-sm font-medium">Organization Name *</Label>
+                      <Label className="text-sm font-medium">{__('Organization Name *', 'digispot-ai')}</Label>
                       <Input
                         value={manualOrgName}
                         onChange={(e) => setManualOrgName(e.target.value)}
-                        placeholder="e.g., Acme Corporation"
+                        placeholder={__('e.g., Acme Corporation', 'digispot-ai')}
                         className="mt-1"
                       />
                     </div>
 
                     <div>
-                      <Label className="text-sm font-medium">Organization Type</Label>
-                      <select
+                      <Label htmlFor="schema-manual-org-type" className="text-sm font-medium">{__('Organization Type', 'digispot-ai')}</Label>
+                      <AppSelect
+                        id="schema-manual-org-type"
                         value={manualOrgType}
-                        onChange={(e) => setManualOrgType(e.target.value)}
-                        className="w-full mt-1 px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-brand-500 focus:border-brand-500"
-                      >
-                        <option value="Organization">Organization</option>
-                        <option value="Corporation">Corporation</option>
-                        <option value="NGO">Non-Profit (NGO)</option>
-                        <option value="GovernmentOrganization">Government Organization</option>
-                        <option value="EducationalOrganization">Educational Organization</option>
-                        <option value="SportsOrganization">Sports Organization</option>
-                      </select>
+                        onChange={(v) => setManualOrgType(v)}
+                        className="mt-1"
+                        options={[
+                          { value: 'Organization', label: __('Organization', 'digispot-ai') },
+                          { value: 'Corporation', label: __('Corporation', 'digispot-ai') },
+                          { value: 'NGO', label: __('Non-Profit (NGO)', 'digispot-ai') },
+                          { value: 'GovernmentOrganization', label: __('Government Organization', 'digispot-ai') },
+                          { value: 'EducationalOrganization', label: __('Educational Organization', 'digispot-ai') },
+                          { value: 'SportsOrganization', label: __('Sports Organization', 'digispot-ai') },
+                        ]}
+                      />
                     </div>
 
                     <div>
-                      <Label className="text-sm font-medium">Description</Label>
+                      <Label className="text-sm font-medium">{__('Description', 'digispot-ai')}</Label>
                       <Textarea
                         value={manualDescription}
                         onChange={(e) => setManualDescription(e.target.value)}
-                        placeholder="Brief description of your organization..."
+                        placeholder={__('Brief description of your organization...', 'digispot-ai')}
                         className="mt-1"
                         rows={3}
                       />
                     </div>
 
                     <p className="text-xs text-gray-500">
-                      Logo and social profiles will be automatically included from Basic Site Info and Social Media sections.
+                      {__('Logo and social profiles will be automatically included from Basic Site Info and Social Media sections.', 'digispot-ai')}
                     </p>
                   </div>
                 )}
@@ -357,27 +342,22 @@ export function SchemaMarkup({
               <div className="flex-1">
                 <div className="flex items-center gap-2 mb-2">
                   <Upload className="h-5 w-5 text-emerald-600" />
-                  <h3 className="font-semibold text-gray-900">Import Existing JSON-LD</h3>
+                  <h3 className="font-semibold text-gray-900">{__('Import Existing JSON-LD', 'digispot-ai')}</h3>
                 </div>
                 <p className="text-sm text-gray-600 mb-3">
-                  Already have a JSON-LD schema? Paste it here and we'll use it exactly as provided.
+                  {__('Already have a JSON-LD schema? Paste it here and we\'ll use it exactly as provided.', 'digispot-ai')}
                 </p>
 
                 {schemaSource === 'import' && (
                   <div className="mt-4 space-y-3">
-                    <Label className="text-sm font-medium">JSON-LD Schema Code</Label>
+                    <Label className="text-sm font-medium">{__('JSON-LD Schema Code', 'digispot-ai')}</Label>
                     <Textarea
                       value={importedJson}
                       onChange={(e) => {
                         setImportedJson(e.target.value)
                         setJsonError("")
                       }}
-                      placeholder={`{
-  "@context": "https://schema.org",
-  "@type": "Organization",
-  "name": "Your Organization",
-  "url": "https://example.com"
-}`}
+                      placeholder={__('{\n  "@context": "https://schema.org",\n  "@type": "Organization",\n  "name": "Your Organization",\n  "url": "https://example.com"\n}', 'digispot-ai')}
                       className="mt-1 font-mono text-xs"
                       rows={10}
                     />
@@ -403,7 +383,7 @@ export function SchemaMarkup({
           className="flex items-center gap-2"
         >
           <Eye className="h-4 w-4" />
-          {showPreview ? 'Hide' : 'Show'} Preview
+          {showPreview ? __('Hide', 'digispot-ai') : __('Show', 'digispot-ai')} {__('Preview', 'digispot-ai')}
         </Button>
 
         <Button
@@ -412,11 +392,11 @@ export function SchemaMarkup({
           className="flex items-center gap-2 bg-brand-500 text-white hover:text-white focus:text-white active:text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 disabled:opacity-50"
         >
           {loading || isSaving ? (
-            <>Saving…</>
+            <>{__('Saving…', 'digispot-ai')}</>
           ) : (
             <>
               <CheckCircle2 className="h-4 w-4" />
-              Save Schema Configuration
+              {__('Save Schema Configuration', 'digispot-ai')}
             </>
           )}
         </Button>
@@ -428,7 +408,7 @@ export function SchemaMarkup({
           <div className="flex items-center gap-2">
             <CheckCircle2 className="h-5 w-5 text-green-600" />
             <p className="text-sm font-medium text-green-900">
-              Schema configuration saved successfully!
+              {__('Schema configuration saved successfully!', 'digispot-ai')}
             </p>
           </div>
         </div>
@@ -449,15 +429,15 @@ export function SchemaMarkup({
           <CardHeader>
             <CardTitle className="flex items-center gap-2">
               <Eye className="h-5 w-5" />
-              Schema Preview
+              {__('Schema Preview', 'digispot-ai')}
             </CardTitle>
             <CardDescription>
-              This is how your schema will appear to search engines
+              {__('This is how your schema will appear to search engines', 'digispot-ai')}
             </CardDescription>
           </CardHeader>
           <CardContent>
             <pre className="bg-gray-50 p-4 rounded-lg text-xs overflow-auto max-h-96">
-              {schemaSource === 'import' ? importedJson : "Schema preview will be generated after saving"}
+              {schemaSource === 'import' ? importedJson : __('Schema preview will be generated after saving', 'digispot-ai')}
             </pre>
           </CardContent>
         </Card>

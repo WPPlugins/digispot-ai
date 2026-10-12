@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Sparkles, Loader, XCircle } from 'lucide-react';
-import AIActionModal, { type AIActionItem } from '../AIActionModal';
-import { getAPIBase, getDefaultHeaders } from '../../api/apiConfig';
-import { readApiErrorMessage, toUserApiMessage } from '../../api/apiErrors';
+import AIActionModal, { type AIActionItem, type ApplyOutcome } from '../AIActionModal';
+import { verificationFromUpdate } from '../../api/headCompatApi';
+import { verificationSummaryText } from '../../lib/fixVerification';
+import { toUserApiMessage } from '../../api/apiErrors';
+import { getPagesByIssue } from '../../api/seoIssuesApi';
+import { getPageMeta, newChangeBatch, updateContent } from '../../api/pageContentApi';
 import {
   AI_FIXABLE_CHECKERS,
   buildAiFixVariables,
@@ -12,6 +15,7 @@ import {
   type IssueEvidenceData,
   type PageEnrichment,
 } from '../../lib/ai-fix-checkers';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
 
 interface Issue {
   checker_id: string;
@@ -61,7 +65,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
 
     const load = async () => {
       if (!aiConfig) {
-        setError(`"${issue.checker_name}" is not AI-fixable yet. Use Quick Edit or open the page editor.`);
+        setError(sprintf(_x('"%s" is not AI-fixable yet. Use Quick Edit or open the page editor.', '%s: checker name', 'digispot-ai'), issue.checker_name));
         setLoading(false);
         return;
       }
@@ -69,15 +73,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
       try {
         setLoading(true);
         setError(null);
-        const severityParam = issue.severity ? `&severity=${encodeURIComponent(issue.severity)}` : '';
-        const response = await fetch(
-          `${getAPIBase()}/seo-audit/pages/by-issue?checker_id=${encodeURIComponent(issue.checker_id)}${severityParam}&per_page=100`,
-          { headers: getDefaultHeaders() },
-        );
-        if (!response.ok) {
-          throw new Error(await readApiErrorMessage(response, 'ai-fix'));
-        }
-        const data = await response.json();
+        const data = await getPagesByIssue<{ items?: AffectedPage[] }>(issue.checker_id, { severity: issue.severity || undefined, perPage: 100 });
         const items: AffectedPage[] = (data.items || [])
           .slice(0, 25)
           .filter((page: AffectedPage) => getAiFixCapability(issue.checker_id, page).canFix);
@@ -90,7 +86,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
           setError(
             capability.canFix === false
               ? capability.userHint
-              : 'No AI-fixable pages found for this issue.'
+              : __('No AI-fixable pages found for this issue.', 'digispot-ai')
           );
           setLoading(false);
           return;
@@ -100,13 +96,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
         await Promise.all(
           items.map(async (page) => {
             try {
-              const postType = encodeURIComponent(page.post_type || 'page');
-              const metaRes = await fetch(`${getAPIBase()}/meta/${postType}/${page.id}`, {
-                headers: getDefaultHeaders(),
-              });
-              if (metaRes.ok) {
-                enriched[page.id] = await metaRes.json();
-              }
+              enriched[page.id] = await getPageMeta<PageEnrichment>(page.post_type || 'page', page.id);
             } catch {
               /* keep going with empty enrichment */
             }
@@ -132,11 +122,16 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
     };
   }, [issue.checker_id, issue.severity, issue.checker_name, aiConfig]);
 
-  const handleApply = async (results: Array<{ id: number | string; value: string }>) => {
+  const handleApply = async (
+    results: Array<{ id: number | string; value: string }>,
+  ): Promise<ApplyOutcome[] | void> => {
     if (!aiConfig) return;
     setApplying(true);
     try {
+      const outcomes: ApplyOutcome[] = [];
       let succeeded = 0;
+      // One change-history batch for the whole run: "Undo all" reverts it.
+      const changeBatch = newChangeBatch();
       let failed = 0;
       let skipped = 0;
 
@@ -155,46 +150,50 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
             continue;
           }
 
-          const response = await fetch(`${getAPIBase()}/update-content`, {
-            method: 'POST',
-            headers: getDefaultHeaders(),
-            body: JSON.stringify({
-              id: result.id,
-              type: page?.post_type || 'page',
-              changes: buildUpdateChanges(aiConfig.field, result.value),
-            }),
+          const json = await updateContent({
+            id: result.id,
+            type: page?.post_type || 'page',
+            changes: buildUpdateChanges(aiConfig.field, result.value),
+            change_source: 'ai',
+            change_batch: changeBatch,
           });
-          if (!response.ok) {
-            throw new Error(await readApiErrorMessage(response, 'ai-fix'));
-          }
+          outcomes.push({ id: result.id, status: 'success', verification: verificationFromUpdate(json) });
           succeeded++;
-        } catch {
+        } catch (err) {
+          outcomes.push({ id: result.id, status: 'failed', error: err instanceof Error ? err.message : __('Update failed', 'digispot-ai') });
           failed++;
         }
       }
+      const liveSummary = verificationSummaryText(outcomes.map((o) => o.verification));
 
       if (succeeded === 0 && failed === 0) {
         onNotify?.({
           variant: 'warning',
-          title: 'Nothing to apply',
+          title: __('Nothing to apply', 'digispot-ai'),
           message: skipped
-            ? 'AI suggestions matched current values — no pages were updated.'
-            : 'No suggestions were applied.',
+            ? __('AI suggestions matched current values — no pages were updated.', 'digispot-ai')
+            : __('No suggestions were applied.', 'digispot-ai'),
         });
       } else if (failed === 0) {
         onNotify?.({
           variant: 'success',
-          title: 'AI fixes applied',
-          message: `Updated ${succeeded} page${succeeded === 1 ? '' : 's'} with AI suggestions.`,
+          title: __('AI fixes applied', 'digispot-ai'),
+          message: liveSummary
+            ? sprintf(_nx('Updated %1$s page · %2$s.', 'Updated %1$s pages · %2$s.', succeeded, '%1$s: number of pages, %2$s: summary of what changed', 'digispot-ai'), succeeded, liveSummary)
+            : sprintf(_nx('Updated %s page with AI suggestions.', 'Updated %s pages with AI suggestions.', succeeded, '%s: number of pages', 'digispot-ai'), succeeded),
         });
       } else {
         onNotify?.({
           variant: 'warning',
-          title: 'Partial success',
-          message: `Updated ${succeeded} page(s); ${failed} failed.`,
+          title: __('Partial success', 'digispot-ai'),
+          message: sprintf(_x('Updated %1$s page(s)%2$s; %3$s failed.', '%1$s: succeeded, %2$s: live summary, %3$s: failed', 'digispot-ai'), succeeded, liveSummary ? ` · ${liveSummary}` : '', failed),
         });
       }
       onComplete();
+      // Show the live check per page; the modal's Done button closes it.
+      if (succeeded > 0) {
+        return outcomes;
+      }
       onClose();
     } finally {
       setApplying(false);
@@ -206,7 +205,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
       <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50">
         <div className="bg-white rounded-lg p-8 shadow-lg">
           <Loader className="w-8 h-8 animate-spin text-brand-500 mx-auto" />
-          <p className="mt-4 text-gray-600 text-sm">Loading affected pages…</p>
+          <p className="mt-4 text-gray-600 text-sm">{__('Loading affected pages…', 'digispot-ai')}</p>
         </div>
       </div>
     );
@@ -219,14 +218,14 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
           <div className="flex items-start gap-3">
             <XCircle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
             <div>
-              <h3 className="font-semibold text-gray-900">AI Fix unavailable</h3>
-              <p className="text-sm text-gray-600 mt-1">{error || 'This issue type cannot be fixed with AI yet.'}</p>
+              <h3 className="font-semibold text-gray-900">{__('AI Fix unavailable', 'digispot-ai')}</h3>
+              <p className="text-sm text-gray-600 mt-1">{error || __('This issue type cannot be fixed with AI yet.', 'digispot-ai')}</p>
               <button
                 type="button"
                 onClick={onClose}
                 className="mt-4 px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50"
               >
-                Close
+                {__('Close', 'digispot-ai')}
               </button>
             </div>
           </div>
@@ -240,13 +239,13 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
       <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
         <div className="bg-white rounded-lg max-w-md w-full p-6 shadow-lg text-center">
           <Sparkles className="w-8 h-8 text-brand-600 mx-auto mb-3" />
-          <p className="text-sm text-gray-700">No affected pages found for this issue.</p>
+          <p className="text-sm text-gray-700">{__('No affected pages found for this issue.', 'digispot-ai')}</p>
           <button
             type="button"
             onClick={onClose}
             className="mt-4 px-4 py-2 text-sm font-medium rounded-lg border border-gray-300 hover:bg-gray-50"
           >
-            Close
+            {__('Close', 'digispot-ai')}
           </button>
         </div>
       </div>
@@ -259,7 +258,7 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
         <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-[60]">
           <div className="bg-white rounded-lg p-6 shadow-lg text-center">
             <Loader className="w-8 h-8 animate-spin text-brand-600 mx-auto" />
-            <p className="mt-3 text-sm text-gray-700">Applying AI fixes…</p>
+            <p className="mt-3 text-sm text-gray-700">{__('Applying AI fixes…', 'digispot-ai')}</p>
           </div>
         </div>
       )}
@@ -273,8 +272,8 @@ const AIBulkFixModal: React.FC<AIBulkFixModalProps> = ({ issue, onClose, onCompl
             }
           }}
           templateId={aiConfig.templateId}
-          title={`AI Fix: ${issue.checker_name}`}
-          description={`Generate and preview fixes for up to ${pages.length} affected page(s).`}
+          title={sprintf(_x('AI Fix: %s', '%s: checker name', 'digispot-ai'), issue.checker_name)}
+          description={sprintf(_x('Generate and preview fixes for up to %s affected page(s).', '%s: pages count', 'digispot-ai'), pages.length)}
           items={pages.map((page): AIActionItem => {
             const siblingTitles = pages.map((p) => p.title);
             const capability = getAiFixCapability(issue.checker_id, page);

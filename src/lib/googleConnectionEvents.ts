@@ -1,3 +1,5 @@
+import { clearSharedGets } from '../api/sharedGet';
+
 /** Fired after Google Search Console / Analytics / GBP connect or disconnect. */
 export const GOOGLE_CONNECTION_CHANGED = 'digispot-google-connection-changed';
 
@@ -9,6 +11,7 @@ export type GoogleConnectionChangedDetail = {
 };
 
 export function emitGoogleConnectionChanged(detail: GoogleConnectionChangedDetail): void {
+  clearSharedGets();
   window.dispatchEvent(new CustomEvent(GOOGLE_CONNECTION_CHANGED, { detail }));
 }
 

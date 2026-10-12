@@ -25,7 +25,7 @@ class Digispot_Database_Helper {
 		if ( ! preg_match( '/^[a-zA-Z0-9_]+$/', $table_name ) ) {
 			return new WP_Error(
 				'invalid_table_name',
-				'Invalid table name: contains illegal characters',
+				__( 'Invalid table name: contains illegal characters', 'digispot-ai' ),
 				array( 'table' => $table_name )
 			);
 		}
@@ -34,7 +34,7 @@ class Digispot_Database_Helper {
 		if ( strlen( $table_name ) > 64 ) {
 			return new WP_Error(
 				'table_name_too_long',
-				'Table name exceeds 64 character limit',
+				__( 'Table name exceeds 64 character limit', 'digispot-ai' ),
 				array( 'table' => $table_name, 'length' => strlen( $table_name ) )
 			);
 		}
@@ -186,5 +186,87 @@ class Digispot_Database_Helper {
 		);
 
 		return $result === $validated_table;
+	}
+
+	/**
+	 * dbDelta() one CREATE TABLE and confirm the table exists. MySQL 5.6 and
+	 * MariaDB 10.0/10.1 (COMPACT rows, no large index prefix) refuse an index
+	 * over 767 bytes, which a utf8mb4 VARCHAR(500) key is; then the table is
+	 * created again with prefix lengths that fit. Newer servers never take
+	 * the second path, so their schema is unchanged.
+	 *
+	 * @param string $sql One CREATE TABLE statement.
+	 * @return bool The table exists.
+	 */
+	public static function delta( $sql ) {
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta( $sql );
+		if ( ! preg_match( '/CREATE\s+TABLE\s+`?([A-Za-z0-9_$]+)`?/i', $sql, $m ) ) {
+			return true;
+		}
+		if ( self::table_exists( $m[1] ) ) {
+			return true;
+		}
+		$short = self::short_index_sql( $sql );
+		if ( $short !== $sql ) {
+			dbDelta( $short );
+		}
+		$ok = self::table_exists( $m[1] );
+		if ( ! $ok && class_exists( 'Digispot_Logger' ) ) {
+			global $wpdb;
+			Digispot_Logger::error( 'Could not create table ' . $m[1], array( 'error' => $wpdb->last_error ) );
+		}
+		return $ok;
+	}
+
+	/**
+	 * The same CREATE TABLE with prefix lengths on long VARCHAR index columns,
+	 * so each index stays within 767 bytes at 4 bytes per character.
+	 *
+	 * @param string $sql CREATE TABLE statement.
+	 * @return string
+	 */
+	public static function short_index_sql( $sql ) {
+		preg_match_all( '/^\s*`?(\w+)`?\s+varchar\s*\((\d+)\)/im', $sql, $cols, PREG_SET_ORDER );
+		$len = array();
+		foreach ( $cols as $c ) {
+			$len[ strtolower( $c[1] ) ] = (int) $c[2];
+		}
+		if ( ! $len || max( $len ) <= 191 ) {
+			return $sql;
+		}
+		return (string) preg_replace_callback(
+			'/^(\s*(?:UNIQUE\s+)?KEY\s+`?\w+`?\s*)\(([^()]*)\)/im',
+			static function ( $k ) use ( $len ) {
+				$parts = array_map( 'trim', explode( ',', $k[2] ) );
+				$names = array_map(
+					static function ( $p ) {
+						return strtolower( trim( $p, '` ' ) );
+					},
+					$parts
+				);
+				$short = 0;
+				$long  = 0;
+				foreach ( $names as $n ) {
+					if ( isset( $len[ $n ] ) && $len[ $n ] > 191 ) {
+						++$long;
+					} elseif ( isset( $len[ $n ] ) ) {
+						$short += $len[ $n ];
+					}
+				}
+				if ( ! $long ) {
+					return $k[0];
+				}
+				// 767 bytes / 4 = 191 characters, less a few bytes for DATE/INT columns.
+				$each = max( 32, (int) floor( ( 187 - $short ) / $long ) );
+				foreach ( $names as $i => $n ) {
+					if ( isset( $len[ $n ] ) && $len[ $n ] > 191 ) {
+						$parts[ $i ] = $parts[ $i ] . '(' . $each . ')';
+					}
+				}
+				return $k[1] . '(' . implode( ', ', $parts ) . ')';
+			},
+			$sql
+		);
 	}
 }

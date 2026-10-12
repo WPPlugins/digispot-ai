@@ -21,6 +21,9 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-database-helper.php';
 // Load run and history managers
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-run-manager.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-history-manager.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/packs.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-checker-registry.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-audit-scoring.php';
 
 class Digispot_SEO_Analyzer {
 
@@ -39,173 +42,133 @@ class Digispot_SEO_Analyzer {
 	}
 
 	/**
-	 * Load all checker class files
-	 */
-	private function load_checker_classes() {
-		$checkers_dir = DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/checkers/';
-
-		// All 27 checker files: Meta(7) + Content(8) + Technical(9) + Readability(3)
-		$checker_files = array(
-			// Meta checkers (7)
-			'class-checker-meta-title.php',
-			'class-checker-meta-description.php',
-			'class-checker-canonical.php',
-			'class-checker-meta-robots.php',
-			'class-checker-og-tags.php',
-			'class-checker-twitter-cards.php',
-			'class-checker-focus-keyword.php',
-			// Content checkers (8)
-			'class-checker-h1-tag.php',
-			'class-checker-heading-structure.php',
-			'class-checker-word-count.php',
-			'class-checker-keyword-usage.php',
-			'class-checker-keyword-density.php',
-			'class-checker-images.php',
-			'class-checker-internal-links.php',
-			'class-checker-external-links.php',
-			// Technical checkers (8)
-			'class-checker-https.php',
-			'class-checker-mobile-friendly.php',
-			'class-checker-sitemap.php',
-			'class-checker-url-structure.php',
-			'class-checker-schema-markup.php',
-			'class-checker-analytics-setup.php',
-			'class-checker-broken-links.php',
-			'class-checker-page-speed.php',
-			'class-checker-core-web-vitals.php',
-			// Readability checkers (3)
-			'class-checker-flesch-reading-ease.php',
-			'class-checker-sentence-length.php',
-			'class-checker-paragraph-length.php',
-		);
-
-		foreach ( $checker_files as $file ) {
-			$file_path = $checkers_dir . $file;
-			if ( file_exists( $file_path ) ) {
-				require_once $file_path;
-			}
-		}
-	}
-
-	/**
-	 * Register all SEO checkers
+	 * Register all SEO checkers: discovered by Digispot_Checker_Registry
+	 * (glob of includes/audit/checkers/, no more hard-coded file list), then
+	 * the digispot_register_seo_checkers hook fires exactly as before so a
+	 * third party calling register_checker() still works.
 	 */
 	private function register_checkers() {
-		// Load checker classes
-		$this->load_checker_classes();
+		$registry       = Digispot_Checker_Registry::instance();
+		$this->checkers = $registry->all();
 
-		// Meta checkers (7)
-		$this->register_checker( 'meta_title', 'Digispot_Checker_Meta_Title' );
-		$this->register_checker( 'meta_description', 'Digispot_Checker_Meta_Description' );
-		$this->register_checker( 'canonical_url', 'Digispot_Checker_Canonical' );
-		$this->register_checker( 'meta_robots', 'Digispot_Checker_Meta_Robots' );
-		$this->register_checker( 'og_tags', 'Digispot_Checker_OG_Tags' );
-		$this->register_checker( 'twitter_cards', 'Digispot_Checker_Twitter_Cards' );
-		$this->register_checker( 'focus_keyword', 'Digispot_Checker_Focus_Keyword' );
-
-		// Content checkers (8)
-		$this->register_checker( 'h1_tag', 'Digispot_Checker_H1_Tag' );
-		$this->register_checker( 'heading_structure', 'Digispot_Checker_Heading_Structure' );
-		$this->register_checker( 'word_count', 'Digispot_Checker_Word_Count' );
-		$this->register_checker( 'keyword_usage', 'Digispot_Checker_Keyword_Usage' );
-		$this->register_checker( 'keyword_density', 'Digispot_Checker_Keyword_Density' );
-		$this->register_checker( 'images', 'Digispot_Checker_Images' );
-		$this->register_checker( 'internal_links', 'Digispot_Checker_Internal_Links' );
-		$this->register_checker( 'external_links', 'Digispot_Checker_External_Links' );
-
-		// Technical checkers (9)
-		$this->register_checker( 'https', 'Digispot_Checker_HTTPS' );
-		$this->register_checker( 'mobile_friendly', 'Digispot_Checker_Mobile_Friendly' );
-		$this->register_checker( 'sitemap', 'Digispot_Checker_Sitemap' );
-		$this->register_checker( 'url_structure', 'Digispot_Checker_URL_Structure' );
-		$this->register_checker( 'schema_markup', 'Digispot_Checker_Schema_Markup' );
-		$this->register_checker( 'analytics_setup', 'Digispot_Checker_Analytics_Setup' );
-		$this->register_checker( 'broken_links', 'Digispot_Checker_Broken_Links' );
-		$this->register_checker( 'page_speed', 'Digispot_Checker_Page_Speed' );
-		$this->register_checker( 'core_web_vitals', 'Digispot_Checker_Core_Web_Vitals' );
-
-		// Readability checkers (3)
-		$this->register_checker( 'flesch_reading_ease', 'Digispot_Checker_Flesch_Reading_Ease' );
-		$this->register_checker( 'sentence_length', 'Digispot_Checker_Sentence_Length' );
-		$this->register_checker( 'paragraph_length', 'Digispot_Checker_Paragraph_Length' );
-
-		// Allow plugins to register custom checkers
+		// Allow plugins to register custom checkers.
 		do_action( 'digispot_register_seo_checkers', $this );
+
+		// Pick up anything registered during the hook above.
+		$this->checkers = $registry->all();
 	}
 
 	/**
-	 * Register a checker
+	 * Register a checker. Kept for backward compatibility with third-party
+	 * callers of the digispot_register_seo_checkers hook — forwards to the
+	 * shared registry so for_page()/for_site()/pack_of() see it too.
 	 *
 	 * @param string $id    Checker ID
 	 * @param string $class Checker class name
 	 */
 	public function register_checker( $id, $class ) {
 		if ( class_exists( $class ) ) {
-			$this->checkers[ $id ] = new $class();
+			$checker = new $class();
+			Digispot_Checker_Registry::instance()->register( $checker );
+			$this->checkers[ $id ] = $checker;
 		}
 	}
 
 	/**
 	 * Extraction confidence for a post ('high' | 'low'), computed once via any
 	 * registered checker (they share the base implementation + cached fetch).
+	 * Explicitly binds $source so the check is correct even when that checker
+	 * did not otherwise run (e.g. excluded by preview()'s $only filter).
 	 *
-	 * @param int $post_id
+	 * @param Digispot_Audit_Source $source
 	 * @return string
 	 */
-	private function get_content_confidence( $post_id ) {
+	private function get_content_confidence( Digispot_Audit_Source $source ) {
 		$checker = reset( $this->checkers );
 		if ( $checker && method_exists( $checker, 'content_confidence' ) ) {
-			return $checker->content_confidence( $post_id );
+			return $checker->with_source( $source )->content_confidence( $source->post_id() );
 		}
 		return 'high';
 	}
 
 	/**
-	 * Analyze a post
+	 * Page-eligible checkers: active pack, and (when $post_id is given)
+	 * applies_to( $post_id ). Site-scope checkers drop out once
+	 * Digispot_Site_Auditor runs them instead (Digispot_Checker_Registry::for_page()).
+	 * Used by compute()'s default iteration; preview() and instant_rules()
+	 * call get_checkers( null ) too (page-agnostic — no specific post to
+	 * check applies_to() against), not the full $this->checkers set.
 	 *
-	 * @param int    $post_id Post ID
-	 * @param string $run_id Optional run ID (will be generated if not provided)
-	 * @return bool True on success
+	 * @param int|null $post_id Pass null for a page-agnostic list (e.g. instant rules).
+	 * @return Digispot_Checker_Base[]
 	 */
-	public function analyze_post( $post_id, $run_id = null ) {
-		global $wpdb;
+	public function get_checkers( $post_id = null ) {
+		return Digispot_Checker_Registry::instance()->for_page( $post_id );
+	}
 
-		// Generate run_id if not provided (single-page analysis)
-		if ( ! $run_id ) {
-			$run_id = Digispot_SEO_Run_Manager::start_run( 1, 0, 'single' );
-		}
-
-		$post = get_post( $post_id );
-		if ( ! $post ) {
-			return false;
+	/**
+	 * Run checkers against a source and return the scored result — no writes.
+	 * Used by both analyze_post() (full audit, persisted) and preview()
+	 * (draft, never persisted).
+	 *
+	 * @param int                         $post_id Post ID.
+	 * @param Digispot_Audit_Source|null  $source  Defaults to a fresh (WordPress-reading) source.
+	 * @param string[]|null               $only    Checker ids to run; null = all registered checkers.
+	 * @return array{results:array,scores:array,grade:string,issue_counts:array,confidence:string,elapsed_ms:float}
+	 */
+	public function compute( $post_id, ?Digispot_Audit_Source $source = null, ?array $only = null ) {
+		$post_id = (int) $post_id;
+		if ( ! $source ) {
+			$source = new Digispot_Audit_Source( $post_id );
 		}
 
 		$start_time = microtime( true );
 
-		// Run all checkers
-		$results = array();
-		foreach ( $this->checkers as $id => $checker ) {
-			try {
-				$result = $checker->check( $post_id );
-				if ( $result ) {
-					$results[] = $result;
+		// Run checkers (page-eligible for this post via get_checkers(), or
+		// the $only subset — preview() passes get_checkers(null)'s
+		// supports_preview()-capable ids so network/site-level checkers
+		// never run against a draft).
+		$results  = array();
+		$checkers = $this->get_checkers( $post_id );
+		// Checkers that render content themselves must see the author's own
+		// image alt text, not what Digispot_Image_SEO adds for visitors.
+		Digispot_Image_SEO::suspend();
+		try {
+			foreach ( $checkers as $id => $checker ) {
+				if ( null !== $only && ! in_array( $id, $only, true ) ) {
+					continue;
 				}
-			} catch ( \Throwable $e ) {
-				// Catch Throwable (not just Exception) so a PHP 8 Error in one
-				// checker (TypeError, DivisionByZeroError) is isolated to that
-				// checker instead of fatalling the whole analysis/cron batch.
-				Digispot_Logger::error( "SEO checker {$id} failed for post {$post_id}", array( 'error' => $e->getMessage() ) );
+				try {
+					$result = $checker->with_source( $source )->check( $post_id );
+					if ( $result ) {
+						$results[] = $result;
+					}
+				} catch ( \Throwable $e ) {
+					// Catch Throwable (not just Exception) so a PHP 8 Error in one
+					// checker (TypeError, DivisionByZeroError) is isolated to that
+					// checker instead of fatalling the whole analysis/cron batch.
+					Digispot_Logger::error( "SEO checker {$id} failed for post {$post_id}", array( 'error' => $e->getMessage() ) );
+				}
 			}
+		} finally {
+			Digispot_Image_SEO::resume();
 		}
+
+		$confidence = $this->get_content_confidence( $source );
 
 		// Stamp extraction confidence onto content-dependent results. Computed
 		// once per post (cheap — shares the cached rendered fetch). Meta and
 		// technical checkers read post meta / globals, so their accuracy doesn't
 		// depend on content extraction and stay 'high' unless they already
 		// reported low confidence (e.g. title/desc fallbacks).
-		if ( 'low' === $this->get_content_confidence( $post_id ) ) {
+		if ( 'low' === $confidence ) {
 			foreach ( $results as &$r ) {
-				if ( isset( $r['category'] ) && in_array( $r['category'], array( 'content', 'readability' ), true ) ) {
+				// Union of the legacy category test (1.0.0 behaviour — R1) and the
+				// pack test (so a B3 aeo checker, which has no legacy category,
+				// still gets stamped): a result matching either is downgraded.
+				$legacy_match = isset( $r['category'] ) && in_array( $r['category'], array( 'content', 'readability' ), true );
+				$pack_match   = isset( $r['pack'] ) && in_array( $r['pack'], array( 'content', 'readability', 'aeo' ), true );
+				if ( $legacy_match || $pack_match ) {
 					$r['confidence'] = 'low';
 				}
 			}
@@ -226,14 +189,65 @@ class Digispot_SEO_Analyzer {
 		}
 		unset( $r );
 
-		// Calculate scores
-		$scores = $this->calculate_scores( $results );
+		$scores      = $this->calculate_scores( $results );
+		$pack_scores = $this->calculate_pack_scores( $results );
+		$this->apply_pack_weighted_overall( $scores, $pack_scores );
 
-		// Calculate grade
-		$grade = $this->calculate_grade( $scores['overall'] );
-
-		// Count issues by severity
+		$grade        = $this->calculate_grade( $scores['overall'] );
 		$issue_counts = $this->count_issues( $results );
+
+		return array(
+			'results'      => $results,
+			'scores'       => $scores,
+			'grade'        => $grade,
+			'issue_counts' => $issue_counts,
+			'confidence'   => $confidence,
+			'pack_scores'  => $pack_scores,
+			'elapsed_ms'   => round( ( microtime( true ) - $start_time ) * 1000, 2 ),
+		);
+	}
+
+	/**
+	 * Pack-weighted overall (1.0.1, B2 R2 / B3 section 4.3): on by default,
+	 * with a filter escape hatch back to the legacy 30/35/25/10 category
+	 * formula. Only $scores['overall'] changes -- the 4 legacy score
+	 * columns, grade bands and every other field are computed exactly as
+	 * before either way. Shared by compute() and preview() so a live,
+	 * unsaved score and a stored one are never computed by two different
+	 * formulas.
+	 *
+	 * @param array $scores      By reference; ['overall'] is overwritten in place.
+	 * @param array $pack_scores From calculate_pack_scores().
+	 */
+	private function apply_pack_weighted_overall( array &$scores, array $pack_scores ) {
+		if ( 'packs' !== apply_filters( 'digispot_audit_score_formula', 'packs' ) ) {
+			return;
+		}
+		$weights = array();
+		foreach ( Digispot_Audit_Packs::all() as $pack_id => $pack ) {
+			$weights[ $pack_id ] = (int) $pack['weight'];
+		}
+		$scores['overall'] = Digispot_Audit_Scoring::overall_from_packs( $pack_scores, $weights );
+	}
+
+	/**
+	 * Write a compute() result to the seo_analysis/seo_issues/seo_history
+	 * tables. Identical to the pre-split analyze_post() write path.
+	 *
+	 * @param int     $post_id
+	 * @param string  $run_id
+	 * @param WP_Post $post
+	 * @param array   $computed Return value of compute().
+	 * @return int|false Analysis row id, or false.
+	 */
+	private function persist( $post_id, $run_id, $post, array $computed ) {
+		global $wpdb;
+
+		$results      = $computed['results'];
+		$scores       = $computed['scores'];
+		$grade        = $computed['grade'];
+		$issue_counts = $computed['issue_counts'];
+		$pack_scores  = isset( $computed['pack_scores'] ) ? $computed['pack_scores'] : array();
 
 		// Get focus keyword metrics
 		$keyword_metrics = $this->get_keyword_metrics( $post_id );
@@ -295,6 +309,32 @@ class Digispot_SEO_Analyzer {
 				),
 				ARRAY_A
 			);
+
+			// Fold the pre-write pack scores into the snapshot (additive key
+			// inside snapshot_data — save_snapshot()'s signature is unchanged;
+			// it only ever reads specific legacy-column keys for the row
+			// columns and json_encodes the rest of $analysis_data verbatim).
+			// $wpdb never throws on a missing table (it returns false/null and
+			// sets last_error, it doesn't raise a \Throwable) — a missing table
+			// (dbDelta failed) must not break the page analysis this write is
+			// otherwise about to save, and must never let a raw DB error string
+			// leak into cron/REST output.
+			$existing_data['pack_scores'] = array();
+			$prev_suppress             = $wpdb->suppress_errors( true );
+			$table_pack_scores         = $wpdb->prefix . 'digispot_seo_pack_scores';
+			$existing_pack_score_rows  = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT pack, score, checks, issues, created_at FROM $table_pack_scores WHERE post_id = %d",
+					$post_id
+				),
+				ARRAY_A
+			);
+			if ( $wpdb->last_error ) {
+				Digispot_Logger::error( 'Digispot AI: could not read digispot_seo_pack_scores for snapshot', array( 'post_id' => $post_id, 'error' => $wpdb->last_error ) );
+			} elseif ( $existing_pack_score_rows ) {
+				$existing_data['pack_scores'] = $existing_pack_score_rows;
+			}
+			$wpdb->suppress_errors( $prev_suppress );
 
 			// Save snapshot
 			Digispot_SEO_History_Manager::save_snapshot(
@@ -399,6 +439,12 @@ class Digispot_SEO_Analyzer {
 					$fixed_manually = 1;
 					$fixed_at       = $old_issue['fixed_at'] ?? current_time( 'mysql' );
 					$fixed_by       = isset( $old_issue['fixed_by'] ) ? (int) $old_issue['fixed_by'] : ( get_current_user_id() ?: null );
+				} elseif ( ! $still_actionable && 'fixed' === $old_status ) {
+					// Fixed earlier and still passing: keep it in the fix history.
+					$status         = 'fixed';
+					$fixed_manually = (int) ( $old_issue['fixed_manually'] ?? 0 );
+					$fixed_at       = $old_issue['fixed_at'] ?? current_time( 'mysql' );
+					$fixed_by       = isset( $old_issue['fixed_by'] ) ? (int) $old_issue['fixed_by'] : null;
 				} elseif (
 					in_array( $old_issue['severity'], array( 'critical', 'warning' ), true ) &&
 					in_array( $result['severity'], array( 'success', 'info' ), true )
@@ -430,12 +476,20 @@ class Digispot_SEO_Analyzer {
 					'ignore_reason'  => $ignore_reason,
 					'fixed_at'       => $fixed_at,
 					'fixed_by'       => $fixed_by,
-					// Fold extraction confidence into the data blob (no schema
-					// change) so the UI can flag low-confidence content results.
+					// Fold extraction confidence and exclude_from_score into the
+					// data blob (no schema change) so the UI can flag low-
+					// confidence content results, and so the live-score preview
+					// can correctly exclude a stored-only "tip" (e.g. Core Web
+					// Vitals with no PSI key) from the category weighting when
+					// it merges this row back in — that flag is compute-time-only
+					// and would otherwise be lost across the persist boundary.
 					'data'           => maybe_serialize(
 						array_merge(
 							is_array( $result['data'] ) ? $result['data'] : array( 'value' => $result['data'] ),
-							array( 'confidence' => $result['confidence'] ?? 'high' )
+							array(
+								'confidence'         => $result['confidence'] ?? 'high',
+								'exclude_from_score' => ! empty( $result['exclude_from_score'] ),
+							)
 						)
 					),
 				),
@@ -465,16 +519,286 @@ class Digispot_SEO_Analyzer {
 			array( '%d' )
 		);
 
-		$end_time      = microtime( true );
-		$execution_time = round( ( $end_time - $start_time ) * 1000, 2 );
+		$this->upsert_pack_scores( $post_id, $run_id, $pack_scores );
+
+		return $analysis_id;
+	}
+
+	/**
+	 * Write this run's pack scores to digispot_seo_pack_scores (latest-only —
+	 * one row per post per pack, R5) and delete rows for any pack that is no
+	 * longer in the result set (pack disabled, or its only checker excluded
+	 * by applies_to()). $wpdb-error-guarded (last_error, not \Throwable — $wpdb
+	 * doesn't throw): a missing/broken table must not fail the page analysis
+	 * persist() just saved, and must never leak a raw DB error string.
+	 *
+	 * @param int    $post_id
+	 * @param string $run_id
+	 * @param array  $pack_scores From calculate_pack_scores(): pack => [score, checks, issues].
+	 */
+	private function upsert_pack_scores( $post_id, $run_id, array $pack_scores ) {
+		global $wpdb;
+
+		$table = $wpdb->prefix . 'digispot_seo_pack_scores';
+		$now   = current_time( 'mysql' );
+
+		// $wpdb never throws (a missing/broken table returns false and sets
+		// last_error, it doesn't raise a \Throwable) — suppress its own error
+		// output (which can otherwise leak raw HTML into a cron run or a REST
+		// response) and check last_error explicitly instead.
+		$prev_suppress = $wpdb->suppress_errors( true );
+
+		// One multi-row INSERT … ON DUPLICATE KEY UPDATE instead of up to 10
+		// single-row upserts (at most 10 packs today).
+		if ( $pack_scores ) {
+			$value_groups = array();
+			$params       = array();
+			foreach ( $pack_scores as $pack => $data ) {
+				$value_groups[] = '(%d, %s, %s, %d, %d, %d, %s)';
+				array_push( $params, $post_id, $run_id, $pack, (int) $data['score'], (int) $data['checks'], (int) $data['issues'], $now );
+			}
+
+			// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- $wpdb->prepare() below covers every value; $table is a fixed prefix+literal identifier.
+			$sql = "INSERT INTO $table (post_id, run_id, pack, score, checks, issues, created_at) VALUES "
+				. implode( ', ', $value_groups )
+				. ' ON DUPLICATE KEY UPDATE run_id = VALUES(run_id), score = VALUES(score), checks = VALUES(checks), issues = VALUES(issues), created_at = VALUES(created_at)';
+
+			$wpdb->query( $wpdb->prepare( $sql, $params ) ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- prepared; the only interpolation is the table name.
+
+			if ( $wpdb->last_error ) {
+				Digispot_Logger::error( 'Digispot AI: could not write digispot_seo_pack_scores', array( 'post_id' => $post_id, 'error' => $wpdb->last_error ) );
+				$wpdb->suppress_errors( $prev_suppress );
+				return;
+			}
+		}
+
+		// Drop rows for packs no longer present in this run (e.g. the pack
+		// was disabled, or every one of its checkers was excluded).
+		$known_packs = array_keys( $pack_scores );
+		if ( $known_packs ) {
+			$placeholders = implode( ',', array_fill( 0, count( $known_packs ), '%s' ) );
+			$wpdb->query(
+				$wpdb->prepare(
+					"DELETE FROM $table WHERE post_id = %d AND pack NOT IN ($placeholders)",
+					array_merge( array( $post_id ), $known_packs )
+				)
+			);
+		} else {
+			$wpdb->delete( $table, array( 'post_id' => $post_id ), array( '%d' ) );
+		}
+
+		if ( $wpdb->last_error ) {
+			Digispot_Logger::error( 'Digispot AI: could not clean up digispot_seo_pack_scores', array( 'post_id' => $post_id, 'error' => $wpdb->last_error ) );
+		}
+
+		$wpdb->suppress_errors( $prev_suppress );
+	}
+
+	/**
+	 * Analyze a post: compute() then persist(). Signature and return value
+	 * unchanged from the pre-split implementation.
+	 *
+	 * @param int    $post_id Post ID
+	 * @param string $run_id Optional run ID (will be generated if not provided)
+	 * @return bool True on success
+	 */
+	public function analyze_post( $post_id, $run_id = null ) {
+		// Generate run_id if not provided (single-page analysis)
+		if ( ! $run_id ) {
+			$run_id = Digispot_SEO_Run_Manager::start_run( 1, 0, 'single' );
+		}
+
+		$source = new Digispot_Audit_Source( (int) $post_id );
+		$post   = $source->post();
+		if ( ! $post ) {
+			return false;
+		}
+
+		$start_time = microtime( true );
+
+		$computed = $this->compute( $post_id, $source );
+		// Two audits of the same page at once (queue batch + save trigger) must not
+		// interleave their delete-then-insert of the issue rows: serialise the write.
+		global $wpdb;
+		$lock   = 'digispot_seo_' . $wpdb->prefix . (int) $post_id;
+		$locked = (bool) $wpdb->get_var( $wpdb->prepare( 'SELECT GET_LOCK(%s, 15)', $lock ) );
+		try {
+			$analysis_id = $this->persist( $post_id, $run_id, $post, $computed );
+		} finally {
+			if ( $locked ) {
+				$wpdb->query( $wpdb->prepare( 'SELECT RELEASE_LOCK(%s)', $lock ) );
+			}
+		}
+
+		// get_analysis() serves this cache for an hour; callers read it right after a fresh audit.
+		delete_transient( "digispot_seo_{$post_id}" );
+
+		// Content facts (Content tab) from the same source, so no second fetch.
+		// A failure here never fails the audit.
+		if ( false !== $analysis_id && class_exists( 'Digispot_Content_Facts' ) ) {
+			try {
+				$flesch = null;
+				foreach ( $computed['results'] as $result ) {
+					if ( 'flesch_reading_ease' === ( $result['checker_id'] ?? '' ) && isset( $result['data']['flesch_score'] ) && is_numeric( $result['data']['flesch_score'] ) ) {
+						$flesch = (float) $result['data']['flesch_score'];
+					}
+				}
+				Digispot_Content_Facts::record( $post_id, $source, $flesch );
+			} catch ( \Throwable $e ) {
+				Digispot_Logger::error( "Content facts failed for post {$post_id}", array( 'error' => $e->getMessage() ) );
+			}
+			// Videos on the page (video schema + video sitemap), from the same rendered content.
+			if ( class_exists( 'Digispot_Video_Index' ) ) {
+				try {
+					Digispot_Video_Index::record( $post_id, $source );
+				} catch ( \Throwable $e ) {
+					Digispot_Logger::error( "Video index failed for post {$post_id}", array( 'error' => $e->getMessage() ) );
+				}
+			}
+		}
+
+		$execution_time = round( ( microtime( true ) - $start_time ) * 1000, 2 );
 
 		// Log performance
 		Digispot_Logger::debug( "Digispot SEO: Analyzed post {$post_id} in {$execution_time}ms" );
 
 		// Fire action hook
-		do_action( 'digispot_seo_analysis_complete', $post_id, $scores, $results );
+		do_action( 'digispot_seo_analysis_complete', $post_id, $computed['scores'], $computed['results'] );
 
-		return true;
+		return false !== $analysis_id;
+	}
+
+	/**
+	 * Score a draft against the same 27 checkers, WITHOUT ever writing to
+	 * seo_analysis/seo_issues/seo_history. Network/site-level checkers
+	 * (supports_preview() === false) are never run, nor are the checkers the
+	 * source can't score honestly (Digispot_Preview_Source::stored_only_checkers());
+	 * their last stored result is merged in so the total stays on the same
+	 * 0–100 scale, and their ids are surfaced via pending_checkers when no
+	 * stored analysis exists yet.
+	 *
+	 * @param int                    $post_id Post ID.
+	 * @param Digispot_Preview_Source $source Draft overlay source.
+	 * @return array See Digispot_Preview_Endpoint for the full response shape.
+	 */
+	public function preview( $post_id, Digispot_Preview_Source $source ) {
+		$post_id = (int) $post_id;
+
+		// Page-scope, pack-active checkers only — site-scope checkers
+		// (https, sitemap, analytics_setup) never entered a page's score,
+		// live or persisted, and a disabled pack's checkers show no hints.
+		$page_checkers = $this->get_checkers( null );
+		$stored_only   = $source->stored_only_checkers();
+
+		$live_ids = array();
+		foreach ( $page_checkers as $id => $checker ) {
+			if ( $checker->supports_preview() && ! in_array( $id, $stored_only, true ) ) {
+				$live_ids[] = $id;
+			}
+		}
+
+		$computed = $this->compute( $post_id, $source, $live_ids );
+		$results  = $computed['results'];
+
+		$stored = $this->get_analysis( $post_id );
+		$stored_issues_by_checker = array();
+		if ( $stored && ! empty( $stored['issues'] ) ) {
+			foreach ( $stored['issues'] as $issue ) {
+				$stored_issues_by_checker[ $issue['checker_id'] ] = $issue;
+			}
+		}
+
+		$stored_checkers  = array();
+		$pending_checkers = array();
+
+		foreach ( $page_checkers as $id => $checker ) {
+			if ( in_array( $id, $live_ids, true ) ) {
+				continue;
+			}
+
+			$stored_checkers[] = $id;
+
+			if ( isset( $stored_issues_by_checker[ $id ] ) ) {
+				$old = $stored_issues_by_checker[ $id ];
+				$results[] = array(
+					'checker_id'         => $id,
+					'checker_name'       => $checker->get_name(),
+					'category'           => $old['category'],
+					'pack'               => $checker->pack(),
+					'severity'           => $old['severity'],
+					'score'              => (int) $old['score'],
+					'message'            => $old['message'],
+					'recommendation'     => $old['recommendation'],
+					'data'               => is_array( $old['data'] ) ? $old['data'] : array(),
+					'confidence'         => isset( $old['data']['confidence'] ) ? $old['data']['confidence'] : 'high',
+					// See persist()'s write of this key: without it a merged
+					// "tip" (e.g. Core Web Vitals with no PSI key) would wrongly
+					// count toward the category average in preview but not in
+					// the full audit.
+					'exclude_from_score' => ! empty( $old['data']['exclude_from_score'] ),
+					'weight'             => $checker->get_weight(),
+					'stored'             => true,
+					'stored_at'          => isset( $stored['last_analyzed'] ) ? $stored['last_analyzed'] : null,
+				);
+			} else {
+				$pending_checkers[] = $id;
+			}
+		}
+
+		// Carry ignored / manually-fixed status from the stored issue onto the
+		// matching live result so re-typing a draft doesn't resurrect a
+		// dismissed issue as a fresh "preview" row.
+		foreach ( $results as &$result ) {
+			if ( ! empty( $result['stored'] ) ) {
+				continue;
+			}
+			$old = $stored_issues_by_checker[ $result['checker_id'] ] ?? null;
+			if ( $old && in_array( $old['status'], array( 'ignored', 'fixed' ), true )
+				&& in_array( $result['severity'], array( 'critical', 'warning', 'info' ), true ) ) {
+				$result['status'] = $old['status'];
+			} else {
+				$result['status'] = 'preview';
+			}
+		}
+		unset( $result );
+
+		$scores       = $this->calculate_scores( $results );
+		$pack_scores  = $this->calculate_pack_scores( $results );
+		$this->apply_pack_weighted_overall( $scores, $pack_scores );
+		$grade        = $this->calculate_grade( $scores['overall'] );
+		$issue_counts = $this->count_issues( $results );
+
+		return array(
+			'results'          => $results,
+			'scores'           => $scores,
+			'pack_scores'      => $pack_scores,
+			'grade'            => $grade,
+			'issue_counts'     => $issue_counts,
+			'live_checkers'    => $live_ids,
+			'stored_checkers'  => $stored_checkers,
+			'pending_checkers' => $pending_checkers,
+			'saved_score'      => $stored['overall_score'] ?? null,
+			'saved_at'         => $stored['last_analyzed'] ?? null,
+			'elapsed_ms'       => $computed['elapsed_ms'],
+		);
+	}
+
+	/**
+	 * Server-declared thresholds for the browser's instant (pre-score) hints,
+	 * collected from every checker that declares one. See
+	 * Digispot_Checker_Base::instant_rule().
+	 *
+	 * @return array[]
+	 */
+	public function instant_rules() {
+		$rules = array();
+		foreach ( $this->get_checkers( null ) as $checker ) {
+			$rule = $checker->instant_rule();
+			if ( is_array( $rule ) ) {
+				$rules[] = $rule;
+			}
+		}
+		return $rules;
 	}
 
 	/**
@@ -535,60 +859,82 @@ class Digispot_SEO_Analyzer {
 	 */
 	private function calculate_weighted_score( $results ) {
 		if ( empty( $results ) ) {
-			return 0;
+			// No checkers ran for this category — e.g. every checker in the
+			// content pack is disabled. NULL ("not measured"), not 0 ("scored
+			// zero"): the legacy score columns allow NULL (no NOT NULL in
+			// their CREATE TABLE), calculate_scores()'s overall-score loop
+			// already treats an empty category as absent, and the SPA's
+			// packScoresFromLegacy() only shows a chip for a numeric score.
+			return null;
 		}
 
-		$total_weight = 0;
-		$weighted_sum = 0;
+		return Digispot_Audit_Scoring::weighted( $results, $this->checkers );
+	}
 
+	/**
+	 * Group results by pack (a second axis on top of the legacy category —
+	 * see includes/audit/packs.php) and weight each group the same way
+	 * calculate_weighted_score() weights a legacy category. Additive: never
+	 * read by calculate_scores()/overall_score in B2 (R2 — pack-weighted
+	 * overall_score is a B3 change), only persisted to
+	 * digispot_seo_pack_scores and returned to the SPA as pack chips.
+	 *
+	 * @param array $results Checker results (each carries 'pack').
+	 * @return array<string,array{score:int,checks:int,issues:int}>
+	 */
+	private function calculate_pack_scores( array $results ) {
+		$by_pack = array();
 		foreach ( $results as $result ) {
-			// Tips / unscored findings (e.g. CWV no API key) must not inflate averages.
-			if ( ! empty( $result['exclude_from_score'] ) ) {
+			$pack = isset( $result['pack'] ) && $result['pack']
+				? $result['pack']
+				: Digispot_Audit_Packs::default_pack_for_category( isset( $result['category'] ) ? $result['category'] : 'meta' );
+			$by_pack[ $pack ][] = $result;
+		}
+
+		$pack_scores = array();
+		foreach ( $by_pack as $pack => $pack_results ) {
+			$issues = 0;
+			$scored = 0;
+			foreach ( $pack_results as $result ) {
+				if ( in_array( isset( $result['severity'] ) ? $result['severity'] : '', array( 'critical', 'warning' ), true ) ) {
+					$issues++;
+				}
+				if ( empty( $result['exclude_from_score'] ) ) {
+					$scored++;
+				}
+			}
+			// scored=0 (every checker excluded itself) -> not measured, not a
+			// "0/100" chip; matches upsert_pack_scores()'s own assumption.
+			if ( 0 === $scored ) {
 				continue;
 			}
 
-			$checker = $this->get_checker_by_id( $result['checker_id'] );
-			$weight  = $checker ? $checker->get_weight() : 5;
-
-			$weighted_sum += $result['score'] * $weight;
-			$total_weight += $weight;
+			$pack_scores[ $pack ] = array(
+				'score'  => Digispot_Audit_Scoring::weighted( $pack_results, $this->checkers ),
+				'checks' => count( $pack_results ),
+				'issues' => $issues,
+				// Results that actually count toward this pack's score (not
+				// exclude_from_score) -- overall_from_packs() skips a pack
+				// where this is 0, so a fully-excluded pack (e.g. every geo
+				// checker excluded on this page) doesn't drag the weighted
+				// overall toward 0.
+				'scored' => $scored,
+			);
 		}
 
-		if ( $total_weight === 0 ) {
-			return 0;
-		}
-
-		return round( $weighted_sum / $total_weight );
+		return $pack_scores;
 	}
 
 	/**
-	 * Get checker by ID
-	 *
-	 * @param string $id Checker ID
-	 * @return Digispot_Checker_Base|null
-	 */
-	private function get_checker_by_id( $id ) {
-		return isset( $this->checkers[ $id ] ) ? $this->checkers[ $id ] : null;
-	}
-
-	/**
-	 * Calculate grade from score.
-	 *
-	 * Bands match the dashboard / Pages UI and /seo-audit/stats:
-	 * >=80 excellent, 60-79 good, 40-59 needs_improvement, <40 poor.
+	 * Calculate grade from score. Delegates to the shared
+	 * Digispot_Audit_Scoring::grade() (same bands: dashboard / Pages UI /
+	 * /seo-audit/stats, and Digispot_Site_Auditor use the identical function).
 	 *
 	 * @param int $score Overall score
 	 * @return string Grade
 	 */
 	private function calculate_grade( $score ) {
-		if ( $score >= 80 ) {
-			return 'excellent';
-		} elseif ( $score >= 60 ) {
-			return 'good';
-		} elseif ( $score >= 40 ) {
-			return 'needs_improvement';
-		}
-		return 'poor';
+		return Digispot_Audit_Scoring::grade( $score );
 	}
 
 	/**
@@ -657,7 +1003,7 @@ class Digispot_SEO_Analyzer {
 		if ( empty( $description ) ) {
 			$description = ! empty( $post->post_excerpt )
 				? $post->post_excerpt
-				: wp_trim_words( wp_strip_all_tags( $post->post_content ), 30, '...' );
+				: wp_trim_words( wp_strip_all_tags( preg_replace( '/\[\/?[a-zA-Z][\w-]*[^\]]*\]/', ' ', strip_shortcodes( (string) $post->post_content ) ) ), 30, '...' );
 		}
 
 		setup_postdata( $post );
@@ -738,23 +1084,12 @@ class Digispot_SEO_Analyzer {
 	 * @return string MD5 hash
 	 */
 	private function calculate_content_hash( $post_id ) {
-		$post = get_post( $post_id );
-		if ( ! $post ) {
-			return '';
+		// The queue's change gate compares against this value, so both must be
+		// the same hash (two different ones re-analyzed every page on every save).
+		if ( ! class_exists( 'Digispot_SEO_Async_Handler' ) ) {
+			require_once __DIR__ . '/class-seo-async-handler.php';
 		}
-
-		$data = array(
-			'content'           => $post->post_content,
-			'title'             => $post->post_title,
-			'excerpt'           => $post->post_excerpt,
-			'meta_title'        => get_post_meta( $post_id, '_digispot_meta_title', true ),
-			'meta_description'  => get_post_meta( $post_id, '_digispot_meta_description', true ),
-			'canonical_url'     => get_post_meta( $post_id, '_digispot_canonical_url', true ),
-			'focus_keyword'     => get_post_meta( $post_id, '_digispot_focus_keyword', true ),
-			'schema_markup'     => get_post_meta( $post_id, '_digispot_schema_markup', true ),
-		);
-
-		return md5( serialize( $data ) );
+		return Digispot_SEO_Async_Handler::calculate_content_hash( $post_id );
 	}
 
 	/**
@@ -814,7 +1149,11 @@ class Digispot_SEO_Analyzer {
 				$issue['severity']    = $issue['severity'] ?? 'info';
 				$issue['score']       = (int) ( $issue['score'] ?? 0 );
 				$issue['checker_id']  = $issue['checker_id'] ?? '';
-				$issue['checker_name']= $issue['checker_name'] ?? ucfirst( str_replace( '_', ' ', $issue['checker_id'] ) );
+				$issue['checker_name']= Digispot_Checker_Registry::instance()->name_of( $issue['checker_id'], $issue['checker_name'] ?? '' );
+				// Second axis on top of category (works for 1.0.0-era rows too —
+				// the registry falls back to a static map when a checker id is
+				// unknown). See includes/audit/packs.php.
+				$issue['pack']        = Digispot_Checker_Registry::instance()->pack_of( $issue['checker_id'] );
 			}
 			unset( $issue );
 		} else {
@@ -844,6 +1183,26 @@ class Digispot_SEO_Analyzer {
 		$analysis['warning_issues']  = (int) ( $analysis['warning_issues'] ?? 0 );
 		$analysis['info_issues']     = (int) ( $analysis['info_issues'] ?? 0 );
 		$analysis['total_issues']    = (int) ( $analysis['total_issues'] ?? ( $analysis['critical_issues'] + $analysis['warning_issues'] ) );
+
+		// Pack scores (empty array for a 1.0.0-era row never re-audited since
+		// the pack-scores table existed, or if the table write failed) — the
+		// SPA derives 4 chips from the legacy columns when this is empty.
+		$analysis['pack_scores'] = array();
+		$prev_suppress           = $wpdb->suppress_errors( true );
+		$table_pack_scores       = $wpdb->prefix . 'digispot_seo_pack_scores';
+		$pack_rows               = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT pack, score, checks, issues, created_at FROM $table_pack_scores WHERE post_id = %d",
+				$post_id
+			),
+			ARRAY_A
+		);
+		if ( $wpdb->last_error ) {
+			Digispot_Logger::error( 'Digispot AI: could not read digispot_seo_pack_scores', array( 'post_id' => $post_id, 'error' => $wpdb->last_error ) );
+		} elseif ( $pack_rows ) {
+			$analysis['pack_scores'] = $pack_rows;
+		}
+		$wpdb->suppress_errors( $prev_suppress );
 
 		// Cache for 1 hour
 		set_transient( $cache_key, $analysis, HOUR_IN_SECONDS );
@@ -875,6 +1234,7 @@ class Digispot_SEO_Analyzer {
 			'success'  => 0,
 		);
 
+		// phpcs:ignore PluginCheck.Security.DirectDB.UnescapedDBParameter -- $issues_table is the plugin's prefixed table name.
 		$rows = $wpdb->get_results(
 			$wpdb->prepare(
 				"SELECT severity, COUNT(*) AS cnt

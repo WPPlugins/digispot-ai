@@ -1,22 +1,23 @@
 import React, { useEffect, useState, useRef, useCallback } from 'react';
-import { Link } from 'react-router-dom';
-import { RefreshCw, TrendingUp, AlertTriangle, CheckCircle, Target, Sparkles, ChevronLeft, ChevronRight, Gauge } from 'lucide-react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { RefreshCw, TrendingUp, AlertTriangle, CheckCircle, Target, Sparkles, ChevronLeft, ChevronRight, Gauge, BarChart3, Filter, X } from 'lucide-react';
 import { PageHeader } from '../components/ui/page-header';
 import { Skeleton } from '../components/ui/skeleton';
 import { EmptyState } from '../components/ui/empty-state';
 import AppNotice from '../components/ui/app-notice';
+import { SearchInput } from '../components/ui/search-input';
+import { AppSelect } from '../components/ui/app-select';
 import SeoPagesList from '../components/SeoPagesList';
 import QueueStatus from '../components/QueueStatus';
 import TopIssuesList from '../components/TopIssuesList';
-import { processBatch, type RecentCompleted } from '../api/auditQueueApi';
-import {
-  isJsonContentType,
-  NON_JSON_RESPONSE_MESSAGE,
-  throwApiError,
-  toUserApiMessage,
-} from '../api/apiErrors';
-import { getDefaultHeaders, pluginRestUrl } from '../api/apiConfig';
-import { fetchSeoStats, gradeToScoreRange, type SeoStats } from '../api/fetchPages';
+import { SiteHealthCard } from '../components/audit/SiteHealthCard';
+import { cancelSiteAudit, getQueueStats, processBatch, triggerSiteAudit, type RecentCompleted } from '../api/auditQueueApi';
+import { toUserApiMessage } from '../api/apiErrors';
+import { fetchSeoAuditList, fetchSeoStats, gradeToScoreRange, type SeoStats } from '../api/fetchPages';
+import { fetchPacks, type AuditPack } from '../api/auditPacksApi';
+import { getPageDemandList, type PageDemandRow } from '../api/keywordPulseApi';
+import { __, _n, _x, _nx, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
 
 interface QueueStats {
   pending: number;
@@ -32,10 +33,14 @@ interface SeoPage {
   post_type: string;
   post_status: string;
   overall_score: number;
-  meta_score: number;
-  content_score: number;
-  technical_score: number;
-  readability_score: number;
+  // A category with zero results (every checker in a disabled pack) is
+  // stored NULL — "not measured", not a scored 0. See lib/audit-packs.ts.
+  meta_score: number | null;
+  content_score: number | null;
+  technical_score: number | null;
+  readability_score: number | null;
+  // Present only when a `pack` filter is active; null = not re-audited under the pack model yet.
+  pack_score?: number | null;
   grade: string;
   total_issues: number;
   critical_issues: number;
@@ -90,7 +95,13 @@ const StatCard: React.FC<{
 
 const AUDIT_PER_PAGE = 25;
 
+/** URL grade slug → select value (old links used needs_improvement). */
+const gradeFromUrl = (grade: string | null): string =>
+  !grade || grade === 'all' ? '' : grade === 'needs_improvement' ? 'needs-improvement' : grade;
+
 const SeoAudit: React.FC = () => {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const [pages, setPages] = useState<SeoPage[]>([]);
   const [listTotal, setListTotal] = useState(0);
   const [listPages, setListPages] = useState(1);
@@ -100,8 +111,19 @@ const SeoAudit: React.FC = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [filterGrade, setFilterGrade] = useState<string>('');
-  const [filterPostType, setFilterPostType] = useState<string>('any');
+  const [filterGrade, setFilterGrade] = useState<string>(() => gradeFromUrl(searchParams.get('grade')));
+  const [filterPostType, setFilterPostType] = useState<string>(() => searchParams.get('type') || 'any');
+  const [filterPack, setFilterPack] = useState<string>(() => searchParams.get('pack') || '');
+  const [searchQuery, setSearchQuery] = useState<string>(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState<string>(() => (searchParams.get('search') || '').trim());
+  // Issue deep-link (from Top Issues, the Dashboard and AI Fixes): pages with
+  // an open issue from one checker, filtered server-side.
+  const checkerFilter = searchParams.get('checker') || '';
+  const checkerSeverity = searchParams.get('severity') || '';
+  const checkerLabel = searchParams.get('label') || checkerFilter;
+  // Stored search demand for the visible rows (null = not connected: no column).
+  const [demand, setDemand] = useState<Record<number, PageDemandRow> | null>(null);
+  const [packs, setPacks] = useState<AuditPack[]>([]);
   const [triggeringAudit, setTriggeringAudit] = useState(false);
   const [auditSuccess, setAuditSuccess] = useState<string | null>(null);
   const [recentCompleted, setRecentCompleted] = useState<RecentCompleted[]>([]);
@@ -109,6 +131,9 @@ const SeoAudit: React.FC = () => {
   const currentPageRef = useRef(1);
   const filterGradeRef = useRef(filterGrade);
   const filterPostTypeRef = useRef(filterPostType);
+  const filterPackRef = useRef(filterPack);
+  const listQueryRef = useRef({ search: debouncedSearch, checker: checkerFilter, severity: checkerSeverity });
+  listQueryRef.current = { search: debouncedSearch, checker: checkerFilter, severity: checkerSeverity };
 
   useEffect(() => {
     currentPageRef.current = currentPage;
@@ -119,8 +144,78 @@ const SeoAudit: React.FC = () => {
   useEffect(() => {
     filterPostTypeRef.current = filterPostType;
   }, [filterPostType]);
+  useEffect(() => {
+    filterPackRef.current = filterPack;
+  }, [filterPack]);
+
+  // Debounce the search box.
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  // A link to this page with new filters (e.g. a Dashboard grade chip while
+  // the list is already open) updates the selects.
+  const urlGrade = gradeFromUrl(searchParams.get('grade'));
+  const urlType = searchParams.get('type') || 'any';
+  const urlPack = searchParams.get('pack') || '';
+  useEffect(() => setFilterGrade(urlGrade), [urlGrade]);
+  useEffect(() => setFilterPostType(urlType), [urlType]);
+  useEffect(() => setFilterPack(urlPack), [urlPack]);
+
+  // Filters live in the URL so a filtered list can be bookmarked or shared.
+  useEffect(() => {
+    const next = new URLSearchParams(searchParams);
+    const put = (key: string, value: string) => (value ? next.set(key, value) : next.delete(key));
+    put('grade', filterGrade);
+    put('type', filterPostType !== 'any' ? filterPostType : '');
+    put('pack', filterPack);
+    put('search', debouncedSearch);
+    if (next.toString() !== searchParams.toString()) {
+      setSearchParams(next, { replace: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filterGrade, filterPostType, filterPack, debouncedSearch]);
+
+  // Top keyword column: stored rows only, never a lookup.
+  useEffect(() => {
+    const ids = pages.map((p) => Number(p.post_id)).filter((id) => id > 0);
+    if (ids.length === 0) return;
+    let cancelled = false;
+    getPageDemandList({ ids: ids.slice(0, 100) })
+      .then((res) => {
+        if (cancelled) return;
+        if (!res.connected) {
+          setDemand(null);
+          return;
+        }
+        const map: Record<number, PageDemandRow> = {};
+        res.rows.forEach((r) => {
+          map[r.post_id] = r;
+        });
+        setDemand(map);
+      })
+      .catch(() => !cancelled && setDemand(null));
+    return () => {
+      cancelled = true;
+    };
+  }, [pages]);
+
+  useEffect(() => {
+    fetchPacks()
+      .then((rows) => setPacks(rows.filter((p) => p.available && p.page_checks > 0)))
+      .catch(() => setPacks([]));
+  }, []);
 
   const fetchList = async (page: number) => {
+    // "Not analyzed" pages have no audit row, so there is no list to fetch.
+    if (filterGradeRef.current === 'not-analyzed') {
+      setPages([]);
+      setListTotal(0);
+      setListPages(1);
+      setCurrentPage(1);
+      return;
+    }
     const params = new URLSearchParams();
     params.set('page', String(page));
     params.set('per_page', String(AUDIT_PER_PAGE));
@@ -128,22 +223,13 @@ const SeoAudit: React.FC = () => {
     if (range.minScore !== undefined) params.set('min_score', String(range.minScore));
     if (range.maxScore !== undefined) params.set('max_score', String(range.maxScore));
     if (filterPostTypeRef.current !== 'any') params.set('post_type', filterPostTypeRef.current);
+    if (filterPackRef.current) params.set('pack', filterPackRef.current);
+    const { search, checker, severity } = listQueryRef.current;
+    if (search) params.set('search', search);
+    if (checker) params.set('checker_id', checker);
+    if (checker && severity) params.set('severity', severity);
 
-    const pagesResponse = await fetch(pluginRestUrl(`/seo-audit/pages?${params.toString()}`), {
-      headers: getDefaultHeaders(),
-    });
-
-    if (!pagesResponse.ok) {
-      await throwApiError(pagesResponse, 'seo-audit');
-    }
-
-    if (!isJsonContentType(pagesResponse)) {
-      const htmlPreview = (await pagesResponse.text()).substring(0, 500);
-      console.error('Received HTML instead of JSON:', htmlPreview);
-      throw new Error(NON_JSON_RESPONSE_MESSAGE);
-    }
-
-    const pagesData = await pagesResponse.json();
+    const pagesData = await fetchSeoAuditList(params);
     setPages(pagesData.items || []);
     setListTotal(Number(pagesData.total) || 0);
     setListPages(Math.max(1, Number(pagesData.pages) || 1));
@@ -156,14 +242,12 @@ const SeoAudit: React.FC = () => {
       setError(null);
       await fetchList(targetPage);
 
-      const [queueResponse, stats] = await Promise.all([
-        fetch(pluginRestUrl('/seo-audit/queue/stats'), { headers: getDefaultHeaders() }),
+      const [queue, stats] = await Promise.all([
+        getQueueStats().catch(() => null),
         fetchSeoStats(filterPostTypeRef.current !== 'any' ? filterPostTypeRef.current : undefined).catch(() => null),
       ]);
 
-      if (queueResponse.ok) {
-        setQueueStats(await queueResponse.json());
-      }
+      if (queue) setQueueStats(queue);
       if (stats) setSeoStats(stats);
     } catch (err) {
       setError(toUserApiMessage(err, 'seo-audit'));
@@ -180,7 +264,12 @@ const SeoAudit: React.FC = () => {
   const startBatchPolling = useCallback(() => {
     if (batchTimerRef.current) return; // already running
 
+    let inFlight = false;
     const tick = async () => {
+      // A batch can take longer than the interval: never send a second one
+      // while the first is still running (it would audit the same pages twice).
+      if (inFlight) return;
+      inFlight = true;
       try {
         const result = await processBatch();
         setQueueStats(result.stats);
@@ -194,6 +283,8 @@ const SeoAudit: React.FC = () => {
         }
       } catch (err) {
         console.error('Batch processing error:', err);
+      } finally {
+        inFlight = false;
       }
     };
 
@@ -215,7 +306,7 @@ const SeoAudit: React.FC = () => {
     fetchData(1);
     return () => stopBatchPolling();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterGrade, filterPostType]);
+  }, [filterGrade, filterPostType, filterPack, debouncedSearch, checkerFilter, checkerSeverity]);
 
   // When queueStats becomes available (from fetchData), start polling if active.
   useEffect(() => {
@@ -246,18 +337,9 @@ const SeoAudit: React.FC = () => {
     setRecentCompleted([]);
 
     try {
-      const response = await fetch(pluginRestUrl('/seo-audit/trigger-site'), {
-        method: 'POST',
-        headers: getDefaultHeaders(),
-      });
+      const { queued } = await triggerSiteAudit();
 
-      if (!response.ok) {
-        await throwApiError(response, 'seo-audit');
-      }
-
-      const data = await response.json();
-
-      setAuditSuccess(`Queued ${data.queued_count} pages — processing now...`);
+      setAuditSuccess(sprintf(_x('Queued %s pages — processing now...', '%s: queued count', 'digispot-ai'), queued));
 
       // Start active batch processing immediately so progress moves at once.
       startBatchPolling();
@@ -268,6 +350,49 @@ const SeoAudit: React.FC = () => {
       setTriggeringAudit(false);
     }
   };
+
+  // Stop: drop the pages still waiting. Pages being audited right now finish
+  // and the poll picks them up; everything else keeps its previous results.
+  const handleCancelSiteAudit = async () => {
+    setError(null);
+    try {
+      const { cancelled, stats } = await cancelSiteAudit();
+      setQueueStats(stats);
+      if (stats.pending + stats.processing === 0) {
+        stopBatchPolling();
+        fetchData(currentPageRef.current);
+      }
+      setAuditSuccess(
+        sprintf(
+          _n('Audit stopped. %s page was taken off the queue.', 'Audit stopped. %s pages were taken off the queue.', cancelled, 'digispot-ai'),
+          cancelled.toLocaleString(),
+        ),
+      );
+    } catch (err) {
+      setError(toUserApiMessage(err, 'seo-audit'));
+    }
+  };
+
+  const clearIssueFilter = () => {
+    const next = new URLSearchParams(searchParams);
+    next.delete('checker');
+    next.delete('severity');
+    next.delete('label');
+    setSearchParams(next, { replace: true });
+  };
+
+  const clearAllFilters = () => {
+    setFilterGrade('');
+    setFilterPostType('any');
+    setFilterPack('');
+    setSearchQuery('');
+    setDebouncedSearch('');
+    if (checkerFilter) clearIssueFilter();
+  };
+
+  const notAnalyzedCount = seoStats?.not_analyzed ?? 0;
+  const hasFilters =
+    !!filterGrade || filterPostType !== 'any' || !!filterPack || !!debouncedSearch || !!checkerFilter;
 
   const siteStats = {
     total: seoStats?.analyzed ?? 0,
@@ -283,8 +408,8 @@ const SeoAudit: React.FC = () => {
   return (
     <div className="space-y-4 max-w-full mx-auto">
       <PageHeader
-        title="SEO Audit"
-        description="Analyze and optimize your content for search engines"
+        title={__('SEO Audit', 'digispot-ai')}
+        description={__('Analyze and optimize your content for search engines', 'digispot-ai')}
         icon={<Target size={16} />}
         actions={
           <>
@@ -295,10 +420,10 @@ const SeoAudit: React.FC = () => {
                 ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
                 : 'bg-brand-500 text-white hover:bg-brand-600 shadow-xs'
                 }`}
-              title="Run SEO audit on all published posts and pages"
+              title={__('Run SEO audit on all published posts and pages', 'digispot-ai')}
             >
               <Target size={14} className={`mr-1.5 ${triggeringAudit ? 'animate-spin' : ''}`} />
-              {triggeringAudit ? 'Starting Audit...' : 'Run Site Audit'}
+              {triggeringAudit ? __('Starting audit…', 'digispot-ai') : __('Run site audit', 'digispot-ai')}
             </button>
             <button
               onClick={handleRefresh}
@@ -309,15 +434,20 @@ const SeoAudit: React.FC = () => {
                 }`}
             >
               <RefreshCw size={14} className={`mr-1.5 ${loading || refreshing ? 'animate-spin' : ''}`} />
-              Refresh
+              {__('Refresh', 'digispot-ai')}
             </button>
           </>
         }
       />
 
+      {/* Site health — site-wide checks (HTTPS, sitemap, analytics), checked
+          once instead of on every page below. Full detail lives on the
+          Dashboard; this is a one-line pointer to it. */}
+      <SiteHealthCard compact />
+
       {/* Queue Status Banner */}
       {queueStats && (queueStats.pending > 0 || queueStats.processing > 0) && (
-        <QueueStatus stats={queueStats} recentCompleted={recentCompleted} />
+        <QueueStatus stats={queueStats} recentCompleted={recentCompleted} onCancel={handleCancelSiteAudit} />
       )}
 
       {/* Success Message */}
@@ -332,7 +462,7 @@ const SeoAudit: React.FC = () => {
       {loading ? (
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
           {Array.from({ length: 4 }).map((_, i) => (
-            <div key={i} className="bg-white rounded-xl shadow-sm border border-gray-200 p-5">
+            <div key={i} className="bg-white rounded-card border border-gray-200 shadow-card p-5">
               <div className="flex items-center gap-4">
                 <Skeleton className="h-11 w-11 rounded-lg" />
                 <div className="flex-1 space-y-2">
@@ -344,11 +474,11 @@ const SeoAudit: React.FC = () => {
           ))}
         </div>
       ) : siteStats.total === 0 ? (
-        <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+        <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
           <EmptyState
             icon={<Target size={40} />}
-            title="No pages analyzed yet"
-            description="Run a site audit to score your published posts and pages. Results will appear here as the queue processes each page."
+            title={__('No pages analyzed yet', 'digispot-ai')}
+            description={__('Run a site audit to score your published posts and pages. Results will appear here as the queue processes each page.', 'digispot-ai')}
             action={
               <button
                 type="button"
@@ -357,7 +487,7 @@ const SeoAudit: React.FC = () => {
                 className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
               >
                 <Target size={16} className={triggeringAudit ? 'animate-spin' : ''} />
-                {triggeringAudit ? 'Starting audit…' : 'Run site audit'}
+                {triggeringAudit ? __('Starting audit…', 'digispot-ai') : __('Run site audit', 'digispot-ai')}
               </button>
             }
           />
@@ -366,76 +496,67 @@ const SeoAudit: React.FC = () => {
         <div className="space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
             <StatCard
-              label="Average Score"
+              label={__('Average Score', 'digispot-ai')}
               value={siteStats.avgScore}
-              sub={`${siteStats.total} pages analyzed`}
+              sub={sprintf(_x('%s pages analyzed', '%s: total', 'digispot-ai'), siteStats.total)}
               icon={<Gauge size={20} />}
               tone={siteStats.avgScore >= 80 ? 'green' : siteStats.avgScore >= 60 ? 'yellow' : 'red'}
               active={filterGrade === ''}
               onClick={() => {
                 setFilterGrade('');
-                fetchData(1);
               }}
             />
             <StatCard
-              label="Excellent (80+)"
+              label={__('Excellent (80+)', 'digispot-ai')}
               value={siteStats.excellent}
-              sub="Click to filter"
+              sub={__('Click to filter', 'digispot-ai')}
               icon={<CheckCircle size={20} />}
               tone="green"
               active={filterGrade === 'excellent'}
               onClick={() => {
                 const next = filterGrade === 'excellent' ? '' : 'excellent';
                 setFilterGrade(next);
-                fetchData(1);
               }}
             />
             <StatCard
-              label="Needs Work (40-59)"
+              label={__('Needs Work (40-59)', 'digispot-ai')}
               value={siteStats.needsWork}
-              sub="Click to filter"
+              sub={__('Click to filter', 'digispot-ai')}
               icon={<AlertTriangle size={20} />}
               tone="yellow"
               active={filterGrade === 'needs-improvement'}
               onClick={() => {
                 const next = filterGrade === 'needs-improvement' ? '' : 'needs-improvement';
                 setFilterGrade(next);
-                fetchData(1);
               }}
             />
             <StatCard
-              label="Critical Issues"
+              label={__('Critical Issues', 'digispot-ai')}
               value={siteStats.criticalIssues}
-              sub="Click to filter poor (<40)"
+              sub={siteStats.criticalIssues > 0 ? __('Click to see and fix them', 'digispot-ai') : __('Nothing critical right now', 'digispot-ai')}
               icon={<AlertTriangle size={20} />}
-              tone="red"
-              active={filterGrade === 'poor'}
-              onClick={() => {
-                const next = filterGrade === 'poor' ? '' : 'poor';
-                setFilterGrade(next);
-                fetchData(1);
-              }}
+              tone={siteStats.criticalIssues > 0 ? 'red' : 'green'}
+              onClick={siteStats.criticalIssues > 0 ? () => navigate('/ai-seo') : undefined}
             />
           </div>
 
           {/* Score distribution bar */}
-          <div className="bg-white rounded-xl shadow-xs border border-gray-200 px-5 py-4">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-5 py-4">
             <div className="flex items-center justify-between mb-2">
               <p className="text-xs font-semibold text-gray-700 uppercase tracking-wide flex items-center gap-1.5">
                 <TrendingUp size={13} className="text-gray-400" />
-                Score distribution
+                {__('Score distribution', 'digispot-ai')}
               </p>
-              <p className="text-2xs text-gray-500 font-medium">{siteStats.total} total pages</p>
+              <p className="text-2xs text-gray-500 font-medium">{sprintf(_x('%s total pages', '%s: total', 'digispot-ai'), siteStats.total)}</p>
             </div>
             <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-gray-100 cursor-pointer">
               {siteStats.excellent > 0 && (
                 <div
                   className="bg-green-500 hover:opacity-90 transition-opacity"
                   style={{ width: `${(siteStats.excellent / siteStats.total) * 100}%` }}
-                  title={`${siteStats.excellent} excellent (80+) — Click to filter`}
+                  title={sprintf(_x('%s excellent (80+) — Click to filter', '%s: excellent', 'digispot-ai'), siteStats.excellent)}
                   onClick={() => {
                     setFilterGrade('excellent');
-                    fetchData(1);
                   }}
                 />
               )}
@@ -443,10 +564,9 @@ const SeoAudit: React.FC = () => {
                 <div
                   className="bg-blue-400 hover:opacity-90 transition-opacity"
                   style={{ width: `${(siteStats.good / siteStats.total) * 100}%` }}
-                  title={`${siteStats.good} good (60-79) — Click to filter`}
+                  title={sprintf(_x('%s good (60-79) — Click to filter', '%s: good', 'digispot-ai'), siteStats.good)}
                   onClick={() => {
                     setFilterGrade('good');
-                    fetchData(1);
                   }}
                 />
               )}
@@ -454,10 +574,9 @@ const SeoAudit: React.FC = () => {
                 <div
                   className="bg-yellow-400 hover:opacity-90 transition-opacity"
                   style={{ width: `${(siteStats.needsWork / siteStats.total) * 100}%` }}
-                  title={`${siteStats.needsWork} needs work (40-59) — Click to filter`}
+                  title={sprintf(_x('%s needs work (40-59) — Click to filter', '%s: needs work', 'digispot-ai'), siteStats.needsWork)}
                   onClick={() => {
                     setFilterGrade('needs-improvement');
-                    fetchData(1);
                   }}
                 />
               )}
@@ -465,10 +584,9 @@ const SeoAudit: React.FC = () => {
                 <div
                   className="bg-red-500 hover:opacity-90 transition-opacity"
                   style={{ width: `${(siteStats.critical / siteStats.total) * 100}%` }}
-                  title={`${siteStats.critical} poor (<40) — Click to filter`}
+                  title={sprintf(_x('%s poor (<40) — Click to filter', '%s: critical', 'digispot-ai'), siteStats.critical)}
                   onClick={() => {
                     setFilterGrade('poor');
-                    fetchData(1);
                   }}
                 />
               )}
@@ -478,49 +596,45 @@ const SeoAudit: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setFilterGrade(filterGrade === 'excellent' ? '' : 'excellent');
-                  fetchData(1);
                 }}
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors ${
                   filterGrade === 'excellent' ? 'bg-green-100 font-semibold text-green-800' : 'hover:bg-gray-100'
                 }`}
               >
-                <span className="h-2 w-2 rounded-full bg-green-500" /> Excellent ({siteStats.excellent})
+                <span className="h-2 w-2 rounded-full bg-green-500" /> {sprintf(_x('Excellent (%s)', '%s: excellent', 'digispot-ai'), siteStats.excellent)}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setFilterGrade(filterGrade === 'good' ? '' : 'good');
-                  fetchData(1);
                 }}
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors ${
                   filterGrade === 'good' ? 'bg-brand-100 font-semibold text-brand-800' : 'hover:bg-gray-100'
                 }`}
               >
-                <span className="h-2 w-2 rounded-full bg-blue-400" /> Good ({siteStats.good})
+                <span className="h-2 w-2 rounded-full bg-blue-400" /> {sprintf(_x('Good (%s)', '%s: good', 'digispot-ai'), siteStats.good)}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setFilterGrade(filterGrade === 'needs-improvement' ? '' : 'needs-improvement');
-                  fetchData(1);
                 }}
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors ${
                   filterGrade === 'needs-improvement' ? 'bg-yellow-100 font-semibold text-yellow-800' : 'hover:bg-gray-100'
                 }`}
               >
-                <span className="h-2 w-2 rounded-full bg-yellow-400" /> Needs work ({siteStats.needsWork})
+                <span className="h-2 w-2 rounded-full bg-yellow-400" /> {sprintf(_x('Needs work (%s)', '%s: needs work', 'digispot-ai'), siteStats.needsWork)}
               </button>
               <button
                 type="button"
                 onClick={() => {
                   setFilterGrade(filterGrade === 'poor' ? '' : 'poor');
-                  fetchData(1);
                 }}
                 className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded transition-colors ${
                   filterGrade === 'poor' ? 'bg-red-100 font-semibold text-red-800' : 'hover:bg-gray-100'
                 }`}
               >
-                <span className="h-2 w-2 rounded-full bg-red-500" /> Poor ({siteStats.critical})
+                <span className="h-2 w-2 rounded-full bg-red-500" /> {sprintf(_x('Poor (%s)', '%s: critical', 'digispot-ai'), siteStats.critical)}
               </button>
             </div>
           </div>
@@ -532,9 +646,9 @@ const SeoAudit: React.FC = () => {
         <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
             <div>
-              <h2 className="text-sm font-semibold text-gray-900">Top Issues</h2>
+              <h2 className="text-sm font-semibold text-gray-900">{__('Top Issues', 'digispot-ai')}</h2>
               <p className="text-xs text-gray-500 mt-1">
-                Issues found during audit. Open the fix workspace to apply AI fixes in bulk.
+                {__('Issues found during audit. Open the fix workspace to apply AI fixes in bulk.', 'digispot-ai')}
               </p>
             </div>
             <Link
@@ -542,7 +656,7 @@ const SeoAudit: React.FC = () => {
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-semibold text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 shadow-xs"
             >
               <Sparkles size={14} />
-              Open AI Fixes
+              {__('Open AI Fixes', 'digispot-ai')}
               <ChevronRight size={14} />
             </Link>
           </div>
@@ -552,63 +666,129 @@ const SeoAudit: React.FC = () => {
 
       {/* All Pages — heading + inline filters */}
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
-        <h2 className="text-sm font-semibold text-gray-900">All Pages</h2>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
+        <h2 className="text-sm font-semibold text-gray-900">{__('All Pages', 'digispot-ai')}</h2>
+        <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto">
+          <SearchInput
+            containerClassName="w-full sm:w-64"
+            value={searchQuery}
+            onChange={setSearchQuery}
+            placeholder={__('Search pages by title or URL', 'digispot-ai')}
+            aria-label={__('Search pages', 'digispot-ai')}
+            className="h-8 border-gray-300"
+          />
+          <AppSelect
+            size="sm"
             value={filterGrade}
-            onChange={(e) => setFilterGrade(e.target.value)}
-            aria-label="Filter by grade"
-            className="px-3 py-1.5 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-white text-gray-700"
-          >
-            <option value="">All Grades</option>
-            <option value="excellent">Excellent (80+)</option>
-            <option value="good">Good (60–79)</option>
-            <option value="needs-improvement">Needs work (40–59)</option>
-            <option value="poor">Poor (&lt;40)</option>
-          </select>
-          <select
+            onChange={(v) => setFilterGrade(v)}
+            aria-label={__('Filter by grade', 'digispot-ai')}
+            className="w-auto min-w-[9rem]"
+            options={[
+              { value: '', label: __('All Grades', 'digispot-ai') },
+              { value: 'excellent', label: __('Excellent (80+)', 'digispot-ai') },
+              { value: 'good', label: __('Good (60–79)', 'digispot-ai') },
+              { value: 'needs-improvement', label: __('Needs work (40–59)', 'digispot-ai') },
+              { value: 'poor', label: __('Poor (<40)', 'digispot-ai') },
+              ...(notAnalyzedCount > 0 || filterGrade === 'not-analyzed'
+                ? [{ value: 'not-analyzed', label: sprintf(_x('Not analyzed (%s)', '%s: not analyzed count', 'digispot-ai'), notAnalyzedCount) }]
+                : []),
+            ]}
+          />
+          <AppSelect
+            size="sm"
             value={filterPostType}
-            onChange={(e) => setFilterPostType(e.target.value)}
-            aria-label="Filter by post type"
-            className="px-3 py-1.5 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-brand-500 text-sm bg-white text-gray-700"
-          >
-            <option value="any">All Types</option>
-            <option value="post">Posts</option>
-            <option value="page">Pages</option>
-          </select>
-          {(filterGrade || filterPostType !== 'any') && (
+            onChange={(v) => setFilterPostType(v)}
+            aria-label={__('Filter by post type', 'digispot-ai')}
+            className="w-auto min-w-[8rem]"
+            options={[
+              { value: 'any', label: __('All Types', 'digispot-ai') },
+              { value: 'post', label: __('Posts', 'digispot-ai') },
+              { value: 'page', label: __('Pages', 'digispot-ai') },
+              ...(window.digispotAiData?.woocommerce ? [{ value: 'product', label: __('Products', 'digispot-ai') }] : []),
+            ]}
+          />
+          {packs.length > 0 && (
+            <AppSelect
+              size="sm"
+              value={filterPack}
+              onChange={(v) => setFilterPack(v)}
+              aria-label={__('Filter by pack', 'digispot-ai')}
+              className="w-auto min-w-[8rem]"
+              options={[
+                { value: '', label: __('All Packs', 'digispot-ai') },
+                ...packs.map((p) => ({ value: p.id, label: p.label })),
+              ]}
+            />
+          )}
+          {hasFilters && (
             <button
               type="button"
-              onClick={() => {
-                setFilterGrade('');
-                setFilterPostType('any');
-              }}
+              onClick={clearAllFilters}
               className="px-3 py-1.5 text-sm font-medium text-brand-600 hover:text-brand-700 hover:bg-brand-50 rounded-md transition-colors"
             >
-              Clear filters
+              {__('Clear filters', 'digispot-ai')}
             </button>
           )}
         </div>
       </div>
 
+      {checkerFilter && (
+        <div
+          className="flex items-center gap-2 rounded-md border border-brand-200 bg-brand-50 px-3 py-2 text-xs text-gray-800"
+          data-testid="issue-filter-chip"
+        >
+          <Filter size={13} className="text-brand-600 shrink-0" aria-hidden />
+          <span className="flex-1 min-w-0">
+            {interpolate(sprintf(_x('Showing pages with: <strong>%s</strong>', '%s: checker label', 'digispot-ai'), checkerLabel), { strong: (c) => <strong>{c}</strong> })}
+          </span>
+          <button
+            type="button"
+            onClick={clearIssueFilter}
+            className="inline-flex items-center gap-1 rounded px-2 py-1 text-2xs font-semibold text-brand-700 hover:bg-brand-100"
+          >
+            <X size={12} aria-hidden /> {__('Clear', 'digispot-ai')}
+          </button>
+        </div>
+      )}
+
       {/* Pages List */}
-      <SeoPagesList
-        pages={pages}
-        loading={loading}
-        onRefresh={() => fetchData(currentPageRef.current)}
-        hasFilters={!!filterGrade || filterPostType !== 'any'}
-        onClearFilters={() => {
-          setFilterGrade('');
-          setFilterPostType('any');
-        }}
-        onRunAudit={handleTriggerSiteAudit}
-        runningAudit={triggeringAudit}
-      />
+      {filterGrade === 'not-analyzed' ? (
+        <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
+          <EmptyState
+            icon={<BarChart3 size={40} />}
+            title={sprintf(_nx('%s page has no score yet', '%s pages have no score yet', notAnalyzedCount, '%s: not analyzed count', 'digispot-ai'), notAnalyzedCount)}
+            description={__('Run a site audit to check their titles, descriptions, headings, images and technical basics.', 'digispot-ai')}
+            action={
+              <button
+                type="button"
+                onClick={handleTriggerSiteAudit}
+                disabled={triggeringAudit}
+                className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-4 py-2 text-sm font-medium text-white hover:bg-brand-600 disabled:opacity-60"
+              >
+                <Target size={16} className={triggeringAudit ? 'animate-spin' : ''} />
+                {triggeringAudit ? __('Starting audit…', 'digispot-ai') : __('Run site audit', 'digispot-ai')}
+              </button>
+            }
+          />
+        </div>
+      ) : (
+        <SeoPagesList
+          pages={pages}
+          loading={loading}
+          onRefresh={() => fetchData(currentPageRef.current)}
+          hasFilters={hasFilters}
+          onClearFilters={clearAllFilters}
+          onRunAudit={handleTriggerSiteAudit}
+          runningAudit={triggeringAudit}
+          activePack={filterPack ? packs.find((p) => p.id === filterPack)?.label : undefined}
+          total={listTotal}
+          demand={demand}
+        />
+      )}
 
       {listPages > 1 && (
-        <div className="flex items-center justify-between rounded-lg border border-gray-200 bg-white px-4 py-3">
+        <div className="flex items-center justify-between bg-white border border-gray-200 rounded-card shadow-card px-4 py-3">
           <span className="text-sm text-gray-600">
-            Page {currentPage} of {listPages} · {listTotal} page{listTotal === 1 ? '' : 's'}
+            {sprintf(_nx('Page %1$s of %2$s · %3$s page', 'Page %1$s of %2$s · %3$s pages', listTotal, '%1$s: current page, %2$s: list pages, %3$s: list total', 'digispot-ai'), currentPage, listPages, listTotal)}
           </span>
           <div className="flex items-center gap-1">
             <button
@@ -617,7 +797,7 @@ const SeoAudit: React.FC = () => {
               disabled={currentPage <= 1 || loading}
               className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-sm text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-gray-50"
             >
-              <ChevronLeft size={14} /> Prev
+              <ChevronLeft size={14} /> {__('Prev', 'digispot-ai')}
             </button>
             <button
               type="button"
@@ -625,7 +805,7 @@ const SeoAudit: React.FC = () => {
               disabled={currentPage >= listPages || loading}
               className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2.5 py-1.5 text-sm text-gray-700 disabled:cursor-not-allowed disabled:opacity-40 hover:bg-gray-50"
             >
-              Next <ChevronRight size={14} />
+              {__('Next', 'digispot-ai')} <ChevronRight size={14} />
             </button>
           </div>
         </div>

@@ -82,7 +82,7 @@ class Digispot_URL_Utils {
         }
 
         // Skip special cases
-        if ($slug === '__homepage__' || strlen($slug) > 32) {
+        if ($slug === '__homepage__' || '' === (string) $slug) {
             return null;
         }
 
@@ -100,8 +100,12 @@ class Digispot_URL_Utils {
                 return $post->ID;
             }
 
-            // Method 3: Try just the last segment as post_name
+            // Method 3: Try just the last segment as post_name — but never for an
+            // archive address (/category/blog/ is not the "blog" page).
             $segments = explode('/', $slug);
+            if (count($segments) > 1 && self::is_archive_base($segments[0])) {
+                return null;
+            }
             $post_name = end($segments);
 
             global $wpdb;
@@ -120,6 +124,22 @@ class Digispot_URL_Utils {
         }
 
         return null;
+    }
+
+    /** First path segment of a taxonomy, author or pagination address. */
+    private static function is_archive_base($segment) {
+        $bases = array('author', 'page', 'tag', 'category', 'feed', 'search', 'comments');
+        foreach (array(get_option('category_base'), get_option('tag_base')) as $base) {
+            if ($base) {
+                $bases[] = trim((string) $base, '/');
+            }
+        }
+        foreach (get_taxonomies(array('public' => true), 'objects') as $tax) {
+            if (!empty($tax->rewrite['slug'])) {
+                $bases[] = trim((string) $tax->rewrite['slug'], '/');
+            }
+        }
+        return in_array(strtolower((string) $segment), array_map('strtolower', $bases), true);
     }
 
     /**

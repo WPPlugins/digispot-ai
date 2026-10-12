@@ -57,9 +57,49 @@ class Digispot_GA4_Daily_Query {
         );
     }
 
-    private function since($days) {
-        return gmdate('Y-m-d', strtotime('-' . max(1, (int) $days) . ' days'));
+    /**
+     * Per-page GA4 totals for a window, limited to the given page keys (the
+     * pages report joins these onto Search Console rows).
+     *
+     * @return array<string, array>
+     */
+    public function pages_by_keys($days, array $keys) {
+        global $wpdb;
+        $keys = array_values(array_unique(array_map('strval', $keys)));
+        if (!$keys) {
+            return array();
+        }
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT page_key, {$this->metric_select()}
+                 FROM {$this->table}
+                 WHERE metric_date >= %s AND page_key IN (" . implode(',', array_fill(0, count($keys), '%s')) . ")
+                 GROUP BY page_key",
+                array_merge(array($this->since($days)), $keys)
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ($rows ?: array() as $row) {
+            $out[$row['page_key']] = $this->shape($row);
+        }
+        return $out;
     }
+
+    /** Last `$days` dates of data, ending on the newest GA4 date held (see the GSC query). */
+    private function since($days) {
+        if (null === $this->anchor) {
+            $this->anchor = (string) ($this->coverage_through() ?: '');
+        }
+        $days = max(1, (int) $days);
+        if ('' !== $this->anchor) {
+            return gmdate('Y-m-d', strtotime($this->anchor . ' UTC') - ($days - 1) * DAY_IN_SECONDS);
+        }
+        return gmdate('Y-m-d', strtotime('-' . $days . ' days'));
+    }
+
+    /** @var string|null Newest metric_date (memo for since()). */
+    private $anchor = null;
 
     /**
      * How many distinct pages have data in the window.

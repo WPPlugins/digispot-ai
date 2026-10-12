@@ -2,8 +2,7 @@
 /**
  * Link Counter.
  *
- * Counts internal / external / incoming links per post, the way Rank Math's
- * Link Counter does. On each save it parses the post's rendered content,
+ * Counts internal / external / incoming links per post. On each save it parses the post's rendered content,
  * tallies outgoing internal + external links, and resolves internal targets to
  * post IDs so the *incoming* count (how many posts link TO a given post) can be
  * derived by aggregating the edge table.
@@ -11,6 +10,8 @@
  * Tables:
  *  - digispot_link_counts: one row per post (internal_count, external_count).
  *  - digispot_link_edges:  one row per (source_post → target_post) internal link.
+ * The same parse also feeds Digispot_Link_Health (every link and its anchor,
+ * module link_health), so broken-link checks cover what the counter counted.
  *
  * @package Digispot_AI
  */
@@ -70,8 +71,10 @@ class Digispot_Link_Counter {
             return;
         }
         if ( 'publish' !== $post->post_status ) {
-            // Unpublished: clear its outgoing edges + counts so stale links don't linger.
-            $this->clear_post( $post_id );
+            // Unpublished: clear its outgoing edges + counts so stale links don't
+            // linger. Links pointing AT it are kept: they still exist in the
+            // other pages, and are correct again the moment it is republished.
+            $this->clear_post( $post_id, false );
             return;
         }
         if ( ! in_array( $post->post_type, array( 'post', 'page' ), true ) && ! is_post_type_viewable( $post->post_type ) ) {
@@ -97,12 +100,29 @@ class Digispot_Link_Counter {
 
         require_once dirname( __FILE__ ) . '/audit/lib/class-link-parser.php';
 
-        // Render through the content filters so builder output is seen.
+        // Render through the content filters so builder output is seen. The
+        // post is set up as the global post first: builders (Elementor) render
+        // their layout only for the current post, so a recount from cron or a
+        // backfill otherwise saw no links at all.
+        $previous_post   = isset( $GLOBALS['post'] ) ? $GLOBALS['post'] : null;
+        $GLOBALS['post'] = $post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited -- restored below.
+        setup_postdata( $post );
         $rendered = apply_filters( 'the_content', $post->post_content );
+        if ( class_exists( 'Digispot_Schema_Blocks' ) ) {
+            Digispot_Schema_Blocks::reset_used( '' ); // this render was ours, not the page view's.
+        }
+        $GLOBALS['post'] = $previous_post; // phpcs:ignore WordPress.WP.GlobalVariablesOverride.Prohibited
+        if ( $previous_post instanceof WP_Post ) {
+            setup_postdata( $previous_post );
+        }
         $links    = Digispot_Link_Parser::from_html( (string) $rendered, home_url() );
 
         $internal = Digispot_Link_Parser::internal( $links );
         $external = Digispot_Link_Parser::external( $links );
+
+        if ( class_exists( 'Digispot_Link_Health' ) && Digispot_Link_Health::enabled() ) {
+            Digispot_Link_Health::index_post( (int) $post_id, (string) $rendered );
+        }
 
         // Resolve internal hrefs to post IDs (dedupe by target).
         $targets = array();
@@ -140,11 +160,20 @@ class Digispot_Link_Counter {
         }
     }
 
-    private function clear_post( $post_id ) {
+    /**
+     * @param int  $post_id  Post ID.
+     * @param bool $incoming Also drop links pointing at it (only when deleted).
+     */
+    private function clear_post( $post_id, $incoming = true ) {
         global $wpdb;
         $wpdb->delete( $this->counts_table, array( 'post_id' => $post_id ), array( '%d' ) );
         $wpdb->delete( $this->edges_table, array( 'source_post_id' => $post_id ), array( '%d' ) );
-        $wpdb->delete( $this->edges_table, array( 'target_post_id' => $post_id ), array( '%d' ) );
+        if ( $incoming ) {
+            $wpdb->delete( $this->edges_table, array( 'target_post_id' => $post_id ), array( '%d' ) );
+        }
+        if ( class_exists( 'Digispot_Link_Health' ) ) {
+            Digispot_Link_Health::forget_post( (int) $post_id );
+        }
     }
 
     /**
@@ -170,6 +199,93 @@ class Digispot_Link_Counter {
             'external' => $row ? (int) $row['external_count'] : 0,
             'incoming' => $incoming,
         );
+    }
+
+    /**
+     * How much of the site the link map covers. Before most published posts
+     * have been counted, "no inbound links" means "not scanned yet", not
+     * "orphaned", so orphan findings wait until 80% are counted.
+     *
+     * @return array{scanned:int, published:int, ready:bool}
+     */
+    public function map_coverage() {
+        global $wpdb;
+
+        $types = array_values( array_filter( (array) apply_filters( 'digispot_seo_supported_post_types', array( 'post', 'page' ) ), 'is_string' ) );
+        if ( ! $types || ! Digispot_Database_Helper::table_exists( $this->counts_table ) ) {
+            return array( 'scanned' => 0, 'published' => 0, 'ready' => false );
+        }
+        $in = implode( ', ', array_fill( 0, count( $types ), '%s' ) );
+
+        $published = (int) $wpdb->get_var(
+            $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ($in)", $types ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders built above.
+        );
+        $scanned = (int) $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COUNT(*) FROM {$this->counts_table} c INNER JOIN {$wpdb->posts} p ON p.ID = c.post_id
+                 WHERE p.post_status = 'publish' AND p.post_type IN ($in)", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders built above.
+                $types
+            )
+        );
+
+        return array(
+            'scanned'   => $scanned,
+            'published' => $published,
+            'ready'     => $published > 0 && $scanned >= 0.8 * $published,
+        );
+    }
+
+    /**
+     * Posts every visitor can reach from site navigation, so they are never
+     * orphans: classic menu items, and block-theme navigation links. A
+     * page-list block (or a block theme with no saved navigation, whose
+     * navigation block falls back to a page list) links every page.
+     *
+     * @return array{all_pages:bool, ids:int[]}
+     */
+    public static function nav_targets() {
+        static $memo = null;
+        if ( null !== $memo ) {
+            return $memo;
+        }
+        global $wpdb;
+
+        $ids = array_map( 'intval', $wpdb->get_col( "SELECT DISTINCT meta_value FROM {$wpdb->postmeta} WHERE meta_key = '_menu_item_object_id'" ) );
+        $all = false;
+
+        if ( function_exists( 'wp_is_block_theme' ) && wp_is_block_theme() ) {
+            $navs = $wpdb->get_col( "SELECT post_content FROM {$wpdb->posts} WHERE post_type = 'wp_navigation' AND post_status = 'publish'" );
+            $all  = ! $navs;
+            foreach ( $navs as $content ) {
+                self::walk_nav_blocks( parse_blocks( (string) $content ), $ids, $all );
+            }
+        }
+
+        $memo = array(
+            'all_pages' => $all,
+            'ids'       => array_values( array_unique( array_filter( $ids ) ) ),
+        );
+        return $memo;
+    }
+
+    /**
+     * @param array $blocks Parsed blocks.
+     * @param int[] $ids    Linked post ids, by reference.
+     * @param bool  $all    Set when a page list is found, by reference.
+     */
+    private static function walk_nav_blocks( array $blocks, array &$ids, &$all ) {
+        foreach ( $blocks as $block ) {
+            $name = $block['blockName'] ?? '';
+            if ( 'core/page-list' === $name ) {
+                $all = true;
+            } elseif ( in_array( $name, array( 'core/navigation-link', 'core/navigation-submenu' ), true )
+                && ! empty( $block['attrs']['id'] ) && 'post-type' === ( $block['attrs']['kind'] ?? '' ) ) {
+                $ids[] = (int) $block['attrs']['id'];
+            }
+            if ( ! empty( $block['innerBlocks'] ) ) {
+                self::walk_nav_blocks( $block['innerBlocks'], $ids, $all );
+            }
+        }
     }
 
     /**

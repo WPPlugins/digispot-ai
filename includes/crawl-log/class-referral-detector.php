@@ -26,9 +26,10 @@
  *   3. no referrer but Sec-Fetch says cross-site   → confidence 0.5 (opt-in)
  *      top-level navigation (catches Claude, which strips the referrer)
  *
- * These heuristics — the udm=50 / form=MA / srsltid handling and the Sec-Fetch
- * fallback — are adapted from the third-audience plugin's citation tracker,
- * which had solved the real-world false-positive traps.
+ * Browsers send only the origin (https://www.google.com/) for most cross-site
+ * clicks, so udm=50 / form=MA* are rarely visible: AI Overviews, AI Mode and
+ * Copilot-in-Bing clicks mostly count as organic search, which the UI says.
+ * srsltid (Shopping click id) never counts as AI.
  *
  * @package Digispot_AI
  */

@@ -108,7 +108,7 @@ class Digispot_Blocks_Renderer implements Digispot_Page_Renderer {
         $updated = wp_update_post(
             array(
                 'ID'           => $post_id,
-                'post_content' => $document,
+                'post_content' => wp_slash($document),
             ),
             true
         );

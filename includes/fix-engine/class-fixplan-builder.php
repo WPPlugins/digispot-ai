@@ -94,6 +94,20 @@ class Digispot_FixPlan_Builder {
             );
         }
 
+        if ( 'robots' === $field ) {
+            return array(
+                'fix_id'    => 'fx_robots_' . $post_id,
+                'operation' => 'set_robots',
+                'post_id'   => $post_id,
+                'risk'      => 'high',
+                'issue'     => 'robots',
+                'params'    => array(
+                    'post_id'    => $post_id,
+                    'directives' => $value,
+                ),
+            );
+        }
+
         if ( 'h1' === $field ) {
             return array(
                 'fix_id'    => 'fx_h1_' . $post_id,
@@ -123,5 +137,27 @@ class Digispot_FixPlan_Builder {
         }
 
         return null;
+    }
+
+    /**
+     * A single locally-signed fix entry for a site-scope operation (post_id
+     * null) -- used by the site-health "Fix" button
+     * (Digispot_Audit_Packs_Endpoint::fix_site_finding()).
+     *
+     * @param string $op     A whitelisted operations.php key.
+     * @param array  $params The op's required params.
+     * @return array Fix entry ready for build_and_sign().
+     */
+    public static function fix_for_site_op( string $op, array $params ): array {
+        $ops    = digispot_fix_operations();
+        $floor  = isset( $ops[ $op ]['risk_floor'] ) ? $ops[ $op ]['risk_floor'] : 'medium';
+        return array(
+            'fix_id'    => 'fx_site_' . $op,
+            'operation' => $op,
+            'post_id'   => null,
+            'risk'      => $floor,
+            'issue'     => $op,
+            'params'    => $params,
+        );
     }
 }

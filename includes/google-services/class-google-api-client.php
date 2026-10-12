@@ -101,7 +101,7 @@ class Digispot_Google_API_Client
             if ($status === 200) {
                 $data = json_decode($body, true);
                 if (json_last_error() !== JSON_ERROR_NONE) {
-                    return new WP_Error('json_error', 'Failed to parse Google API response');
+                    return new WP_Error('json_error', __( 'Failed to parse Google API response', 'digispot-ai' ));
                 }
                 return $data;
             }
@@ -112,7 +112,7 @@ class Digispot_Google_API_Client
                 if ($attempt >= self::MAX_ATTEMPTS) {
                     return new WP_Error(
                         'rate_limited',
-                        'Google API rate limit exceeded after ' . $attempt . ' attempts.',
+                        sprintf( /* translators: %s: attempt */ __( 'Google API rate limit exceeded after %s attempts.', 'digispot-ai' ), $attempt ),
                         array('status' => $status, 'body' => $body)
                     );
                 }
@@ -152,7 +152,7 @@ class Digispot_Google_API_Client
         $request_body['returnPropertyQuota'] = true;
         $property_id = self::normalize_ga4_property_id($property_id);
         if (!$property_id) {
-            return new WP_Error('no_property', 'No GA4 property ID provided');
+            return new WP_Error('no_property', __( 'No GA4 property ID provided', 'digispot-ai' ));
         }
         $url = 'https://analyticsdata.googleapis.com/v1beta/properties/' . rawurlencode($property_id) . ':runReport';
         return self::post_json($url, $request_body, $access_token, $timeout);

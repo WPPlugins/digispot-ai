@@ -1,4 +1,6 @@
-import { getAPIBase, getDefaultHeaders } from './apiConfig';
+import { apiResponse } from './getApi';
+import { invalidateAccess } from '../hooks/useAccess';
+import { _x, sprintf } from '@wordpress/i18n';
 
 export interface AIModel {
   id: string;
@@ -16,6 +18,17 @@ export interface AIProvider {
   masked_key: string;
   models: AIModel[];
   selected_model: string;
+  /** Digispot only: connected through Settings → Cloud rather than a key saved on this screen. */
+  via_cloud?: boolean;
+  /** A key is saved but can't be decrypted any more (site security keys changed). */
+  key_unreadable?: boolean;
+}
+
+export interface DigispotUsage {
+  plan: string;
+  used: number;
+  limit: number;
+  remaining: number;
 }
 
 export interface AIProvidersState {
@@ -30,14 +43,13 @@ interface Envelope<T> {
 }
 
 async function call<T>(path: string, method: 'GET' | 'POST', body?: unknown): Promise<T> {
-  const res = await fetch(`${getAPIBase()}${path}`, {
+  const res = await apiResponse<Envelope<T>>(path, {
     method,
-    headers: getDefaultHeaders(),
     credentials: 'same-origin',
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  const json: Envelope<T> = await res.json();
-  if (!res.ok || !json.ok) throw new Error(json.message || `Request failed (${res.status})`);
+  const json: Envelope<T> = res.data ?? ({ ok: false } as Envelope<T>);
+  if (!res.ok || !json.ok) throw new Error(json.message || sprintf(_x('Request failed (%s)', '%s: status', 'digispot-ai'), res.status));
   return json.data as T;
 }
 
@@ -53,4 +65,10 @@ export const validateProvider = (id: string, model?: string, api_key?: string) =
   call<{ valid: boolean; message?: string }>(`/ai/providers/${id}/validate`, 'POST', { model, api_key });
 
 export const connectDigispot = (account_key: string) =>
-  call<{ connected: boolean }>('/ai/digispot/connect', 'POST', { account_key });
+  call<{ connected: boolean; selected?: string }>('/ai/digispot/connect', 'POST', { account_key }).then((r) => {
+    invalidateAccess(); // the managed-AI key also signs the site in to Digispot AI Cloud
+    return r;
+  });
+
+/** Managed AI actions used this month; null when unknown (not connected / server unreachable). */
+export const getDigispotUsage = () => call<DigispotUsage | null>('/ai/digispot/usage', 'GET');

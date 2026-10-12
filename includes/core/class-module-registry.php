@@ -65,6 +65,9 @@ class Digispot_Module_Registry {
         if ( $module && ! $module->can_disable() ) {
             return true; // core modules are always on.
         }
+        if ( $module && $this->is_locked( $module ) ) {
+            return false; // stored preference returns once the requirement is met.
+        }
         if ( array_key_exists( $id, $map ) ) {
             return (bool) $map[ $id ];
         }
@@ -79,10 +82,14 @@ class Digispot_Module_Registry {
     public function set_enabled( string $id, bool $enabled ) {
         $module = $this->modules[ $id ] ?? null;
         if ( ! $module ) {
-            return new WP_Error( 'unknown_module', "Unknown module: {$id}" );
+            return new WP_Error( 'unknown_module', sprintf( /* translators: %s: id */ __( 'Unknown module: %s', 'digispot-ai' ), $id ) );
         }
         if ( ! $enabled && ! $module->can_disable() ) {
-            return new WP_Error( 'cannot_disable', "Module {$id} cannot be disabled." );
+            return new WP_Error( 'cannot_disable', sprintf( /* translators: %s: id */ __( 'Module %s cannot be disabled.', 'digispot-ai' ), $id ) );
+        }
+
+        if ( $enabled && $this->is_locked( $module ) ) {
+            return Digispot_Access::error( 'needs_account' );
         }
 
         if ( $enabled ) {
@@ -96,7 +103,7 @@ class Digispot_Module_Registry {
             if ( $missing ) {
                 return new WP_Error(
                     'missing_dependencies',
-                    'Enable required modules first: ' . implode( ', ', $missing ),
+                    sprintf( /* translators: %s: missing */ __( 'Enable required modules first: %s', 'digispot-ai' ), implode( ', ', $missing ) ),
                     array( 'missing' => $missing )
                 );
             }
@@ -114,7 +121,7 @@ class Digispot_Module_Registry {
             if ( $blockers ) {
                 return new WP_Error(
                     'has_dependents',
-                    'Disable dependent modules first: ' . implode( ', ', $blockers ),
+                    sprintf( /* translators: %s: blockers */ __( 'Disable dependent modules first: %s', 'digispot-ai' ), implode( ', ', $blockers ) ),
                     array( 'blockers' => $blockers )
                 );
             }
@@ -124,6 +131,13 @@ class Digispot_Module_Registry {
         $map[ $id ]  = $enabled;
         update_option( self::OPTION, $map );
         $this->enabled_map = $map;
+        /**
+         * A module was switched on or off (Settings → Modules, setup, cards).
+         *
+         * @param string $id      Module id.
+         * @param bool   $enabled New state.
+         */
+        do_action( 'digispot_module_toggled', $id, $enabled );
         return true;
     }
 
@@ -169,9 +183,16 @@ class Digispot_Module_Registry {
                 'default_enabled' => $module->default_enabled(),
                 'can_disable'     => $module->can_disable(),
                 'dependencies'    => $module->dependencies(),
+                'requires'        => $module->requires(),
+                'locked'          => $this->is_locked( $module ),
             );
         }
         return $out;
+    }
+
+    /** Whether a module needs a Digispot AI account this site does not have yet. */
+    public function is_locked( Digispot_Module $module ): bool {
+        return ! Digispot_Access::available( $module->requires() );
     }
 
     /** @return array<string, bool> */

@@ -1,0 +1,300 @@
+import { apiCall, apiResponse, getApi } from './getApi';
+
+export interface McpTool {
+  name: string;
+  label: string;
+  description: string;
+  readonly: boolean;
+}
+
+export interface McpToolGroup {
+  id: string;
+  label: string;
+  description: string;
+  /** Shared with AI agents (owner toggle). */
+  enabled: boolean;
+  /** Whether data is behind the group: Google groups can need a (re)connect. */
+  source: 'ready' | 'reconnect' | 'not_connected';
+  tools: McpTool[];
+}
+
+export interface McpAccess {
+  on: boolean;
+  /** ISO time access switches itself off; null when off. */
+  until: string | null;
+  /** Seconds left by the server's clock (0 when off). */
+  remaining?: number;
+  turned_on_by: string;
+  /** all = block every plugin's MCP tools while off; digispot = only Digispot's. */
+  scope: 'all' | 'digispot';
+  hours: number[];
+}
+
+/** Mirrors digispot_mcp_status_callback() (includes/mcp/init.php). */
+export interface McpStatus {
+  wp_version: string;
+  environment: 'local' | 'development' | 'staging' | 'production';
+  abilities_api: boolean;
+  /** WordPress runs the ability guard hooks (7.1+); before that, guardrails cover Digispot tools only. */
+  guard_hooks?: boolean;
+  adapter_active: boolean;
+  app_passwords: boolean;
+  https: boolean;
+  /** localhost / .test / .local: plain http is fine there. */
+  local: boolean;
+  /** Local testing mode is on (and the site is local): Digispot allows application passwords here. */
+  local_testing: boolean;
+  access: McpAccess;
+  /** Agent changes waiting for approval. */
+  approvals: number;
+  groups: McpToolGroup[];
+  endpoint: string;
+  site_name: string;
+  username: string;
+  profile_url: string;
+  new_user_url: string;
+  update_core_url?: string;
+  adapter_url: string;
+  /** 'broken': active in Plugins but its code did not load (installed from the GitHub source zip). */
+  adapter_state?: 'active' | 'broken' | 'inactive' | 'missing';
+  /** One-click install from WordPress.org (nonce'd); empty when the user cannot install plugins. */
+  install_url?: string;
+  /** One-click activation (nonce'd); set only when the adapter is installed but inactive. */
+  activate_url?: string;
+  /** Plugins screen filtered to the adapter; empty when the user cannot manage plugins. */
+  plugins_url?: string;
+  /** Accounts created on this screen, newest first. */
+  agent_accounts?: McpAgentAccountRow[];
+}
+
+/** 'seo': Digispot Agent role (content + Digispot SEO). 'admin': Administrator (adds redirects and site settings). */
+export type McpAgentAccess = 'seo' | 'admin';
+
+export interface McpAgentAccountRow {
+  user_id: number;
+  username: string;
+  display_name: string;
+  access: McpAgentAccess;
+  created_at: string;
+  edit_url: string;
+  passwords: { uuid: string; name: string; last_used: string | null }[];
+}
+
+export interface McpAgent {
+  /** Application-password uuid, or user-{id} for signed-in / WP-CLI sessions. */
+  key: string;
+  paused: boolean;
+  /** Writes used in the current hour / day (rate limits). */
+  writes: { hour: number; day: number; lookups?: number };
+  user_id: number;
+  user: string;
+  roles: string[];
+  is_admin: boolean;
+  app_uuid: string;
+  app_name: string;
+  revoked: boolean;
+  client: string;
+  ip: string;
+  calls: number;
+  blocked: number;
+  first_seen: string;
+  last_seen: string;
+}
+
+export interface McpCall {
+  id: number;
+  created_at: string;
+  user: string;
+  app_uuid: string;
+  app_name: string;
+  client: string;
+  ip: string;
+  rpc_method: string;
+  tool: string;
+  /** MCP session (Mcp-Session-Id); '' for calls without one. */
+  session_id: string;
+  status: number;
+  blocked: boolean;
+  duration_ms: number;
+}
+
+export interface McpActivity {
+  agents: McpAgent[];
+  calls: McpCall[];
+  retention_days: number;
+}
+
+function request<T>(path: string, init?: RequestInit): Promise<T> {
+  return apiCall<T>(path, init);
+}
+
+export const getMcpStatus = () => request<McpStatus>('/mcp/status');
+
+export const getMcpActivity = (limit = 50) => request<McpActivity>(`/mcp/activity?limit=${limit}`);
+
+export type McpAccessChange =
+  | { action: 'on'; hours: number }
+  | { action: 'off' }
+  | { scope: McpAccess['scope'] }
+  | { group: string; enabled: boolean }
+  | { local_testing: boolean };
+
+export const updateMcpAccess = (change: McpAccessChange) =>
+  request<{ access: McpAccess; groups: Record<string, boolean> }>('/mcp/access', { method: 'POST', body: JSON.stringify(change) });
+
+export const revokeMcpAgent = (uuid: string, userId: number) =>
+  request<{ revoked: boolean }>(`/mcp/agents/${uuid}?user_id=${userId}`, { method: 'DELETE' });
+
+/** Mirrors Digispot_Agent_Guard::settings(). */
+export interface McpGuardSettings {
+  /** Queue every agent change for approval (high-impact ones always are). */
+  approval: boolean;
+  hourly_limit: number;
+  daily_limit: number;
+  /** Digispot Cloud lookups (keyword demand, Web Vitals) per agent per day; 0 = no limit. */
+  lookup_limit: number;
+  deny: string[];
+  paused: string[];
+  /** Protect the front page and privacy policy page. */
+  protect_core: boolean;
+  protected_ids: number[];
+  protected_types: string[];
+  alerts: { enabled: boolean; email: string };
+  /** Store and show only the network part of agent IPs (IPv4 /24, IPv6 /48). */
+  mask_ip: boolean;
+  /** Trust CF-Connecting-IP from Cloudflare's published ranges. */
+  cloudflare: boolean;
+  /** Proxy IPs/CIDRs whose X-Forwarded-For is believed (max 50). */
+  trusted_proxies: string[];
+}
+
+export interface McpAbility {
+  name: string;
+  label: string;
+  /** Plugin that registered it (namespace-based). */
+  source: string;
+  readonly: boolean;
+  denied: boolean;
+  /** MCP Adapter plumbing cannot be denied. */
+  deniable: boolean;
+}
+
+export interface McpGuard {
+  settings: McpGuardSettings;
+  abilities: McpAbility[];
+  core_pages: { id: number; title: string }[];
+  post_types: { name: string; label: string }[];
+  admin_email: string;
+}
+
+export type McpApprovalStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'failed';
+
+/** A fix-engine result row inside a preview / result. */
+export interface McpFixResult {
+  operation: string;
+  post_id?: number | null;
+  status: string;
+  message: string;
+  before?: unknown;
+  after?: unknown;
+  /** Readable field name, e.g. "Focus keyword" (added by the approvals list). */
+  field_label?: string;
+  page_title?: string;
+  page_url?: string;
+  /** create_redirect: existing redirects it re-points to skip a hop. */
+  repointed?: { id: number; source: string; target: string; new_target: string }[];
+}
+
+export interface McpApproval {
+  id: number;
+  created_at: string;
+  agent_key: string;
+  agent_name: string;
+  user: string;
+  ability: string;
+  reason: 'high_impact' | 'approval';
+  args: Record<string, unknown> | null;
+  preview: {
+    results?: McpFixResult[];
+    force?: boolean;
+    undo?: { id: number; field_label: string; object: { title: string }; before: string | null; after: string | null }[];
+    /** What a content rewrite removes (update-post-content). */
+    content_checks?: { risk: 'none' | 'review' | 'high'; warnings: string[] };
+  } | null;
+  status: McpApprovalStatus;
+  decided_by: string;
+  decided_at: string | null;
+  result: { success?: boolean; error?: string; batch_id?: string } | null;
+  batch_id: string;
+}
+
+export const getMcpGuard = () => request<McpGuard>('/mcp/guard');
+
+export const updateMcpGuard = (patch: Partial<Omit<McpGuardSettings, 'paused'>>) =>
+  request<McpGuard>('/mcp/guard', { method: 'POST', body: JSON.stringify(patch) });
+
+export const pauseMcpAgent = (key: string, paused: boolean) =>
+  request<{ paused: boolean }>(`/mcp/agents/${encodeURIComponent(key)}/pause`, { method: 'POST', body: JSON.stringify({ paused }) });
+
+/** The whole activity log (retention window) as CSV. */
+export const exportMcpActivity = () => request<{ filename: string; csv: string }>('/mcp/activity/export');
+
+export interface McpAgentAccount {
+  user_id: number;
+  username: string;
+  /** Shown once; WordPress stores only its hash. */
+  app_password: string;
+  app_name: string;
+  access?: McpAgentAccess;
+}
+
+type AccountResult = { account: McpAgentAccount | null; code: string; message: string };
+
+async function accountRequest(path: string, body: Record<string, unknown>): Promise<AccountResult> {
+  const res = await apiResponse<McpAgentAccount & { code?: string; message?: string }>(path, { method: 'POST', body: JSON.stringify(body) });
+  if (res.ok && res.data?.app_password) return { account: res.data, code: '', message: '' };
+  return { account: null, code: res.data?.code ?? '', message: res.data?.message ?? '' };
+}
+
+/** Create a user + application password for an agent. `code` is set on failure (e.g. app_passwords_off). */
+export const createMcpAgentUser = (name: string, access: McpAgentAccess = 'seo') =>
+  accountRequest('/mcp/agent-user', { name, access });
+
+/** A new application password for an existing agent account (shown once). */
+export const newMcpAgentPassword = (userId: number, name: string) =>
+  accountRequest(`/mcp/agent-user/${userId}/password`, { name });
+
+export const getMcpAgentAccounts = () => request<{ accounts: McpAgentAccountRow[] }>('/mcp/agent-user');
+
+/** Delete an agent account and all its passwords. */
+export const deleteMcpAgentUser = (userId: number) =>
+  request<{ accounts: McpAgentAccountRow[] }>(`/mcp/agent-user/${userId}`, { method: 'DELETE' });
+
+export const setMcpAgentAccess = (userId: number, access: McpAgentAccess) =>
+  request<{ accounts: McpAgentAccountRow[] }>(`/mcp/agent-user/${userId}/access`, { method: 'POST', body: JSON.stringify({ access }) });
+
+export const getMcpApprovals = () => request<{ items: McpApproval[]; pending: number }>('/mcp/approvals');
+
+export const decideMcpApproval = (id: number, decision: 'approve' | 'reject') =>
+  request<McpApproval>(`/mcp/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision }) });
+
+/**
+ * Does an Authorization header reach PHP? Many hosts strip it, which silently
+ * breaks application-password logins for every MCP client. Sends a throwaway
+ * Basic header for a user that does not exist: WordPress rejecting it (401)
+ * proves the header arrived; a 200 reports what PHP saw.
+ */
+export async function probeAuthHeader(): Promise<boolean | null> {
+  try {
+    const res = await getApi('/mcp/auth-probe', {
+      // eslint-disable-next-line digispot-i18n/no-untranslated -- HTTP auth scheme name, not UI text
+      headers: { Authorization: `Basic ${btoa('digispot-header-probe:probe')}` },
+    });
+    if (res.status === 401) return true;
+    if (!res.ok) return null;
+    const data = (await res.json()) as { header?: boolean };
+    return !!data.header;
+  } catch {
+    return null;
+  }
+}

@@ -34,9 +34,6 @@ class Digispot_SEO_Metabox {
 
 		// Enqueue scripts and styles
 		add_action( 'admin_enqueue_scripts', array( $this, 'enqueue_assets' ) );
-
-		// AJAX handler for live SEO score updates
-		add_action( 'wp_ajax_digispot_get_live_score', array( $this, 'ajax_get_live_score' ) );
 	}
 
 	/**
@@ -50,6 +47,11 @@ class Digispot_SEO_Metabox {
 		// loads normally for the Classic Editor, Elementor, and other builders.
 		global $post;
 		if ( $post && function_exists( 'use_block_editor_for_post' ) && use_block_editor_for_post( $post ) ) {
+			return;
+		}
+
+		// Users who may not change this post's SEO don't get the fields.
+		if ( $post && ! Digispot_Role_Manager::can_edit_post_seo( $post->ID ) ) {
 			return;
 		}
 
@@ -142,6 +144,18 @@ class Digispot_SEO_Metabox {
 	 * @param int   $post_id  Post ID
 	 * @param array $analysis Analysis data
 	 */
+	/**
+	 * The post's own builder adapter (core for a plain WordPress post) — one
+	 * lookup point for the notice below, instead of separately re-deriving
+	 * the builder name and whether it can be written to.
+	 *
+	 * @param int $post_id
+	 * @return Digispot_Builder_Adapter
+	 */
+	private function builder_adapter( $post_id ) {
+		return Digispot_Builder_Registry::instance()->for_post( (int) $post_id );
+	}
+
 	private function render_score_dashboard( $post_id, $analysis ) {
 		$score = isset( $analysis['overall_score'] ) ? $analysis['overall_score'] : 0;
 		$grade = isset( $analysis['grade'] ) ? $analysis['grade'] : 'Not analyzed';
@@ -150,11 +164,11 @@ class Digispot_SEO_Metabox {
 		// Determine color
 		$color = '#94a3b8'; // Gray (not analyzed)
 		if ( $score >= 90 ) {
-			$color = '#10b981'; // Green
+			$color = '#00a32a'; // WP-native green
 		} elseif ( $score >= 60 ) {
-			$color = '#f59e0b'; // Yellow/Orange
+			$color = '#dba617'; // WP-native amber
 		} elseif ( $score > 0 ) {
-			$color = '#ef4444'; // Red
+			$color = '#d63638'; // WP-native red
 		}
 
 		// Filter critical and warning issues
@@ -171,13 +185,25 @@ class Digispot_SEO_Metabox {
 		} );
 		$top_issues = array_slice( array_merge( $critical_issues, $warning_issues ), 0, 3 );
 
+		$builder_adapter = $this->builder_adapter( $post_id );
+		$is_builder      = 'core' !== $builder_adapter->id();
+		$live_enabled    = digispot_live_score_enabled();
 		?>
-		<div class="digispot-score-summary" style="display: flex; align-items: center; gap: 20px; padding: 16px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 16px;">
+		<?php if ( $is_builder && $live_enabled ) : ?>
+			<div class="digispot-live-builder-notice" style="margin-bottom: 12px; padding: 8px 12px; font-size: 12px; color: #674e00; background: #fcf9e8; border: 1px solid #f0e6b8; border-radius: 4px;">
+				<?php if ( $builder_adapter->can_write() ) : ?>
+					Open this page in <?php echo esc_html( $builder_adapter->label() ); ?> to see your score update while you edit.
+				<?php else : ?>
+					Content edits made in <?php echo esc_html( $builder_adapter->label() ); ?> are scored after you save. Meta fields still update live.
+				<?php endif; ?>
+			</div>
+		<?php endif; ?>
+		<div class="digispot-score-summary" style="display: flex; align-items: center; gap: 20px; padding: 16px; background: #f9fafb; border: 1px solid #e5e7eb; border-radius: 8px; margin-bottom: 8px;">
 
 			<!-- Score Circle -->
 			<div class="score-circle-large" style="flex-shrink: 0;">
-				<div style="width: 80px; height: 80px; border-radius: 50%; background: <?php echo esc_attr( $color ); ?>; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
-					<span style="font-size: 28px; font-weight: bold; color: white; line-height: 1;"><?php echo esc_html( $score ); ?></span>
+				<div data-live-circle style="width: 80px; height: 80px; border-radius: 50%; background: <?php echo esc_attr( $color ); ?>; display: flex; flex-direction: column; align-items: center; justify-content: center; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1);">
+					<span data-live-score style="font-size: 28px; font-weight: bold; color: white; line-height: 1;"><?php echo esc_html( $score ); ?></span>
 					<span style="font-size: 11px; color: white; opacity: 0.9; margin-top: 2px;">/100</span>
 				</div>
 			</div>
@@ -186,28 +212,36 @@ class Digispot_SEO_Metabox {
 			<div class="score-details" style="flex: 1; min-width: 0;">
 				<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
 					<h3 style="margin: 0; font-size: 16px; font-weight: 600; color: #111827;">
-						SEO Grade: <span style="color: <?php echo esc_attr( $color ); ?>;"><?php echo esc_html( ucfirst( $grade ) ); ?></span>
+						SEO Grade: <span style="color: <?php echo esc_attr( $color ); ?>;" data-live-grade><?php echo esc_html( ucfirst( $grade ) ); ?></span>
 					</h3>
-					<?php if ( $score > 0 ) : ?>
+					<?php if ( $live_enabled ) : ?>
+						<span data-live-chip style="display: none; font-size: 10px; font-weight: 700; padding: 2px 8px; border-radius: 10px;"></span>
+					<?php endif; ?>
+					<?php if ( $live_enabled || $score > 0 ) : ?>
 						<button type="button" class="button button-small digispot-refresh-score" style="height: 24px; padding: 0 8px; font-size: 11px;">
-							<span class="dashicons dashicons-update" style="font-size: 14px; line-height: 24px;"></span> Refresh
+							<span class="dashicons dashicons-update" style="font-size: 14px; line-height: 24px;"></span> <?php echo $live_enabled ? 'Re-check' : 'Refresh'; ?>
 						</button>
 					<?php endif; ?>
 				</div>
 
+				<?php if ( $live_enabled ) : ?>
+					<div data-live-hints style="display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0;"></div>
+				<?php endif; ?>
+
+				<div data-live-top-issues>
 				<?php if ( ! empty( $top_issues ) ) : ?>
 					<!-- Top 3 Issues (Compact Display) -->
 					<div class="top-issues" style="margin-top: 8px;">
 						<p style="margin: 0 0 6px 0; font-size: 12px; color: #6b7280; font-weight: 500;">Top Issues to Fix:</p>
 						<div style="display: flex; flex-direction: column; gap: 4px;">
 							<?php foreach ( $top_issues as $issue ) :
-								$severity_color = $issue['severity'] === 'critical' ? '#ef4444' : '#f59e0b';
+								$severity_color = $issue['severity'] === 'critical' ? '#d63638' : '#dba617';
 								$severity_icon = $issue['severity'] === 'critical' ? '⚠️' : '⚡';
 							?>
 								<div style="display: flex; align-items: center; gap: 6px; font-size: 12px;">
 									<span style="color: <?php echo esc_attr( $severity_color ); ?>; font-weight: 600;"><?php echo esc_html( $severity_icon ); ?></span>
 									<span style="color: #374151; flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
-										<?php echo esc_html( $issue['checker_name'] ); ?>
+										<?php echo esc_html( Digispot_Checker_Registry::instance()->name_of( $issue['checker_id'] ?? '', $issue['checker_name'] ) ); ?>
 									</span>
 									<span style="color: #6b7280; font-size: 11px; white-space: nowrap;">
 										Score: <?php echo esc_html( $issue['score'] ); ?>/100
@@ -219,13 +253,16 @@ class Digispot_SEO_Metabox {
 				<?php elseif ( $score === 0 ) : ?>
 					<p style="margin: 8px 0 0 0; font-size: 12px; color: #6b7280;">
 						<span class="dashicons dashicons-info" style="font-size: 14px; vertical-align: middle;"></span>
-						SEO analysis will run automatically after you publish or update this post.
+						<?php echo $live_enabled
+							? 'Start writing — your score appears as you type.'
+							: 'SEO analysis will run automatically after you publish or update this post.'; ?>
 					</p>
 				<?php else : ?>
-					<p style="margin: 8px 0 0 0; font-size: 12px; color: #10b981; font-weight: 500;">
+					<p style="margin: 8px 0 0 0; font-size: 12px; color: #00a32a; font-weight: 500;">
 						✓ No critical issues found. Great job!
 					</p>
 				<?php endif; ?>
+				</div>
 			</div>
 
 			<!-- Quick Actions -->
@@ -363,6 +400,15 @@ class Digispot_SEO_Metabox {
 					<option value="noarchive" <?php selected( $robots, 'noarchive' ); ?>>No Archive</option>
 					<option value="nosnippet" <?php selected( $robots, 'nosnippet' ); ?>>No Snippet</option>
 					<option value="noimageindex" <?php selected( $robots, 'noimageindex' ); ?>>No Image Index</option>
+					<?php
+					// A value set elsewhere (bulk actions, the list dialog, an import) may
+					// combine directives, e.g. "noindex,follow,noarchive". Keep it as the
+					// selected option so saving this form never silently changes it.
+					$listed_robots = array( 'index,follow', 'noindex,follow', 'index,nofollow', 'noindex,nofollow', 'noarchive', 'nosnippet', 'noimageindex' );
+					if ( '' !== (string) $robots && ! in_array( $robots, $listed_robots, true ) ) :
+						?>
+						<option value="<?php echo esc_attr( $robots ); ?>" selected><?php echo esc_html( sprintf( /* translators: %s: robots directives */ __( 'Current setting: %s', 'digispot-ai' ), $robots ) ); ?></option>
+					<?php endif; ?>
 				</select>
 				<p class="description" style="margin: 4px 0 0 0; font-size: 11px; color: #6b7280;">
 					Control how search engines crawl and index this page.
@@ -381,9 +427,12 @@ class Digispot_SEO_Metabox {
 	 */
 	private function render_schema_tab( $post, $seo_data ) {
 		// Get page schema configuration from hierarchical system
-		$page_config = Digispot_Page_Schema_Manager::get_page_schema( $post->ID );
+		// Same config the front end renders from (a table row, else legacy
+		// hand-written markup). No config at all means the page gets
+		// auto-generated schema, so the checkbox starts ticked.
+		$page_config = Digispot_Page_Schema_Manager::get_page_schema_with_fallback( $post->ID );
 		$schema_mode = $page_config ? $page_config['schema_mode'] : 'site_and_page';
-		$auto_generate = $page_config ? (bool) $page_config['auto_generate'] : false;
+		$auto_generate = $page_config ? (bool) $page_config['auto_generate'] : true;
 		$schema_json = '';
 		if ( $page_config && ! empty( $page_config['schema_json'] ) ) {
 			$schema_json = wp_json_encode( $page_config['schema_json'], JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES );
@@ -411,8 +460,19 @@ class Digispot_SEO_Metabox {
 			$type_origin = sprintf( 'Defaulting to %s for the "%s" post type.', $default_type, $post->post_type );
 		}
 
-		$ai_types   = Digispot_Schema_Types::SUPPORTED;
-		$core_types = array( 'Article', 'WebPage', 'Product' );
+		$type_groups = array();
+		$group_names = array(
+			'content'  => __( 'Content', 'digispot-ai' ),
+			'page'     => __( 'Page', 'digispot-ai' ),
+			'rich'     => __( 'Rich results', 'digispot-ai' ),
+			'business' => __( 'Business', 'digispot-ai' ),
+			'commerce' => __( 'Products & reviews', 'digispot-ai' ),
+		);
+		$type_defs   = Digispot_Schema_Types::definitions();
+		foreach ( Digispot_Schema_Types::assignable() as $type ) {
+			$group = isset( $group_names[ $type_defs[ $type ]['group'] ] ) ? $group_names[ $type_defs[ $type ]['group'] ] : __( 'Other', 'digispot-ai' );
+			$type_groups[ $group ][ $type ] = $type_defs[ $type ]['label'];
+		}
 
 		?>
 		<div class="digispot-schema-fields" style="padding: 16px;">
@@ -453,6 +513,30 @@ class Digispot_SEO_Metabox {
 				</div>
 			</div>
 
+			<?php
+			$digispot_locations = function_exists( 'digispot_local_locations' ) ? digispot_local_locations() : array( 'list' => array(), 'site' => 0 );
+			if ( ! empty( $digispot_locations['list'] ) ) :
+				$digispot_site_loc = $digispot_locations['site'] && isset( $digispot_locations['list'][ $digispot_locations['site'] ] ) ? $digispot_locations['list'][ $digispot_locations['site'] ] : get_bloginfo( 'name' );
+				$digispot_page_loc = (int) get_post_meta( $post->ID, '_digispot_local_location', true );
+				?>
+			<!-- Branch location (adds that location's LocalBusiness to this page) -->
+			<div class="digispot-field-group" style="margin-bottom: 20px;">
+				<label for="digispot_local_location" style="display: block; font-weight: 600; color: #374151; font-size: 13px; margin-bottom: 8px;">
+					<?php esc_html_e( 'Location', 'digispot-ai' ); ?>
+				</label>
+				<select name="digispot_local_location" id="digispot_local_location" style="min-width: 260px;">
+					<?php /* translators: %s: the site's own business / location name */ ?>
+					<option value="0"><?php echo esc_html( sprintf( __( 'Site default (%s)', 'digispot-ai' ), $digispot_site_loc ) ); ?></option>
+					<?php foreach ( $digispot_locations['list'] as $digispot_loc_id => $digispot_loc_name ) : ?>
+						<?php if ( $digispot_loc_id !== $digispot_locations['site'] ) : ?>
+							<option value="<?php echo esc_attr( $digispot_loc_id ); ?>" <?php selected( $digispot_page_loc, $digispot_loc_id ); ?>><?php echo esc_html( $digispot_loc_name ); ?></option>
+						<?php endif; ?>
+					<?php endforeach; ?>
+				</select>
+				<p style="margin: 6px 0 0; color: #6b7280; font-size: 12px;"><?php esc_html_e( 'For a branch page: adds that location’s LocalBusiness (address, hours, phone) to this page’s schema.', 'digispot-ai' ); ?></p>
+			</div>
+			<?php endif; ?>
+
 			<!-- Auto-generate Option -->
 			<div class="digispot-field-group" style="margin-bottom: 20px; <?php echo esc_attr( $schema_mode === 'site_only' ? 'display:none;' : '' ); ?>" id="digispot-page-schema-options">
 				<label style="display: flex; align-items: center; gap: 8px;">
@@ -473,16 +557,13 @@ class Digispot_SEO_Metabox {
 				<select name="digispot_schema_type" id="digispot_schema_type"
 						style="width: 100%; padding: 8px 10px; border: 1px solid #d1d5db; border-radius: 4px; font-size: 13px;">
 					<option value=""><?php echo esc_html( sprintf( 'Automatic (%s)', $template_type ? $template_type : $default_type ) ); ?></option>
-					<optgroup label="Standard">
-						<?php foreach ( $core_types as $type ) : ?>
-							<option value="<?php echo esc_attr( $type ); ?>" <?php selected( $selected_type, $type ); ?>><?php echo esc_html( $type ); ?></option>
+					<?php foreach ( $type_groups as $group_label => $group_types ) : ?>
+					<optgroup label="<?php echo esc_attr( $group_label ); ?>">
+						<?php foreach ( $group_types as $type => $type_label ) : ?>
+							<option value="<?php echo esc_attr( $type ); ?>" <?php selected( $selected_type, $type ); ?>><?php echo esc_html( $type_label ); ?></option>
 						<?php endforeach; ?>
 					</optgroup>
-					<optgroup label="Rich result types">
-						<?php foreach ( $ai_types as $type ) : ?>
-							<option value="<?php echo esc_attr( $type ); ?>" <?php selected( $selected_type, $type ); ?>><?php echo esc_html( $type ); ?></option>
-						<?php endforeach; ?>
-					</optgroup>
+					<?php endforeach; ?>
 				</select>
 
 				<p class="description" style="margin: 6px 0 0 0; font-size: 11px; color: #6b7280;">
@@ -691,18 +772,35 @@ class Digispot_SEO_Metabox {
 	private function render_analysis_tab( $post_id, $analysis ) {
 		$issues = isset( $analysis['issues'] ) ? $analysis['issues'] : array();
 
-		// Group issues by category
-		$issues_by_category = array();
+		// Group issues by pack (1.0.1) -- get_analysis() stamps `pack` onto
+		// every issue already; the registry fallback only covers a row from
+		// before that (or a checker id no longer loaded).
+		require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/packs.php';
+		require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-checker-registry.php';
+		$groups = array(); // pack id => array('label' => ..., 'order' => ..., 'issues' => [...]).
 		foreach ( $issues as $issue ) {
-			$category = isset( $issue['category'] ) ? $issue['category'] : 'Other';
-			if ( ! isset( $issues_by_category[ $category ] ) ) {
-				$issues_by_category[ $category ] = array();
+			$pack = $issue['pack'] ?? '';
+			if ( '' === $pack ) {
+				$pack = Digispot_Checker_Registry::instance()->pack_of( $issue['checker_id'] ?? '' );
 			}
-			$issues_by_category[ $category ][] = $issue;
+			$manifest = Digispot_Audit_Packs::get( $pack );
+			if ( ! isset( $groups[ $pack ] ) ) {
+				$groups[ $pack ] = array(
+					'label'  => $manifest ? $manifest['label'] : ucfirst( $pack ),
+					'order'  => $manifest ? (int) ( $manifest['order'] ?? 0 ) : 999,
+					'issues' => array(),
+				);
+			}
+			$groups[ $pack ]['issues'][] = $issue;
+		}
+		uasort( $groups, static fn( $a, $b ) => $a['order'] <=> $b['order'] );
+		$issues_by_category = array();
+		foreach ( $groups as $group ) {
+			$issues_by_category[ $group['label'] ] = $group['issues'];
 		}
 
 		?>
-		<div class="digispot-analysis-results" style="padding: 16px;">
+		<div class="digispot-analysis-results" data-live-issues style="padding: 16px;">
 
 			<?php if ( empty( $issues ) ) : ?>
 				<div style="text-align: center; padding: 40px 20px; background: #f0fdf4; border: 1px solid #86efac; border-radius: 8px;">
@@ -726,11 +824,11 @@ class Digispot_SEO_Metabox {
 								// Determine colors
 								$score_color = '#94a3b8';
 								if ( $score >= 90 ) {
-									$score_color = '#10b981';
+									$score_color = '#00a32a';
 								} elseif ( $score >= 60 ) {
-									$score_color = '#f59e0b';
+									$score_color = '#dba617';
 								} elseif ( $score > 0 ) {
-									$score_color = '#ef4444';
+									$score_color = '#d63638';
 								}
 
 								$severity_badge_color = '#e0e7ff';
@@ -756,7 +854,7 @@ class Digispot_SEO_Metabox {
 									<div class="issue-details" style="flex: 1; min-width: 0;">
 										<div style="display: flex; align-items: center; gap: 8px; margin-bottom: 4px;">
 											<h4 style="margin: 0; font-size: 14px; font-weight: 600; color: #111827;">
-												<?php echo esc_html( $issue['checker_name'] ); ?>
+												<?php echo esc_html( Digispot_Checker_Registry::instance()->name_of( $issue['checker_id'] ?? '', $issue['checker_name'] ) ); ?>
 											</h4>
 											<span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-size: 10px; font-weight: 600; text-transform: uppercase; background: <?php echo esc_attr( $severity_badge_color ); ?>; color: <?php echo esc_attr( $severity_text_color ); ?>;">
 												<?php echo esc_html( $severity ); ?>
@@ -874,7 +972,7 @@ class Digispot_SEO_Metabox {
 		}
 
 		// Check permissions
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
+		if ( ! Digispot_Role_Manager::can_edit_post_seo( $post_id ) ) {
 			return;
 		}
 
@@ -891,13 +989,26 @@ class Digispot_SEO_Metabox {
 			if ( isset( $_POST[ $field ] ) ) {
 				$value = sanitize_text_field( wp_unslash( $_POST[ $field ] ) );
 
-				// Special handling for textarea fields
-				if ( in_array( $field, array( 'digispot_meta_description' ) ) ) {
-					$value = sanitize_textarea_field( wp_unslash( $_POST[ $field ] ) );
+				// Title and description may hold %variables% (Titles & meta), which
+				// sanitize_text_field() would mangle (%category% → "tegory%").
+				if ( in_array( $field, array( 'digispot_meta_title', 'digispot_meta_description' ), true ) ) {
+					$value = Digispot_Template_Store::clean_text( wp_unslash( $_POST[ $field ] ) ); // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- clean_text() strips tags and control whitespace.
 				}
 
-				update_post_meta( $post_id, $meta_key, $value );
+				if ( '' === $value ) {
+					// Empty means "use the automatic value" — store nothing.
+					delete_post_meta( $post_id, $meta_key );
+				} elseif ( '_digispot_meta_robots' === $meta_key && 'index,follow' === $value && ! metadata_exists( 'post', $post_id, $meta_key ) ) {
+					// The default; nothing to record.
+					continue;
+				} else {
+					update_post_meta( $post_id, $meta_key, $value );
+				}
 			}
+		}
+
+		if ( isset( $_POST['digispot_local_location'] ) && function_exists( 'digispot_set_page_location' ) ) {
+			digispot_set_page_location( $post_id, absint( $_POST['digispot_local_location'] ) );
 		}
 
 		// Save schema configuration to hierarchical system
@@ -917,7 +1028,7 @@ class Digispot_SEO_Metabox {
 		// order in auto_generate_schema() reads this meta before any rule.
 		require_once dirname( __FILE__ ) . '/page-schema/class-schema-types.php';
 		$selected_type = isset( $_POST['digispot_schema_type'] ) ? sanitize_text_field( wp_unslash( $_POST['digispot_schema_type'] ) ) : '';
-		$known_types   = array_merge( array( 'Article', 'WebPage', 'Product' ), Digispot_Schema_Types::SUPPORTED );
+		$known_types   = Digispot_Schema_Types::assignable();
 
 		$stored_fields = get_post_meta( $post_id, '_digispot_schema_fields', true );
 		$stored_fields = is_array( $stored_fields ) ? $stored_fields : array();
@@ -960,8 +1071,20 @@ class Digispot_SEO_Metabox {
 			delete_post_meta( $post_id, '_digispot_schema_error' );
 		}
 
-		// Save to hierarchical schema system
-		Digispot_Page_Schema_Manager::save_page_schema( $post_id, $schema_data );
+		// Save only when the schema tab actually changed. Re-saving an untouched
+		// form must not turn a page's automatic schema into a stored row, or
+		// replace hand-written (legacy) markup.
+		$current = Digispot_Page_Schema_Manager::get_page_schema_with_fallback( $post_id );
+		$current_mode = $current ? (string) $current['schema_mode'] : 'site_and_page';
+		$current_auto = $current ? (bool) $current['auto_generate'] : true;
+		$current_json = ( $current && ! empty( $current['schema_json'] ) ) ? wp_json_encode( $current['schema_json'] ) : '';
+		$posted_json  = ! empty( $schema_data['schema_json'] ) ? wp_json_encode( $schema_data['schema_json'] ) : '';
+		$unchanged    = $schema_mode === $current_mode
+			&& $auto_generate === $current_auto
+			&& ( $auto_generate || $posted_json === $current_json );
+		if ( ! $unchanged ) {
+			Digispot_Page_Schema_Manager::save_page_schema( $post_id, $schema_data );
+		}
 
 		// Save social image
 		if ( isset( $_POST['digispot_social_image_url'] ) ) {
@@ -971,7 +1094,11 @@ class Digispot_SEO_Metabox {
 				'width'  => isset( $_POST['digispot_social_image_width'] ) ? absint( $_POST['digispot_social_image_width'] ) : 0,
 				'height' => isset( $_POST['digispot_social_image_height'] ) ? absint( $_POST['digispot_social_image_height'] ) : 0,
 			);
-			update_post_meta( $post_id, '_digispot_social_cards_image', $social_image );
+			if ( '' === $social_image['url'] ) {
+				delete_post_meta( $post_id, '_digispot_social_cards_image' );
+			} else {
+				update_post_meta( $post_id, '_digispot_social_cards_image', $social_image );
+			}
 		}
 
 		// Queue re-analysis
@@ -1009,8 +1136,34 @@ class Digispot_SEO_Metabox {
 			'before'
 		);
 
+		// Live score bootstrap — same shape as the Gutenberg sidebar's, built
+		// once by digispot_live_score_bootstrap_data() (includes/core/module-helpers.php).
+		// get_inline_js() needs the enabled flag even on a block-editor screen
+		// (where the metabox itself isn't registered — see add_seo_metabox() —
+		// but enqueue_assets() still runs) so the 'Refresh'/'Re-check' choice
+		// stays correct if a filter ever changes mid-request; it's cheap.
+		global $post;
+		$live_score_data = digispot_live_score_bootstrap_data( $post );
+		$live_enabled    = ! empty( $live_score_data['enabled'] );
+
 		// Enqueue custom JS
-		wp_add_inline_script( 'jquery', $this->get_inline_js() );
+		wp_add_inline_script( 'jquery', $this->get_inline_js( $live_enabled ) );
+
+		// Only when the metabox is actually rendered for this post (the block
+		// editor renders its own sidebar panel instead — see add_seo_metabox()).
+		if ( $post && ! ( function_exists( 'use_block_editor_for_post' ) && use_block_editor_for_post( $post ) ) ) {
+			wp_add_inline_script( 'jquery', 'window.digispotLiveScore = ' . wp_json_encode( $live_score_data, JSON_HEX_TAG | JSON_HEX_AMP ) . ';', 'before' );
+
+			$classic_js_file = DIGISPOT_AI_PLUGIN_DIR . 'admin/js/digispot-ai-classic-editor.js';
+			wp_enqueue_script(
+				'digispot-ai-classic-editor',
+				DIGISPOT_AI_PLUGIN_URL . 'admin/js/digispot-ai-classic-editor.js',
+				array( 'jquery', 'wp-i18n' ),
+				file_exists( $classic_js_file ) ? filemtime( $classic_js_file ) : DIGISPOT_AI_VERSION,
+				true
+			);
+			Digispot_Script_Translations::set( 'digispot-ai-classic-editor' );
+		}
 	}
 
 	/**
@@ -1110,7 +1263,32 @@ class Digispot_SEO_Metabox {
 	 *
 	 * @return string JavaScript code
 	 */
-	private function get_inline_js() {
+	private function get_inline_js( $live_enabled = true ) {
+		// When live scoring is off (module disabled, or the
+		// digispot_live_score_enabled filter returns false), the classic-editor
+		// bundle never boots (it checks window.digispotLiveScore.enabled itself)
+		// and the button reverts to what it was before this task: queue a full
+		// re-analysis over AJAX, then reload the page 2s later so the freshly
+		// analyzed score renders server-side.
+		$refresh_score_js = $live_enabled ? '' : "
+			// 'Refresh' — live scoring is off, so this is the pre-1.0.1 behaviour:
+			// queue a full re-analysis, then reload once it's likely done.
+			$('.digispot-refresh-score').on('click', function() {
+				var \$btn = $(this);
+				\$btn.prop('disabled', true).find('.dashicons').addClass('spin');
+
+				$.post(ajaxurl, {
+					action: 'digispot_queue_analysis',
+					post_id: $('#post_ID').val(),
+					nonce: $('#digispot_seo_metabox_nonce').val()
+				}, function() {
+					setTimeout(function() {
+						location.reload();
+					}, 2000);
+				});
+			});
+		";
+
 		return "
 		jQuery(document).ready(function($) {
 
@@ -1378,43 +1556,12 @@ class Digispot_SEO_Metabox {
 				alert('AI Generate All - Coming soon!');
 			});
 
-			// Refresh score button
-			$('.digispot-refresh-score').on('click', function() {
-				var \$btn = $(this);
-				\$btn.prop('disabled', true).find('.dashicons').addClass('spin');
-
-				// AJAX call to refresh score
-				$.post(ajaxurl, {
-					action: 'digispot_queue_analysis',
-					post_id: $('#post_ID').val(),
-					nonce: $('#digispot_seo_metabox_nonce').val()
-				}, function() {
-					setTimeout(function() {
-						location.reload();
-					}, 2000);
-				});
-			});
-
+			// When live scoring is on, 'Re-check' is owned by the live-score
+			// classic-editor bundle (src/editors/classic/main.ts), which calls
+			// its own schedule() on click instead of reloading the page.
+			{$refresh_score_js}
 		});
 		";
 	}
 
-	/**
-	 * AJAX handler for live score updates
-	 */
-	public function ajax_get_live_score() {
-		check_ajax_referer( 'digispot_metabox', 'nonce' );
-
-		$post_id = isset( $_POST['post_id'] ) ? intval( $_POST['post_id'] ) : 0;
-
-		if ( ! $post_id ) {
-			wp_send_json_error( 'Invalid post ID' );
-		}
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			wp_send_json_error( 'Insufficient permissions', 403 );
-		}
-
-		$analysis = $this->get_analysis_data( $post_id );
-		wp_send_json_success( $analysis );
-	}
 }

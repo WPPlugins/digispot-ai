@@ -11,311 +11,246 @@ if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
 
-class Digispot_RankMath_Importer {
+require_once __DIR__ . '/abstract-importer.php';
 
-	/**
-	 * Migrate global settings.
-	 *
-	 * @return array
-	 */
-	public static function migrate_settings() {
-		$rm_titles = get_option( 'rank-math-options-titles', array() );
-		if ( ! is_array( $rm_titles ) ) {
-			$rm_titles = array();
-		}
+class Digispot_RankMath_Importer extends Digispot_Importer_Base {
 
-		$digispot_settings = get_option( 'digispot_site_settings', array() );
-		if ( ! is_array( $digispot_settings ) ) {
-			$digispot_settings = array();
-		}
+	/** Rank Math key => Digispot key, and how the value is cleaned. */
+	const FIELD_MAP = array(
+		'rank_math_title'                => array( '_digispot_meta_title', 'text' ),
+		'rank_math_description'          => array( '_digispot_meta_description', 'textarea' ),
+		'rank_math_canonical_url'        => array( '_digispot_canonical_url', 'url' ),
+		'rank_math_facebook_title'       => array( '_digispot_og_title', 'text' ),
+		'rank_math_facebook_description' => array( '_digispot_og_description', 'textarea' ),
+	);
 
-		if ( ! empty( $rm_titles['homepage_title'] ) && empty( $digispot_settings['home_title'] ) ) {
-			$digispot_settings['home_title'] = self::convert_variables( $rm_titles['homepage_title'] );
-		}
-		if ( ! empty( $rm_titles['homepage_description'] ) && empty( $digispot_settings['home_description'] ) ) {
-			$digispot_settings['home_description'] = self::convert_variables( $rm_titles['homepage_description'] );
-		}
+	/** Twitter fields: Rank Math prints them only when "use Facebook data" is off. */
+	const TWITTER_MAP = array(
+		'rank_math_twitter_title'       => array( '_digispot_twitter_title', 'text' ),
+		'rank_math_twitter_description' => array( '_digispot_twitter_description', 'textarea' ),
+	);
 
-		update_option( 'digispot_site_settings', $digispot_settings );
+	public function id(): string {
+		return 'rankmath';
+	}
 
-		return array(
-			'success'   => true,
-			'message'   => 'Settings migrated successfully',
-			'processed' => 1,
+	public function label(): string {
+		return 'Rank Math';
+	}
+
+	public function plugin_files(): array {
+		return array( 'seo-by-rank-math/rank-math.php', 'seo-by-rank-math-pro/rank-math-pro.php' );
+	}
+
+	public function active_constant(): string {
+		return 'RANK_MATH_VERSION';
+	}
+
+	protected function settings_values(): array {
+		$titles  = get_option( 'rank-math-options-titles', array() );
+		$titles  = is_array( $titles ) ? $titles : array();
+		$general = get_option( 'rank-math-options-general', array() );
+		$general = is_array( $general ) ? $general : array();
+
+		$values = array(
+			'home_title'          => (string) ( $titles['homepage_title'] ?? '' ),
+			'home_description'    => (string) ( $titles['homepage_description'] ?? '' ),
+			'meta_description'    => (string) ( $titles['homepage_description'] ?? '' ),
+			'google_verification' => (string) ( $general['google_verify'] ?? '' ),
 		);
+		return array_filter( $values, 'strlen' );
 	}
 
 	/**
-	 * Migrate post meta in batches.
-	 *
-	 * @param int $offset
-	 * @param int $limit
-	 * @return array
-	 */
-	/**
 	 * SQL condition matching only the meta keys this importer actually
-	 * migrates. Batching/stats previously used LIKE 'rank_math_%', which
-	 * counted internal bookkeeping keys (seo_score, internal_links_processed,
-	 * …) present on nearly every post and inflated the progress totals.
+	 * migrates. LIKE 'rank_math_%' counted internal bookkeeping keys
+	 * (seo_score, internal_links_processed, …) present on nearly every post
+	 * and inflated the progress totals.
 	 */
-	private static function source_meta_condition() {
-		$keys = array(
-			'rank_math_title',
-			'rank_math_description',
-			'rank_math_focus_keyword',
-			'rank_math_canonical_url',
-			'rank_math_facebook_title',
-			'rank_math_facebook_description',
-			'rank_math_facebook_image',
-			'rank_math_twitter_title',
-			'rank_math_twitter_description',
-			'rank_math_twitter_image',
-			'rank_math_robots',
-		);
-		$in = "'" . implode( "','", array_map( 'esc_sql', $keys ) ) . "'";
+	protected function source_meta_condition(): string {
+		// Rank Math saves an empty robots list (a:1:{i:0;s:0:"";}) on every
+		// post it touches; those rows hold nothing to import.
+		return '(' . $this->keys_condition() . " AND meta_value <> '' AND meta_value NOT IN ('a:0:{}', 'a:1:{i:0;s:0:\"\";}'))";
+	}
+
+	/**
+	 * The fingerprint keeps hashing every row of these keys, as it did when
+	 * past imports saved theirs, so they don't all read as "changed since".
+	 */
+	protected function post_fingerprint(): string {
+		global $wpdb;
+		$condition = $this->keys_condition();
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- condition is built from literal meta keys via esc_sql().
+		$row = $wpdb->get_row( "SELECT COUNT(*) AS n, COALESCE(SUM(CRC32(meta_value)), 0) AS c FROM {$wpdb->postmeta} WHERE {$condition}", ARRAY_A );
+		return is_array( $row ) ? $row['n'] . ':' . $row['c'] : '';
+	}
+
+	private function keys_condition(): string {
+		$keys   = array_merge( array_keys( self::FIELD_MAP ), array_keys( self::TWITTER_MAP ) );
+		$keys[] = 'rank_math_facebook_image';
+		$keys[] = 'rank_math_facebook_image_id';
+		$keys[] = 'rank_math_twitter_image';
+		$keys[] = 'rank_math_twitter_image_id';
+		$keys[] = 'rank_math_focus_keyword';
+		$keys[] = 'rank_math_robots';
+		$keys[] = 'rank_math_primary_category';
+		$keys[] = 'rank_math_primary_product_cat';
+		$in     = "'" . implode( "','", array_map( 'esc_sql', $keys ) ) . "'";
 		return "(meta_key IN ({$in}) OR meta_key LIKE 'rank\\_math\\_schema\\_%')";
 	}
 
-	public static function migrate_postmeta( $offset = 0, $limit = 50 ) {
-		global $wpdb;
-
-		$condition = self::source_meta_condition();
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is $wpdb->prefix or a validated identifier; all values are bound via $wpdb->prepare().
-		$post_ids  = $wpdb->get_col(
-			$wpdb->prepare(
-				"SELECT DISTINCT post_id FROM {$wpdb->postmeta}
-				 WHERE {$condition}
-				 ORDER BY post_id ASC
-				 LIMIT %d OFFSET %d",
-				$limit,
-				$offset
-			)
-		);
-
-		if ( empty( $post_ids ) ) {
-			return array(
-				'success'   => true,
-				'processed' => 0,
-				'message'   => 'No more posts to process',
-			);
+	protected function import_single_post( int $post_id, Digispot_Import_Stats $stats ): void {
+		foreach ( self::FIELD_MAP as $src => $dst ) {
+			$this->write_meta( $post_id, $dst[0], get_post_meta( $post_id, $src, true ), $stats, $dst[1] );
 		}
 
-		$processed = 0;
-		foreach ( $post_ids as $post_id ) {
-			self::migrate_single_post( (int) $post_id );
-			$processed++;
+		// Images: Rank Math prints the attachment (…_image_id); the URL key is
+		// only a mirror, used when the attachment id is missing.
+		$this->write_meta( $post_id, '_digispot_og_image', $this->image_url( $post_id, 'facebook' ), $stats, 'url' );
+
+		if ( 'off' === get_post_meta( $post_id, 'rank_math_twitter_use_facebook', true ) ) {
+			foreach ( self::TWITTER_MAP as $src => $dst ) {
+				$this->write_meta( $post_id, $dst[0], get_post_meta( $post_id, $src, true ), $stats, $dst[1] );
+			}
+			$this->write_meta( $post_id, '_digispot_twitter_image', $this->image_url( $post_id, 'twitter' ), $stats, 'url' );
 		}
 
-		return array(
-			'success'   => true,
-			'processed' => $processed,
-			'message'   => "Processed {$processed} posts",
-		);
-	}
-
-	/**
-	 * @param int $post_id
-	 */
-	private static function migrate_single_post( $post_id ) {
-		$mapping = array(
-			'rank_math_title'              => '_digispot_meta_title',
-			'rank_math_description'        => '_digispot_meta_description',
-			'rank_math_focus_keyword'      => '_digispot_focus_keyword',
-			'rank_math_canonical_url'      => '_digispot_canonical_url',
-			'rank_math_facebook_title'     => '_digispot_og_title',
-			'rank_math_facebook_description' => '_digispot_og_description',
-			'rank_math_facebook_image'     => '_digispot_og_image',
-			'rank_math_twitter_title'      => '_digispot_twitter_title',
-			'rank_math_twitter_description' => '_digispot_twitter_description',
-			'rank_math_twitter_image'      => '_digispot_twitter_image',
-		);
-
-		foreach ( $mapping as $rm_key => $ds_key ) {
-			$rm_val = get_post_meta( $post_id, $rm_key, true );
-			if ( '' === $rm_val || null === $rm_val ) {
-				continue;
-			}
-			if ( get_post_meta( $post_id, $ds_key, true ) ) {
-				continue;
-			}
-
-			// Rank Math stores multiple focus keywords comma-separated; the
-			// digispot primary keyword is a single value — keep the first and
-			// preserve the rest as secondary keywords.
-			if ( '_digispot_focus_keyword' === $ds_key && is_string( $rm_val ) && false !== strpos( $rm_val, ',' ) ) {
-				$keywords = array_values( array_filter( array_map( 'trim', explode( ',', $rm_val ) ) ) );
-				$rm_val   = array_shift( $keywords );
-				if ( ! empty( $keywords ) && ! get_post_meta( $post_id, '_digispot_secondary_keywords', true ) ) {
-					update_post_meta( $post_id, '_digispot_secondary_keywords', wp_json_encode( array_map( 'sanitize_text_field', $keywords ) ) );
-				}
-			}
-
-			if ( false !== strpos( $ds_key, 'image' ) || false !== strpos( $ds_key, 'canonical' ) ) {
-				// URL values must NOT go through convert_variables: the
-				// unknown-token cleanup would eat percent-encoded spans
-				// ('%20image%2024' looks like a template token).
-				update_post_meta( $post_id, $ds_key, esc_url_raw( $rm_val ) );
-			} elseif ( false !== strpos( $ds_key, 'description' ) ) {
-				update_post_meta( $post_id, $ds_key, sanitize_textarea_field( self::convert_variables( $rm_val, $post_id ) ) );
-			} else {
-				update_post_meta( $post_id, $ds_key, sanitize_text_field( self::convert_variables( $rm_val, $post_id ) ) );
-			}
+		// Rank Math stores multiple focus keywords comma-separated; the first
+		// is the primary keyword, the rest become secondary keywords.
+		$keywords = get_post_meta( $post_id, 'rank_math_focus_keyword', true );
+		if ( is_string( $keywords ) && '' !== $keywords ) {
+			$this->write_keywords( $post_id, explode( ',', $keywords ), $stats );
 		}
 
-		// Robots directives.
-		if ( ! get_post_meta( $post_id, '_digispot_meta_robots', true ) ) {
-			$rm_robots = get_post_meta( $post_id, 'rank_math_robots', true );
-			if ( is_array( $rm_robots ) && ! empty( $rm_robots ) ) {
-				update_post_meta( $post_id, '_digispot_meta_robots', sanitize_text_field( implode( ',', $rm_robots ) ) );
-			} elseif ( is_string( $rm_robots ) && '' !== $rm_robots ) {
-				update_post_meta( $post_id, '_digispot_meta_robots', sanitize_text_field( $rm_robots ) );
-			}
+		$robots = get_post_meta( $post_id, 'rank_math_robots', true );
+		if ( is_array( $robots ) ) {
+			$this->write_robots( $post_id, $robots, $stats );
+		} elseif ( is_string( $robots ) && '' !== $robots ) {
+			$this->write_robots( $post_id, array( $robots ), $stats );
 		}
 
 		// Schema markup (rank_math_schema_{Type} → _digispot_schema_markup).
-		if ( ! get_post_meta( $post_id, '_digispot_schema_markup', true ) ) {
-			$schema_rows = get_post_meta( $post_id );
-			$schemas     = array();
-			foreach ( $schema_rows as $key => $values ) {
-				if ( ! str_starts_with( $key, 'rank_math_schema_' ) || 'rank_math_schema' === $key ) {
-					continue;
-				}
-				$raw = is_array( $values ) ? reset( $values ) : $values;
-				$decoded = maybe_unserialize( $raw );
-				if ( is_string( $decoded ) ) {
-					$decoded = json_decode( $decoded, true );
-				}
-				if ( is_array( $decoded ) && ! empty( $decoded ) ) {
-					$schemas[] = $decoded;
-				}
-			}
-			if ( ! empty( $schemas ) ) {
-				$payload = count( $schemas ) === 1 ? $schemas[0] : array( '@graph' => $schemas );
-				update_post_meta( $post_id, '_digispot_schema_markup', wp_json_encode( $payload ) );
-			}
-		}
-	}
-
-	/**
-	 * Migrate redirects in batches.
-	 *
-	 * @param int $offset
-	 * @param int $limit
-	 * @return array
-	 */
-	public static function migrate_redirects( $offset = 0, $limit = 50 ) {
-		global $wpdb;
-		$rm_table = $wpdb->prefix . 'rank_math_redirections';
-		$ds_table = $wpdb->prefix . 'digispot_redirects';
-
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $rm_table ) ) !== $rm_table ) {
-			return array(
-				'success'   => true,
-				'processed' => 0,
-				'message'   => 'Rank Math redirects table not found',
-			);
-		}
-
-		$redirects = $wpdb->get_results(
-			$wpdb->prepare(
-				"SELECT * FROM {$rm_table} ORDER BY id ASC LIMIT %d OFFSET %d",
-				$limit,
-				$offset
-			)
-		);
-
-		if ( empty( $redirects ) ) {
-			return array(
-				'success'   => true,
-				'processed' => 0,
-				'message'   => 'No more redirects to process',
-			);
-		}
-
-		$processed = 0;
-		foreach ( $redirects as $row ) {
-			$sources = maybe_unserialize( $row->sources );
-			if ( ! is_array( $sources ) || empty( $sources ) ) {
-				// The row is still consumed by LIMIT/OFFSET — it must count,
-				// otherwise a batch of only-malformed rows returns
-				// processed=0 and the client loop stops mid-stream.
-				$processed++;
+		$schemas = array();
+		foreach ( get_post_meta( $post_id ) as $key => $values ) {
+			if ( ! str_starts_with( $key, 'rank_math_schema_' ) || 'rank_math_schema' === $key ) {
 				continue;
 			}
-
-			foreach ( $sources as $source ) {
-				$pattern    = isset( $source['pattern'] ) ? $source['pattern'] : '';
-				$comparison = isset( $source['comparison'] ) ? $source['comparison'] : 'exact';
-
-				if ( '' === $pattern ) {
-					continue;
-				}
-
-				list( $old_url, $match_type ) = self::map_source( $pattern, $comparison );
-
-				$exists = $wpdb->get_var(
-					$wpdb->prepare(
-						"SELECT id FROM {$ds_table} WHERE old_url = %s",
-						$old_url
-					)
-				);
-
-				if ( $exists ) {
-					continue;
-				}
-
-				$new_url = isset( $row->url_to ) ? $row->url_to : '';
-				$code    = isset( $row->header_code ) ? (int) $row->header_code : 301;
-
-				$wpdb->insert(
-					$ds_table,
-					array(
-						'old_url'       => $old_url,
-						'new_url'       => $new_url,
-						'redirect_type' => $code,
-						'match_type'    => $match_type,
-						'status'        => 'active',
-						'hits'          => isset( $row->hits ) ? (int) $row->hits : 0,
-						'created_at'    => current_time( 'mysql' ),
-					),
-					array( '%s', '%s', '%d', '%s', '%s', '%d', '%s' )
-				);
+			$raw     = is_array( $values ) ? reset( $values ) : $values;
+			$decoded = maybe_unserialize( $raw );
+			if ( is_string( $decoded ) ) {
+				$decoded = json_decode( $decoded, true );
 			}
-			$processed++;
+			if ( is_array( $decoded ) && ! empty( $decoded ) ) {
+				$schemas[] = $decoded;
+			}
 		}
+		$this->write_schema( $post_id, $schemas, $stats );
 
+		$this->write_primary_term( $post_id, 'category', get_post_meta( $post_id, 'rank_math_primary_category', true ), $stats );
+		$this->write_primary_term( $post_id, 'product_cat', get_post_meta( $post_id, 'rank_math_primary_product_cat', true ), $stats );
+	}
+
+	private function image_url( int $post_id, string $network ): string {
+		$id = (int) get_post_meta( $post_id, "rank_math_{$network}_image_id", true );
+		if ( $id > 0 ) {
+			$url = wp_get_attachment_url( $id );
+			if ( $url ) {
+				return (string) $url;
+			}
+		}
+		return (string) get_post_meta( $post_id, "rank_math_{$network}_image", true );
+	}
+
+	public function count_redirects(): array {
+		global $wpdb;
+		$table = $wpdb->prefix . 'rank_math_redirections';
+		if ( ! self::table_exists( $table ) ) {
+			return array(
+				'importable' => 0,
+				'total'      => 0,
+			);
+		}
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		$n      = (int) $wpdb->get_var( $wpdb->prepare( 'SELECT COUNT(id) FROM %i', $table ) );
+		$status = in_array( 'status', (array) $wpdb->get_col( $wpdb->prepare( 'SHOW COLUMNS FROM %i', $table ) ), true );
+		$active = $status ? (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(id) FROM %i WHERE status = 'active'", $table ) ) : $n;
+		// phpcs:enable
 		return array(
-			'success'   => true,
-			'processed' => $processed,
-			'message'   => "Processed {$processed} redirect rules",
+			'importable' => $active,
+			'total'      => $n,
 		);
+	}
+
+	protected function redirect_rows( int $after_id, int $offset, int $limit ): array {
+		global $wpdb;
+		$table = $wpdb->prefix . 'rank_math_redirections';
+		if ( ! self::table_exists( $table ) ) {
+			return array();
+		}
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery
+		$rows = $offset > 0
+			? $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i ORDER BY id ASC LIMIT %d OFFSET %d', $table, $limit, $offset ) )
+			: $wpdb->get_results( $wpdb->prepare( 'SELECT * FROM %i WHERE id > %d ORDER BY id ASC LIMIT %d', $table, $after_id, $limit ) );
+		// phpcs:enable
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			$items   = array();
+			$sources = maybe_unserialize( $row->sources );
+			// Rank Math's status column: 'active' | 'inactive' | 'trashed'.
+			$enabled = ! isset( $row->status ) || 'active' === $row->status;
+			if ( is_array( $sources ) ) {
+				foreach ( $sources as $source ) {
+					$pattern = is_array( $source ) && isset( $source['pattern'] ) ? (string) $source['pattern'] : '';
+					if ( '' === $pattern ) {
+						continue;
+					}
+					$comparison = isset( $source['comparison'] ) ? (string) $source['comparison'] : 'exact';
+					list( $old_url, $match_type ) = self::map_source( $pattern, $comparison );
+
+					$items[] = array(
+						'old_url'        => $old_url,
+						// The exact form Digispot 1.0.0 stored for this same source rule
+						// (see legacy_old_url()) — re-running the import must never
+						// insert a second row next to one a 1.0.0 run already created.
+						'legacy_old_url' => self::legacy_old_url( $pattern, $comparison ),
+						'new_url'        => isset( $row->url_to ) ? (string) $row->url_to : '',
+						'type'           => isset( $row->header_code ) ? (int) $row->header_code : 301,
+						'regex'          => 'regex' === $match_type,
+						'hits'           => isset( $row->hits ) ? (int) $row->hits : 0,
+						'enabled'        => $enabled,
+						'reason'         => null,
+					);
+				}
+			}
+			$out[] = array(
+				'cursor' => (int) $row->id,
+				'items'  => $items,
+			);
+		}
+		return $out;
 	}
 
 	/**
 	 * Map a Rank Math source (pattern + comparison) onto the digispot
 	 * redirect model. Digispot supports 'exact' (normalized-path equality)
 	 * and 'regex' (delimiter-less pattern matched against the request path),
-	 * so contains/start/end become anchored regexes — the old importer
-	 * silently downgraded them to exact matches that never fired.
+	 * so contains/start/end become anchored regexes.
 	 *
 	 * @return array{0: string, 1: string} [old_url, match_type]
 	 */
 	private static function map_source( $pattern, $comparison ) {
 		switch ( $comparison ) {
 			case 'regex':
-				// Rank Math regexes are authored against a slash-stripped URI
-				// while digispot's matcher runs against a leading-slash path,
-				// so a '^' anchor must become '^/' or it can never match.
-				if ( str_starts_with( $pattern, '^' ) && ! str_starts_with( $pattern, '^/' ) ) {
-					$pattern = '^/' . ltrim( substr( $pattern, 1 ), '/' );
-				}
-				return array( $pattern, 'regex' );
+				// Rank Math regexes are authored against a slash-stripped URI.
+				return array( self::anchor_regex( $pattern ), 'regex' );
+			// Whole-path patterns: the matcher replaces only the matched part.
 			case 'contains':
-				return array( preg_quote( $pattern, '#' ), 'regex' );
+				return array( '^.*' . preg_quote( $pattern, '#' ) . '.*$', 'regex' );
 			case 'start':
-				return array( '^' . preg_quote( self::normalize_path( $pattern ), '#' ), 'regex' );
+				return array( '^' . preg_quote( self::normalize_path( $pattern ), '#' ) . '.*$', 'regex' );
 			case 'end':
-				return array( preg_quote( rtrim( $pattern, '/' ), '#' ) . '/?$', 'regex' );
+				return array( '^.*' . preg_quote( rtrim( $pattern, '/' ), '#' ) . '/?$', 'regex' );
 			case 'exact':
 			default:
 				return array( self::normalize_path( $pattern ), 'exact' );
@@ -323,22 +258,34 @@ class Digispot_RankMath_Importer {
 	}
 
 	/**
-	 * Normalize a stored source into the path form the runtime matcher
-	 * compares against: leading slash, no trailing slash, no host/query.
-	 * Imported values were previously inserted verbatim (sometimes full
-	 * URLs or missing the leading slash) and never matched.
+	 * The old_url shape Digispot 1.0.0 stored for this Rank Math source.
+	 * 1.0.0's 'contains'/'start'/'end' cases downgraded to a single-sided
+	 * anchor (or none at all for 'contains') that rarely matched a request
+	 * path; map_source() now anchors both ends so the redirect actually
+	 * fires. 'regex' and 'exact' compute the same value either way. Used
+	 * only to detect a row a 1.0.0 site already imported, so a re-import
+	 * never inserts a second, duplicate row next to it.
+	 *
+	 * @return string
 	 */
-	public static function normalize_path( $url ) {
-		$url = trim( (string) $url );
-		if ( '' === $url ) {
-			return '/';
+	private static function legacy_old_url( $pattern, $comparison ) {
+		switch ( $comparison ) {
+			case 'contains':
+				return preg_quote( $pattern, '#' );
+			case 'start':
+				return '^' . preg_quote( self::normalize_path( $pattern ), '#' );
+			case 'end':
+				return preg_quote( rtrim( $pattern, '/' ), '#' ) . '/?$';
+			case 'regex':
+			case 'exact':
+			default:
+				list( $old_url ) = self::map_source( $pattern, $comparison );
+				return $old_url;
 		}
-		if ( preg_match( '#^https?://#i', $url ) ) {
-			$url = (string) wp_parse_url( $url, PHP_URL_PATH );
-		}
-		$url = '/' . ltrim( $url, '/' );
-		$url = rtrim( $url, '/' );
-		return '' === $url ? '/' : $url;
+	}
+
+	protected function materialize( $value, int $post_id = 0 ) {
+		return self::convert_variables( $value, $post_id );
 	}
 
 	/**
@@ -351,11 +298,12 @@ class Digispot_RankMath_Importer {
 			return $value;
 		}
 
+		$sep          = self::separator();
 		$replacements = array(
 			'%title%'       => $post_id ? get_the_title( $post_id ) : get_bloginfo( 'name' ),
 			'%sitename%'    => get_bloginfo( 'name' ),
 			'%sitedesc%'    => get_bloginfo( 'description' ),
-			'%sep%'         => '-',
+			'%sep%'         => $sep,
 			'%currentyear%' => gmdate( 'Y' ),
 			'%page%'        => '',
 			'%excerpt%'     => '',
@@ -366,31 +314,13 @@ class Digispot_RankMath_Importer {
 		// Drop any remaining unknown %token% placeholders.
 		$value = (string) preg_replace( '/%[a-z0-9_()]+%/i', '', $value );
 
-		return trim( preg_replace( '/\s{2,}/', ' ', trim( $value ) ), " \t-|" );
+		return self::trim_separators( $value, $sep );
 	}
 
-	/**
-	 * @return array{posts: int, redirects: int}
-	 */
-	public static function get_stats() {
-		global $wpdb;
-
-		$stats = array(
-			'posts'     => 0,
-			'redirects' => 0,
-		);
-
-		$condition      = self::source_meta_condition();
-		// phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is $wpdb->prefix or a validated identifier; all values are bound via $wpdb->prepare().
-		$stats['posts'] = (int) $wpdb->get_var(
-			"SELECT COUNT(DISTINCT post_id) FROM {$wpdb->postmeta} WHERE {$condition}"
-		);
-
-		$rm_table = $wpdb->prefix . 'rank_math_redirections';
-		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $rm_table ) ) === $rm_table ) {
-			$stats['redirects'] = (int) $wpdb->get_var( "SELECT COUNT(id) FROM {$rm_table}" );
-		}
-
-		return $stats;
+	/** Rank Math's title separator as printed ('-' when unset). */
+	public static function separator(): string {
+		$titles = get_option( 'rank-math-options-titles', array() );
+		$sep    = is_array( $titles ) ? trim( html_entity_decode( (string) ( $titles['title_separator'] ?? '' ), ENT_QUOTES, 'UTF-8' ) ) : '';
+		return '' !== $sep ? $sep : '-';
 	}
 }

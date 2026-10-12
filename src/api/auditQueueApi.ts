@@ -2,8 +2,10 @@
  * SEO audit queue stats — used to show "Analyzing your site…" progress while the
  * one-time post-activation backfill (or a manual Run Site Audit) drains.
  */
-import { getAPIBase, getDefaultHeaders } from './apiConfig'
-import { throwApiError } from './apiErrors'
+import { apiJson, apiSend } from './getApi'
+import { statusToUserMessage } from './apiErrors'
+
+const queueError = (status: number) => statusToUserMessage(status, 'audit-queue')
 
 export interface QueueStats {
   pending: number
@@ -34,9 +36,7 @@ export interface BatchResult {
 
 /** Normalize the server's queue/stats payload to a stable shape. */
 export async function getQueueStats(): Promise<QueueStats> {
-  const res = await fetch(`${getAPIBase()}/seo-audit/queue/stats`, { headers: getDefaultHeaders() })
-  if (!res.ok) await throwApiError(res, 'audit-queue')
-  const d = await res.json()
+  const d = await apiJson<any>('/seo-audit/queue/stats', {}, queueError)
   const n = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
   return {
     pending: n(d?.pending),
@@ -60,12 +60,7 @@ export async function getQueueStats(): Promise<QueueStats> {
  * moves immediately even on localhost where WP-Cron fails.
  */
 export async function processBatch(): Promise<BatchResult> {
-  const res = await fetch(`${getAPIBase()}/seo-audit/queue/process-batch`, {
-    method: 'POST',
-    headers: getDefaultHeaders(),
-  })
-  if (!res.ok) await throwApiError(res, 'audit-queue')
-  const d = await res.json()
+  const d = await apiSend<any>('/seo-audit/queue/process-batch', undefined, 'POST', queueError)
   const n = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
   return {
     processed: Array.isArray(d?.processed)
@@ -95,9 +90,30 @@ export async function processBatch(): Promise<BatchResult> {
 
 /** Queue a single page for re-analysis after an SEO fix is applied. */
 export async function triggerPageAudit(postId: number): Promise<void> {
-  const res = await fetch(`${getAPIBase()}/seo-audit/trigger/${postId}`, {
-    method: 'POST',
-    headers: getDefaultHeaders(),
-  })
-  if (!res.ok) await throwApiError(res, 'audit-queue')
+  await apiSend(`/seo-audit/trigger/${postId}`, undefined, 'POST', queueError)
+}
+
+/**
+ * Stop a running audit: pages still waiting are dropped, pages being audited
+ * finish, and every result so far is kept. Returns the updated queue stats.
+ */
+export async function cancelSiteAudit(): Promise<{ cancelled: number; stats: QueueStats }> {
+  const d = await apiSend<{ cancelled?: unknown; stats?: Partial<Record<keyof QueueStats, unknown>> }>('/seo-audit/queue/cancel', undefined, 'POST', queueError)
+  const n = (v: unknown) => (typeof v === 'number' ? v : Number(v) || 0)
+  return {
+    cancelled: n(d?.cancelled),
+    stats: {
+      pending: n(d?.stats?.pending),
+      processing: n(d?.stats?.processing),
+      completed: n(d?.stats?.completed),
+      failed: n(d?.stats?.failed),
+      total: n(d?.stats?.total),
+    },
+  }
+}
+
+/** Queue every page for a site-wide audit; returns how many pages were queued. */
+export async function triggerSiteAudit(): Promise<{ queued: number }> {
+  const d = await apiSend<any>('/seo-audit/trigger-site', undefined, 'POST', (status) => statusToUserMessage(status, 'seo-audit'))
+  return { queued: Number(d?.queued_count) || 0 }
 }

@@ -2,8 +2,8 @@ export interface SiteScore {
   score: number;
   issues: number;
   checkedPages: number;
-  lastUpdated: string;
-  topIssues: {
+  lastUpdated?: string;
+  topIssues?: {
     type: string;
     count: number;
     description: string;

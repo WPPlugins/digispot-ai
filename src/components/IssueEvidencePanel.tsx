@@ -1,36 +1,37 @@
 import React from 'react';
 import { ExternalLink } from 'lucide-react';
+import { __ } from '@wordpress/i18n';
 
 /** Keys rendered elsewhere (badges, headers) or handled specially. */
 const META_KEYS = new Set(['impact', 'confidence', 'evidence', 'fix', 'docs_url']);
 
 const LABEL_OVERRIDES: Record<string, string> = {
   length: 'Length',
-  optimal: 'Optimal range',
-  keyword: 'Focus keyword',
-  source: 'Data source',
-  owned_by: 'Managed by',
-  managed_by: 'Managed by',
-  h1_count: 'H1 count',
-  h1_tags: 'H1 tags',
-  h2: 'H2 headings',
-  h3: 'H3 headings',
-  h2_count: 'H2 count',
-  h3_count: 'H3 count',
-  h4_count: 'H4 count',
-  total_headings: 'Total headings',
-  order_ok: 'Heading order',
-  skipped: 'Skipped levels',
-  skipped_levels: 'Skipped levels',
-  word_count: 'Word count',
-  types_found: 'Schema types found',
-  current_value: 'Current value',
-  min_recommended: 'Minimum recommended',
-  good_count: 'Good target',
-  excellent_count: 'Excellent target',
-  reading_time: 'Reading time',
-  has_keyword: 'Keyword in H1',
-  secondary_keywords: 'Secondary keywords',
+  optimal: __('Optimal range', 'digispot-ai'),
+  keyword: __('Focus keyword', 'digispot-ai'),
+  source: __('Data source', 'digispot-ai'),
+  owned_by: __('Managed by', 'digispot-ai'),
+  managed_by: __('Managed by', 'digispot-ai'),
+  h1_count: __('H1 count', 'digispot-ai'),
+  h1_tags: __('H1 tags', 'digispot-ai'),
+  h2: __('H2 headings', 'digispot-ai'),
+  h3: __('H3 headings', 'digispot-ai'),
+  h2_count: __('H2 count', 'digispot-ai'),
+  h3_count: __('H3 count', 'digispot-ai'),
+  h4_count: __('H4 count', 'digispot-ai'),
+  total_headings: __('Total headings', 'digispot-ai'),
+  order_ok: __('Heading order', 'digispot-ai'),
+  skipped: __('Skipped levels', 'digispot-ai'),
+  skipped_levels: __('Skipped levels', 'digispot-ai'),
+  word_count: __('Word count', 'digispot-ai'),
+  types_found: __('Schema types found', 'digispot-ai'),
+  current_value: __('Current value', 'digispot-ai'),
+  min_recommended: __('Minimum recommended', 'digispot-ai'),
+  good_count: __('Good target', 'digispot-ai'),
+  excellent_count: __('Excellent target', 'digispot-ai'),
+  reading_time: __('Reading time', 'digispot-ai'),
+  has_keyword: __('Keyword in H1', 'digispot-ai'),
+  secondary_keywords: __('Secondary keywords', 'digispot-ai'),
 };
 
 function humanizeKey(key: string): string {
@@ -222,7 +223,7 @@ const IssueEvidencePanel: React.FC<IssueEvidencePanelProps> = ({ data, className
 
   return (
     <div className={`space-y-3 ${className}`.trim()}>
-      {evidenceEntries.length > 0 && renderSection('What we found', evidenceEntries)}
+      {evidenceEntries.length > 0 && renderSection(__('What we found', 'digispot-ai'), evidenceEntries)}
 
       {flatEntries.length > 0 && renderSection('Details', flatEntries)}
 
@@ -232,7 +233,7 @@ const IssueEvidencePanel: React.FC<IssueEvidencePanelProps> = ({ data, className
             <summary className="cursor-pointer list-none px-3 py-2 text-sm font-medium text-gray-700 hover:text-gray-900 [&::-webkit-details-marker]:hidden">
               <span className="inline-flex items-center gap-1.5">
                 <span className="text-gray-400 transition-transform group-open:rotate-90">›</span>
-                Analysis details
+                {__('Analysis details', 'digispot-ai')}
               </span>
             </summary>
             <div className="border-t border-gray-100 px-3 pb-3 pt-2">
@@ -247,13 +248,13 @@ const IssueEvidencePanel: React.FC<IssueEvidencePanelProps> = ({ data, className
             </div>
           </details>
         ) : (
-          renderSection('Analysis details', analysisEntries)
+          renderSection(__('Analysis details', 'digispot-ai'), analysisEntries)
         ))}
 
       {hasFix && (
         <div className="rounded-md border border-emerald-200 bg-emerald-50/60 p-3">
           <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-emerald-800">
-            Suggested fix
+            {__('Suggested fix', 'digispot-ai')}
           </h4>
           <div className="text-sm text-emerald-900">{formatValue(fix)}</div>
         </div>
@@ -266,7 +267,7 @@ const IssueEvidencePanel: React.FC<IssueEvidencePanelProps> = ({ data, className
           rel="noopener noreferrer"
           className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-800"
         >
-          Learn more about this check
+          {__('Learn more about this check', 'digispot-ai')}
           <ExternalLink size={12} />
         </a>
       )}

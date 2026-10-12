@@ -18,6 +18,9 @@ if ( ! defined( 'ABSPATH' ) ) {
 
 class Digispot_SEO_Async_Handler {
 
+	/** Bump when checks or scoring change, so every page is re-scored once. */
+	const ENGINE_VERSION = '1.0.1';
+
 	/**
 	 * Initialize the async handler
 	 */
@@ -38,6 +41,12 @@ class Digispot_SEO_Async_Handler {
 		// Register cleanup task
 		add_action( 'digispot_cleanup_seo_queue', array( $this, 'cleanup_queue' ) );
 
+		// Site health: a single-event kick (from trigger_site_audit()) and
+		// the daily recurring check. Both just call Digispot_Site_Auditor::run() —
+		// no dependency on Digispot_SEO_Run_Manager::complete_run() (R8).
+		add_action( 'digispot_site_audit_run', array( $this, 'run_site_audit' ) );
+		add_action( 'digispot_site_audit_daily', array( $this, 'run_daily_site_audit' ) );
+
 		// Schedule cron events if not already scheduled
 		$this->schedule_cron_events();
 	}
@@ -55,6 +64,59 @@ class Digispot_SEO_Async_Handler {
 		if ( ! wp_next_scheduled( 'digispot_cleanup_seo_queue' ) ) {
 			wp_schedule_event( time(), 'daily', 'digispot_cleanup_seo_queue' );
 		}
+
+		// Site health: Daily
+		if ( ! wp_next_scheduled( 'digispot_site_audit_daily' ) ) {
+			wp_schedule_event( time(), 'daily', 'digispot_site_audit_daily' );
+		}
+	}
+
+	/**
+	 * digispot_site_audit_run handler — the single-event kick fired by
+	 * trigger_site_audit() so a manual "Run audit" also refreshes Site health.
+	 */
+	public function run_site_audit( $trigger = 'site_audit' ) {
+		require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-site-auditor.php';
+		( new Digispot_Site_Auditor() )->run( is_string( $trigger ) ? $trigger : 'site_audit' );
+	}
+
+	/**
+	 * digispot_site_audit_daily handler.
+	 */
+	public function run_daily_site_audit() {
+		require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-site-auditor.php';
+		( new Digispot_Site_Auditor() )->run( 'daily' );
+		$this->queue_stale( 100 );
+	}
+
+	/**
+	 * Re-check pages whose last audit is older than 30 days, oldest first, a
+	 * batch per day, so an untouched page still gets fresh scores.
+	 *
+	 * @param int $limit Pages per run.
+	 * @return int Pages queued.
+	 */
+	public function queue_stale( $limit = 100 ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'digispot_seo_analysis';
+		$types = $this->get_supported_post_types();
+		$in    = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$ids = $wpdb->get_col( $wpdb->prepare( "SELECT a.post_id FROM {$table} a INNER JOIN {$wpdb->posts} p ON p.ID = a.post_id WHERE p.post_status = 'publish' AND p.post_type IN ({$in}) AND a.last_analyzed < %s ORDER BY a.last_analyzed ASC LIMIT %d", array_merge( $types, array( gmdate( 'Y-m-d H:i:s', time() - 30 * DAY_IN_SECONDS ), (int) $limit ) ) ) );
+		foreach ( (array) $ids as $id ) {
+			$this->queue_analysis( (int) $id, 1 );
+		}
+		return count( (array) $ids );
+	}
+
+	/**
+	 * Ask the background backfill to re-check every published page whose
+	 * fingerprint changed (engine upgrade, audit packs switched). Runs in
+	 * chunks on the next admin page loads.
+	 */
+	public static function request_backfill() {
+		update_option( 'digispot_initial_audit_pending', true, false );
+		delete_option( 'digispot_initial_audit_cursor' );
 	}
 
 	/**
@@ -160,7 +222,7 @@ class Digispot_SEO_Async_Handler {
 		$table = $wpdb->prefix . 'digispot_seo_analysis';
 
 		// Get current content hash
-		$current_hash = $this->calculate_content_hash( $post_id );
+		$current_hash = self::calculate_content_hash( $post_id );
 
 		// Check if analysis exists
 		$existing = $wpdb->get_row(
@@ -195,15 +257,22 @@ class Digispot_SEO_Async_Handler {
 	 * @param int $post_id Post ID
 	 * @return string MD5 hash
 	 */
-	private function calculate_content_hash( $post_id ) {
+	public static function calculate_content_hash( $post_id ) {
 		$post = get_post( $post_id );
 
 		if ( ! $post ) {
 			return '';
 		}
 
-		// Collect all data that affects SEO analysis
-		$data = array(
+		// Collect all data that affects SEO analysis. The engine version and
+		// the audit-pack switches are part of it, so a plugin update or a pack
+		// change re-scores pages that didn't change themselves.
+		$packs = get_option( 'digispot_audit_packs', array() );
+		$data  = array(
+			'engine'            => self::ENGINE_VERSION,
+			'packs'             => is_array( $packs ) ? $packs : array(),
+			'schema_fields'     => get_post_meta( $post_id, '_digispot_schema_fields', true ),
+			'local_location'    => get_post_meta( $post_id, '_digispot_local_location', true ),
 			'content'           => $post->post_content,
 			'title'             => $post->post_title,
 			'excerpt'           => $post->post_excerpt,
@@ -248,13 +317,9 @@ class Digispot_SEO_Async_Handler {
 			return 6;
 		}
 
-		// Drafts get medium priority
-		if ( $post->post_status === 'draft' ) {
-			return 5;
-		}
-
-		// Everything else gets low priority
-		return 3;
+		// Drafts, pending and private posts: still an edit, so it stays above
+		// bulk work (1-5) and survives "Stop audit" (CANCEL_MAX_PRIORITY).
+		return 6;
 	}
 
 	/**
@@ -282,17 +347,10 @@ class Digispot_SEO_Async_Handler {
 		);
 
 		if ( $existing && in_array( $existing->status, array( 'pending', 'processing' ), true ) ) {
-			// Already queued - just bump priority
-			$wpdb->update(
-				$table,
-				array(
-					'priority'   => $priority,
-					'updated_at' => current_time( 'mysql' ),
-				),
-				array( 'id' => $existing->id ),
-				array( '%d', '%s' ),
-				array( '%d' )
-			);
+			// Already queued - only ever raise the priority, so a background
+			// request (backfill, stale re-check) never demotes an edit's re-check.
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$table} SET priority = GREATEST(priority, %d), updated_at = %s WHERE id = %d", (int) $priority, current_time( 'mysql' ), (int) $existing->id ) );
 		} elseif ( $existing ) {
 			// Completed/failed row - reset it to pending for re-analysis
 			$wpdb->update(
@@ -327,6 +385,69 @@ class Digispot_SEO_Async_Handler {
 				array( '%d', '%s', '%d', '%s', '%d' )
 			);
 		}
+	}
+
+	/**
+	 * Queue every published page of the audited post types in one statement
+	 * ("Run site audit"). Nothing is loaded into PHP, so memory stays flat on
+	 * sites with tens of thousands of pages. Rows already pending or
+	 * processing keep their state (priority bumped); finished rows go back to
+	 * pending, as queue_analysis() does one at a time.
+	 *
+	 * @param int $priority Queue priority.
+	 * @return int Pages in the queue for this run.
+	 */
+	public static function queue_all_published( $priority = 5 ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'digispot_seo_queue';
+		$types = array_values( array_filter( array_map( 'sanitize_key', self::audited_post_types() ) ) );
+		if ( ! $types ) {
+			return 0;
+		}
+		$in  = implode( ',', array_fill( 0, count( $types ), '%s' ) );
+		$now = current_time( 'mysql' );
+		// Assignments run left to right and see earlier ones, so `status` is set last.
+		// phpcs:disable WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare
+		$wpdb->query(
+			$wpdb->prepare(
+				"INSERT INTO {$table} (post_id, post_type, priority, status, attempts, created_at, updated_at)
+				SELECT ID, post_type, %d, 'pending', 0, %s, %s FROM {$wpdb->posts}
+				WHERE post_status = 'publish' AND post_type IN ({$in})
+				ON DUPLICATE KEY UPDATE
+					priority      = IF(status IN ('pending','processing'), GREATEST(priority, VALUES(priority)), VALUES(priority)),
+					post_type     = VALUES(post_type),
+					updated_at    = VALUES(updated_at),
+					attempts      = IF(status IN ('pending','processing'), attempts, 0),
+					locked_at     = IF(status IN ('pending','processing'), locked_at, NULL),
+					locked_by     = IF(status IN ('pending','processing'), locked_by, NULL),
+					started_at    = IF(status IN ('pending','processing'), started_at, NULL),
+					completed_at  = IF(status IN ('pending','processing'), completed_at, NULL),
+					error_message = IF(status IN ('pending','processing'), error_message, NULL),
+					status        = IF(status IN ('pending','processing'), status, 'pending')",
+				array_merge( array( (int) $priority, $now, $now ), $types )
+			)
+		);
+		$count = (int) $wpdb->get_var( $wpdb->prepare( "SELECT COUNT(*) FROM {$wpdb->posts} WHERE post_status = 'publish' AND post_type IN ({$in})", $types ) );
+		// Cached renders and results must not be reused by this run.
+		if ( wp_using_ext_object_cache() ) {
+			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$table} WHERE status = 'pending' AND updated_at = %s", $now ) );
+			foreach ( $ids as $id ) {
+				delete_transient( 'digispot_seo_' . (int) $id );
+				delete_transient( 'digispot_rendered_' . (int) $id );
+			}
+		} else {
+			foreach ( array( 'digispot_seo_', 'digispot_rendered_' ) as $prefix ) {
+				$wpdb->query(
+					$wpdb->prepare(
+						"DELETE FROM {$wpdb->options} WHERE option_name REGEXP %s OR option_name REGEXP %s",
+						'^_transient_' . $prefix . '[0-9]+$',
+						'^_transient_timeout_' . $prefix . '[0-9]+$'
+					)
+				);
+			}
+		}
+		// phpcs:enable
+		return $count;
 	}
 
 	/**
@@ -425,6 +546,60 @@ class Digispot_SEO_Async_Handler {
 		}
 	}
 
+
+	/**
+	 * Finish or drop a queue row only while this worker still owns it.
+	 *
+	 * A second worker may reclaim the row after the 5-minute stale lock
+	 * (claim SQL is unchanged). Completion, failure, retry, and trash
+	 * updates must match locked_by and status=processing so the first
+	 * worker cannot overwrite the new owner.
+	 *
+	 * @param object $item   Queue row; locked_by is the worker id.
+	 * @param array  $data   Columns to set.
+	 * @param array  $format Formats for $data.
+	 * @return int|false Rows updated, or 0 when this worker no longer owns the row.
+	 */
+	public static function update_owned_queue_row( $item, array $data, array $format ) {
+		global $wpdb;
+		if ( empty( $item->locked_by ) || empty( $item->id ) ) {
+			return 0;
+		}
+		return $wpdb->update(
+			$wpdb->prefix . 'digispot_seo_queue',
+			$data,
+			array(
+				'id'        => $item->id,
+				'locked_by' => $item->locked_by,
+				'status'    => 'processing',
+			),
+			$format,
+			array( '%d', '%s', '%s' )
+		);
+	}
+
+	/**
+	 * Delete a trashed or missing post's queue row only if this worker owns it.
+	 *
+	 * @param object $item Queue row.
+	 * @return int|false
+	 */
+	public static function delete_owned_queue_row( $item ) {
+		global $wpdb;
+		if ( empty( $item->locked_by ) || empty( $item->id ) ) {
+			return 0;
+		}
+		return $wpdb->delete(
+			$wpdb->prefix . 'digispot_seo_queue',
+			array(
+				'id'        => $item->id,
+				'locked_by' => $item->locked_by,
+				'status'    => 'processing',
+			),
+			array( '%d', '%s', '%s' )
+		);
+	}
+
 	/**
 	 * Process single queue item
 	 *
@@ -443,7 +618,7 @@ class Digispot_SEO_Async_Handler {
 		// get_priority()), so only skip non-existent or trashed posts.
 		$post = get_post( $item->post_id );
 		if ( ! $post || 'trash' === $post->post_status ) {
-			$wpdb->delete( $table, array( 'id' => $item->id ), array( '%d' ) );
+			self::delete_owned_queue_row( $item );
 			return;
 		}
 
@@ -454,15 +629,13 @@ class Digispot_SEO_Async_Handler {
 
 			if ( $result ) {
 				// Mark as completed
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'       => 'completed',
 						'completed_at' => current_time( 'mysql' ),
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%s' )
 				);
 			} else {
 				throw new Exception( 'Analysis returned false' );
@@ -476,22 +649,20 @@ class Digispot_SEO_Async_Handler {
 
 			if ( $attempts >= $item->max_attempts ) {
 				// Max attempts reached - mark as failed
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'        => 'failed',
 						'attempts'      => $attempts,
 						'error_message' => $e->getMessage(),
 						'completed_at'  => current_time( 'mysql' ),
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%d', '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%d', '%s', '%s' )
 				);
 			} else {
 				// Retry later
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'        => 'pending',
 						'attempts'      => $attempts,
@@ -499,9 +670,7 @@ class Digispot_SEO_Async_Handler {
 						'locked_at'     => null,
 						'locked_by'     => null,
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%d', '%s', '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%d', '%s', '%s', '%s' )
 				);
 			}
 		}
@@ -520,13 +689,45 @@ class Digispot_SEO_Async_Handler {
 	 *
 	 * @return array Supported post types
 	 */
-	private function get_supported_post_types() {
-		$post_types = apply_filters(
-			'digispot_seo_supported_post_types',
-			array( 'post', 'page' )
-		);
+	public function get_supported_post_types() {
+		return self::audited_post_types();
+	}
 
-		return $post_types;
+	/**
+	 * Post types the audit scores: posts, pages, and WooCommerce products
+	 * when the store is active (so product checks such as the merchant
+	 * listing run).
+	 *
+	 * @return string[]
+	 */
+	public static function audited_post_types() {
+		$types = array( 'post', 'page' );
+		if ( post_type_exists( 'product' ) && class_exists( 'WooCommerce' ) ) {
+			$types[] = 'product';
+		}
+		return (array) apply_filters( 'digispot_seo_supported_post_types', $types );
+	}
+
+	/**
+	 * Admin load: after an engine upgrade, re-score every page once (the
+	 * background backfill queues those whose fingerprint changed).
+	 */
+	public static function maybe_backfill_after_upgrade() {
+		if ( get_option( 'digispot_audit_engine' ) === self::ENGINE_VERSION ) {
+			return;
+		}
+		update_option( 'digispot_audit_engine', self::ENGINE_VERSION, false );
+		self::request_backfill();
+		// Pack scores and content facts of deleted posts were never removed
+		// before 1.0.1: sweep them once.
+		global $wpdb;
+		foreach ( array( 'digispot_seo_pack_scores', 'digispot_content_facts' ) as $t ) {
+			$table = $wpdb->prefix . $t;
+			if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) === $table ) {
+				// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+				$wpdb->query( "DELETE t FROM {$table} t LEFT JOIN {$wpdb->posts} p ON p.ID = t.post_id WHERE p.ID IS NULL" );
+			}
+		}
 	}
 
 	/**
@@ -645,7 +846,7 @@ class Digispot_SEO_Async_Handler {
 		$post  = get_post( $item->post_id );
 
 		if ( ! $post || 'trash' === $post->post_status ) {
-			$wpdb->delete( $table, array( 'id' => $item->id ), array( '%d' ) );
+			self::delete_owned_queue_row( $item );
 			return array(
 				'post_id'    => (int) $item->post_id,
 				'post_title' => $post ? $post->post_title : '(deleted)',
@@ -659,15 +860,13 @@ class Digispot_SEO_Async_Handler {
 			$result   = $analyzer->analyze_post( $item->post_id );
 
 			if ( $result ) {
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'       => 'completed',
 						'completed_at' => current_time( 'mysql' ),
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%s' )
 				);
 
 				// Fetch the saved score.
@@ -692,21 +891,19 @@ class Digispot_SEO_Async_Handler {
 			$attempts = $item->attempts + 1;
 
 			if ( $attempts >= $item->max_attempts ) {
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'        => 'failed',
 						'attempts'      => $attempts,
 						'error_message' => $e->getMessage(),
 						'completed_at'  => current_time( 'mysql' ),
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%d', '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%d', '%s', '%s' )
 				);
 			} else {
-				$wpdb->update(
-					$table,
+				self::update_owned_queue_row(
+					$item,
 					array(
 						'status'        => 'pending',
 						'attempts'      => $attempts,
@@ -714,9 +911,7 @@ class Digispot_SEO_Async_Handler {
 						'locked_at'     => null,
 						'locked_by'     => null,
 					),
-					array( 'id' => $item->id ),
-					array( '%s', '%d', '%s', '%s', '%s' ),
-					array( '%d' )
+					array( '%s', '%d', '%s', '%s', '%s' )
 				);
 			}
 
@@ -770,6 +965,33 @@ class Digispot_SEO_Async_Handler {
 	}
 
 	/**
+	 * Highest queue priority a "Stop audit" drops. Site audit 5, PageSpeed 4,
+	 * backfill 2, stale re-check 1; edits and manual re-audits are 6-10.
+	 */
+	const CANCEL_MAX_PRIORITY = 5;
+
+	/**
+	 * Stop a running audit ("Stop audit"): drop the bulk work still waiting
+	 * (site audit, backfill, stale and PageSpeed re-checks) and stop the
+	 * background backfill from queueing more. Re-checks asked for by an edit
+	 * or a manual re-audit stay queued. Pages being audited right now finish;
+	 * finished pages keep their new results and the rest keep their previous
+	 * ones, so no audit data is lost. Running the audit again re-queues
+	 * everything.
+	 *
+	 * @return int Pages removed from the queue.
+	 */
+	public function cancel_pending() {
+		global $wpdb;
+		$table = $wpdb->prefix . 'digispot_seo_queue';
+		delete_option( 'digispot_initial_audit_pending' );
+		delete_option( 'digispot_initial_audit_cursor' );
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+		$removed = $wpdb->query( $wpdb->prepare( "DELETE FROM {$table} WHERE status = 'pending' AND priority <= %d", self::CANCEL_MAX_PRIORITY ) );
+		return false === $removed ? 0 : (int) $removed;
+	}
+
+	/**
 	 * Get queue stats
 	 *
 	 * @return array Queue statistics
@@ -814,14 +1036,14 @@ class Digispot_SEO_Async_Handler {
 
 		$post_id = isset( $_POST['post_id'] ) ? intval( $_POST['post_id'] ) : 0;
 		if ( $post_id <= 0 ) {
-			wp_send_json_error( array( 'message' => 'Invalid post ID' ) );
+			wp_send_json_error( array( 'message' => __( 'Invalid post ID', 'digispot-ai' ) ) );
 		}
 
-		if ( ! current_user_can( 'edit_post', $post_id ) ) {
-			wp_send_json_error( array( 'message' => 'Unauthorized' ) );
+		if ( ! Digispot_Role_Manager::can_edit_post_seo( $post_id ) ) {
+			wp_send_json_error( array( 'message' => __( 'Unauthorized', 'digispot-ai' ) ) );
 		}
 
 		$this->queue_analysis_from_hook( $post_id );
-		wp_send_json_success( array( 'message' => 'Post queued for analysis' ) );
+		wp_send_json_success( array( 'message' => __( 'Post queued for analysis', 'digispot-ai' ) ) );
 	}
 }

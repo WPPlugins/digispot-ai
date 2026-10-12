@@ -20,9 +20,9 @@ export function DashboardCard({
 }) {
   return (
     <section
-      className={`bg-white rounded-xl border border-gray-200/90 shadow-xs hover:shadow-sm transition-all duration-200 flex flex-col min-h-0 h-full overflow-hidden ${className}`}
+      className={`bg-white rounded-card border border-gray-200 shadow-card hover:shadow-sm transition-all duration-200 flex flex-col min-h-0 h-full ${className}`}
     >
-      <header className="px-3.5 py-2.5 bg-gray-50/50 border-b border-gray-100 flex items-center justify-between gap-2">
+      <header className="px-3.5 py-2.5 bg-gray-50/50 border-b border-gray-100 flex items-center justify-between gap-2 rounded-t-[calc(var(--radius-card)-1px)]">
         <h2 className="text-xs font-semibold text-gray-800 flex items-center min-w-0">
           {icon && <span className="mr-1.5 text-blue-600 shrink-0">{icon}</span>}
           <span className="truncate tracking-tight">{title}</span>

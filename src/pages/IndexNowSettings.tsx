@@ -8,6 +8,9 @@ import {
 } from '../api/indexnowApi';
 import { PageHeader } from '../components/ui/page-header';
 import { Switch } from '../components/ui/switch';
+import AppNotice from '../components/ui/app-notice';
+import { toUserApiMessage } from '../api/apiErrors';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 export default function IndexNowSettings() {
   const [config, setConfig] = useState<IndexNowConfig | null>(null);
@@ -16,21 +19,27 @@ export default function IndexNowSettings() {
   const [urlInput, setUrlInput] = useState('');
   const [submitResult, setSubmitResult] = useState<{ success: boolean; text: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
+    setLoading(true);
+    setLoadError(null);
     getIndexNowConfig()
       .then(setConfig)
-      .catch(console.error)
+      .catch((e) => setLoadError(toUserApiMessage(e)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [reload]);
 
   const toggleEnabled = async (enabled: boolean) => {
     setSaving(true);
+    setSaveError(null);
     try {
       const updated = await saveIndexNowConfig(enabled);
       setConfig(updated);
     } catch (e) {
-      alert(e instanceof Error ? e.message : 'Failed to save');
+      setSaveError(toUserApiMessage(e));
     } finally {
       setSaving(false);
     }
@@ -50,7 +59,7 @@ export default function IndexNowSettings() {
       .map((u) => u.trim())
       .filter(Boolean);
     if (!urls.length) {
-      alert('Enter at least one URL (one per line).');
+      setSubmitResult({ success: false, text: __('Enter at least one URL (one per line).', 'digispot-ai') });
       return;
     }
     setSaving(true);
@@ -59,13 +68,13 @@ export default function IndexNowSettings() {
       const result = await submitIndexNowUrls(urls, false);
       setSubmitResult({
         success: true,
-        text: result.message || `Successfully submitted ${result.submitted} URL(s) to search engines.`,
+        text: result.message || sprintf(_x('Successfully submitted %s URL(s) to search engines.', '%s: submitted', 'digispot-ai'), result.submitted),
       });
       setUrlInput('');
     } catch (e) {
       setSubmitResult({
         success: false,
-        text: e instanceof Error ? e.message : 'Submit failed',
+        text: e instanceof Error ? e.message : __('Submit failed', 'digispot-ai'),
       });
     } finally {
       setSaving(false);
@@ -84,9 +93,19 @@ export default function IndexNowSettings() {
     <div className="space-y-4 w-full">
       <PageHeader
         title="IndexNow"
-        description="Instantly notify Bing, Yandex, Seznam, and other search engines whenever pages are published or updated."
+        description={__('Instantly notify Bing, Yandex, Seznam, and other search engines whenever pages are published or updated.', 'digispot-ai')}
         icon={<Zap size={18} />}
       />
+
+      {loadError && (
+        <AppNotice
+          variant="error"
+          title={__('IndexNow settings could not be loaded', 'digispot-ai')}
+          message={loadError}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: () => setReload((r) => r + 1) }}
+        />
+      )}
+      {saveError && <AppNotice variant="error" message={saveError} onDismiss={() => setSaveError(null)} />}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
         {/* Main Controls Card */}
@@ -95,7 +114,7 @@ export default function IndexNowSettings() {
           <div className="flex items-center justify-between gap-4 p-4 rounded-xl bg-gray-50/80 border border-gray-200/70">
             <div>
               <div className="flex items-center gap-2 mb-1">
-                <h3 className="text-xs font-bold text-gray-900">Auto-Submit on Publish</h3>
+                <h3 className="text-xs font-bold text-gray-900">{__('Auto-Submit on Publish', 'digispot-ai')}</h3>
                 <span
                   className={`px-2 py-0.2 text-3xs font-bold rounded-full ${
                     config?.enabled
@@ -103,21 +122,21 @@ export default function IndexNowSettings() {
                       : 'bg-gray-100 text-gray-600'
                   }`}
                 >
-                  {config?.enabled ? 'Active' : 'Disabled'}
+                  {config?.enabled ? __('Active', 'digispot-ai') : __('Disabled', 'digispot-ai')}
                 </span>
               </div>
               <p className="text-xs text-gray-500">
-                Automatically ping IndexNow search engines whenever posts or pages are created or modified.
+                {__('Automatically ping IndexNow search engines whenever posts or pages are created or modified.', 'digispot-ai')}
               </p>
             </div>
-            <Switch checked={!!config?.enabled} onCheckedChange={toggleEnabled} disabled={saving} />
+            <Switch checked={!!config?.enabled} onCheckedChange={toggleEnabled} disabled={saving || !config} />
           </div>
 
           {/* Verification Key */}
           <div className="space-y-2">
-            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">Verification Key URL</h3>
+            <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">{__('Verification Key URL', 'digispot-ai')}</h3>
             <p className="text-xs text-gray-500">
-              Search engines verify domain ownership via your automatically hosted key file:
+              {__('Search engines verify domain ownership via your automatically hosted key file:', 'digispot-ai')}
             </p>
             <div className="flex items-center gap-2 bg-gray-50 border border-gray-200 rounded-lg p-2.5">
               <code className="text-xs text-gray-800 flex-1 break-all font-mono">
@@ -127,10 +146,10 @@ export default function IndexNowSettings() {
                 type="button"
                 onClick={copyKeyUrl}
                 className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 text-2xs font-semibold bg-white text-gray-700 border border-gray-200 rounded-md hover:bg-gray-50 hover:text-brand-600 transition-colors shadow-2xs"
-                title="Copy Key URL"
+                title={__('Copy Key URL', 'digispot-ai')}
               >
                 {copied ? <CheckCircle size={13} className="text-emerald-600" /> : <Copy size={13} />}
-                {copied ? 'Copied' : 'Copy'}
+                {copied ? __('Copied', 'digispot-ai') : __('Copy', 'digispot-ai')}
               </button>
             </div>
           </div>
@@ -138,8 +157,8 @@ export default function IndexNowSettings() {
           {/* Manual URL Submission */}
           <div className="space-y-2 pt-4 border-t border-gray-100">
             <div className="flex items-center justify-between">
-              <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">Manual URL Submission</h3>
-              <span className="text-3xs text-gray-400">One URL per line</span>
+              <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">{__('Manual URL Submission', 'digispot-ai')}</h3>
+              <span className="text-3xs text-gray-400">{__('One URL per line', 'digispot-ai')}</span>
             </div>
             <textarea
               rows={4}
@@ -156,7 +175,7 @@ export default function IndexNowSettings() {
                 className="inline-flex items-center gap-1.5 px-4 py-2 bg-brand-500 text-white text-xs font-semibold rounded-lg hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs disabled:opacity-50 transition-all duration-150 shadow-2xs cursor-pointer"
               >
                 {saving ? <Loader2 size={13} className="animate-spin" /> : <Zap size={13} />}
-                Submit URLs to IndexNow
+                {__('Submit URLs to IndexNow', 'digispot-ai')}
               </button>
             </div>
 
@@ -185,23 +204,23 @@ export default function IndexNowSettings() {
             <div className="flex items-center justify-between border-b border-gray-100 pb-3">
               <div className="flex items-center gap-2">
                 <ShieldCheck size={16} className="text-brand-600" />
-                <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">Connected Search Engines</h3>
+                <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wide">{__('Connected Search Engines', 'digispot-ai')}</h3>
               </div>
               <span className="text-3xs font-semibold px-2 py-0.5 rounded-full bg-brand-50 text-brand-700 border border-brand-200">
-                IndexNow Protocol
+                {__('IndexNow Protocol', 'digispot-ai')}
               </span>
             </div>
 
             <p className="text-2xs text-gray-600 leading-relaxed">
-              When you submit a URL to IndexNow, it is instantly shared across all participating search engines:
+              {__('When you submit a URL to IndexNow, it is instantly shared across all participating search engines:', 'digispot-ai')}
             </p>
 
             <div className="space-y-2">
               {[
-                { name: 'Microsoft Bing', status: 'Active & Pinging', region: 'Global' },
-                { name: 'Yandex', status: 'Active & Pinging', region: 'Global' },
-                { name: 'Seznam.cz', status: 'Active & Pinging', region: 'Europe' },
-                { name: 'Naver', status: 'Active & Pinging', region: 'Asia' },
+                { name: __('Microsoft Bing', 'digispot-ai'), status: __('Active & Pinging', 'digispot-ai'), region: 'Global' },
+                { name: 'Yandex', status: __('Active & Pinging', 'digispot-ai'), region: 'Global' },
+                { name: 'Seznam.cz', status: __('Active & Pinging', 'digispot-ai'), region: 'Europe' },
+                { name: 'Naver', status: __('Active & Pinging', 'digispot-ai'), region: 'Asia' },
               ].map((engine) => (
                 <div
                   key={engine.name}
@@ -225,7 +244,7 @@ export default function IndexNowSettings() {
               <div className="flex items-start gap-2">
                 <Info size={14} className="text-brand-600 mt-0.5 shrink-0" />
                 <p className="text-3xs text-brand-900 leading-relaxed">
-                  IndexNow eliminates the delay of waiting for search engine crawlers to discover new content. Changes are indexed within minutes.
+                  {__('IndexNow eliminates the delay of waiting for search engine crawlers to discover new content. Changes are indexed within minutes.', 'digispot-ai')}
                 </p>
               </div>
             </div>

@@ -77,11 +77,10 @@ class Digispot_Google_Sync_Orchestrator {
             Digispot_Logger::debug( 'Digispot: Scheduled twice-daily 7-DAY window sync' );
         }
 
-        // 30-DAY window: Daily at 3 AM
+        // Raw daily-grain GSC + GA4 sync: every 12 hours
         if (!wp_next_scheduled('digispot_sync_30day')) {
-            $tomorrow_3am = strtotime('tomorrow 3:00 AM');
-            wp_schedule_event($tomorrow_3am, 'daily', 'digispot_sync_30day');
-            Digispot_Logger::debug( 'Digispot: Scheduled daily 30-DAY window sync at 3 AM' );
+            wp_schedule_event(time() + 300, 'twicedaily', 'digispot_sync_30day');
+            Digispot_Logger::debug( 'Digispot: Scheduled 12-hourly raw metrics sync' );
         }
 
         // Reviews: Weekly on Sunday at 2 AM
@@ -137,6 +136,10 @@ class Digispot_Google_Sync_Orchestrator {
         Digispot_Logger::debug( 'Digispot: Starting TODAY + 7-DAY metrics sync (6-hour cycle)...' );
 
         $job_id = $this->create_sync_job('full', 'today_and_7d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
         $results = [];
 
         try {
@@ -192,6 +195,10 @@ class Digispot_Google_Sync_Orchestrator {
         Digispot_Logger::debug( 'Digispot: Starting 7-DAY window sync...' );
 
         $job_id = $this->create_sync_job('full', '7d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
         $results = [];
 
         try {
@@ -237,7 +244,7 @@ class Digispot_Google_Sync_Orchestrator {
     }
 
     /**
-     * Daily raw-metrics sync (runs daily at 3 AM).
+     * Raw-metrics sync (runs every 12 hours).
      *
      * Replaces the old per-window fan-out (7d + 14d/30d + 90d + country +
      * device + trends = 7+ API calls, whose results could disagree with each
@@ -253,7 +260,13 @@ class Digispot_Google_Sync_Orchestrator {
     public function run_daily_sync($tail_days = self::DAILY_TAIL_DAYS) {
         Digispot_Logger::debug( 'Digispot: Starting daily raw-metrics sync...' );
 
-        $job_id  = $this->create_sync_job('full', 'daily');
+        // 'today_and_7d': a value the window_type ENUM accepts ('daily' isn't,
+        // so this, the main recurring sync, never appeared in Sync History).
+        $job_id  = $this->create_sync_job('full', 'today_and_7d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
         $results = [];
 
         try {
@@ -287,7 +300,20 @@ class Digispot_Google_Sync_Orchestrator {
             // daily-grain rewrite.
             $results['gbp'] = $this->calculate_gbp_30day();
 
-            $this->complete_sync_job($job_id, 'completed');
+            // A Google call that failed (expired access, quota, API error) makes
+            // the job "failed" with the reason; a service that simply isn't
+            // connected or has no property chosen is not a failure.
+            $failures = array();
+            foreach (array('gsc_daily' => 'Search Console', 'ga4_daily' => 'Analytics', 'gsc_query_daily' => 'Search Console queries') as $key => $label) {
+                $r = $results[$key] ?? null;
+                if (is_wp_error($r) && !in_array($r->get_error_code(), array('not_connected', 'no_property'), true)) {
+                    $failures[] = $label . ': ' . $r->get_error_message();
+                } elseif (is_array($r) && !empty($r['partial'])) {
+                    /* translators: %s: which part of the data is missing */
+                    $failures[] = $label . ': ' . sprintf(__('only part of the data arrived (%s)', 'digispot-ai'), $r['partial']);
+                }
+            }
+            $this->complete_sync_job($job_id, $failures ? 'failed' : 'completed', $failures ? implode(' · ', $failures) : null);
             Digispot_Logger::info( 'Digispot: daily raw-metrics sync completed' );
 
         } catch (Exception $e) {
@@ -312,6 +338,10 @@ class Digispot_Google_Sync_Orchestrator {
         Digispot_Logger::debug( 'Digispot: Starting full GSC sync (triggered by property connect)...' );
 
         $job_id = $this->create_sync_job('gsc', '30d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
 
         try {
             $result = $this->gsc_service->sync_all();
@@ -359,6 +389,10 @@ class Digispot_Google_Sync_Orchestrator {
         Digispot_Logger::debug( 'Digispot: Starting full GA4 sync (triggered by property connect)...' );
 
         $job_id = $this->create_sync_job('ga4', '30d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
 
         try {
             $result = $this->ga4_service->sync_all();
@@ -402,6 +436,10 @@ class Digispot_Google_Sync_Orchestrator {
         Digispot_Logger::debug( 'Digispot: Starting reviews sync...' );
 
         $job_id = $this->create_sync_job('gbp', '7d');
+        if (!$job_id) {
+            Digispot_Logger::info('Digispot: skipped sync; a running job already exists for this service');
+            return new WP_Error('sync_in_progress', __('A sync for this service is already running.', 'digispot-ai'));
+        }
 
         try {
             $result = $this->gbp_service->sync_reviews();
@@ -521,21 +559,9 @@ class Digispot_Google_Sync_Orchestrator {
      * Create sync job tracking record
      */
     private function create_sync_job($job_type, $window_type) {
-        global $wpdb;
-        $table = $wpdb->prefix . 'digispot_sync_jobs';
-
-        $wpdb->insert(
-            $table,
-            [
-                'job_type' => $job_type,
-                'window_type' => $window_type,
-                'status' => 'running',
-                'started_at' => current_time('mysql')
-            ],
-            ['%s', '%s', '%s', '%s']
-        );
-
-        return $wpdb->insert_id;
+        require_once plugin_dir_path(__FILE__) . 'class-intelligent-sync-manager.php';
+        // One running row per service. Returns 0 if one already exists.
+        return Digispot_Intelligent_Sync_Manager::claim_running_job($job_type, $window_type);
     }
 
     /**

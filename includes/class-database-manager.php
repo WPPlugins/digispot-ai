@@ -51,6 +51,9 @@ class Digispot_Database_Manager {
 			'digispot_google_connections' => 'Google OAuth connections',
 			'digispot_robots_config'      => 'Robots.txt configuration',
 			'digispot_internal_links'     => 'Internal link tracking',
+
+			// Digispot Cloud (1 table)
+			'digispot_lookup_cache'       => 'Cached free lookups: keyword demand, domain age, CrUX, PageSpeed',
 		);
 	}
 
@@ -233,6 +236,18 @@ class Digispot_Database_Manager {
 		if ( $deleted > 0 ) {
 			Digispot_Logger::info( 'Cleanup: Removed old snapshots', array( 'deleted' => $deleted ) );
 		}
+
+		// SEO audit history and run rows: 90 days.
+		if ( ! class_exists( 'Digispot_SEO_Database_Installer' ) ) {
+			require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-database-installer.php';
+		}
+		$installer = new Digispot_SEO_Database_Installer();
+		$installer->cleanup_history();
+		$installer->cleanup_runs();
+
+		// 1.0.0 kept a full copy of the post in a new meta row on every SEO save
+		// (_digispot_backup_<timestamp>); change history replaced it.
+		$wpdb->query( "DELETE FROM {$wpdb->postmeta} WHERE meta_key REGEXP '^_digispot_backup_[0-9]+$'" ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
 	}
 
 	/**
@@ -261,6 +276,10 @@ class Digispot_Database_Manager {
 			);
 
 			$total_deleted += $deleted;
+		}
+
+		if ( class_exists( 'Digispot_Lookup_Cache' ) ) {
+			$total_deleted += Digispot_Lookup_Cache::purge_expired();
 		}
 
 		if ( $total_deleted > 0 ) {

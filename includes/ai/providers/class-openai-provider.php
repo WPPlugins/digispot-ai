@@ -76,7 +76,7 @@ class Digispot_OpenAI_Provider extends Digispot_AI_Provider_Base {
             $hint   = 'max_output_tokens' === $reason
                 ? ' Increase the token limit in AI Settings or pick a model with less reasoning overhead.'
                 : ' Please try again.';
-            return new WP_Error( 'ai_incomplete', "OpenAI response incomplete: {$reason}.{$hint}" );
+            return new WP_Error( 'ai_incomplete', sprintf( /* translators: 1: why the response stopped, 2: optional hint sentence */ __( 'OpenAI response incomplete: %1$s.%2$s', 'digispot-ai' ), $reason, $hint ) );
         }
 
         // Responses API: output[] holds reasoning item(s) first, then the message.
@@ -88,7 +88,7 @@ class Digispot_OpenAI_Provider extends Digispot_AI_Provider_Base {
             }
         }
         if ( '' === trim( $text ) ) {
-            return new WP_Error( 'ai_bad_response', 'OpenAI: empty response.' );
+            return new WP_Error( 'ai_bad_response', __( 'OpenAI: empty response.', 'digispot-ai' ) );
         }
         return trim( $text );
     }
@@ -109,7 +109,7 @@ class Digispot_OpenAI_Provider extends Digispot_AI_Provider_Base {
             return true;
         }
         $data = json_decode( wp_remote_retrieve_body( $res ), true );
-        $msg  = $this->extract_error( $data ) ?: "HTTP {$code}";
-        return new WP_Error( 'ai_invalid_key', 'OpenAI key rejected: ' . $msg );
+        $msg  = $this->extract_error( $data ) ?: sprintf( /* translators: %s: HTTP status code */ __( 'HTTP %s', 'digispot-ai' ), $code );
+        return new WP_Error( 'ai_invalid_key', sprintf( /* translators: %s: error message from the provider */ __( 'OpenAI key rejected: %s', 'digispot-ai' ), $msg ) );
     }
 }

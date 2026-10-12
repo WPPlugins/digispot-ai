@@ -14,6 +14,9 @@ if ( ! defined( 'WPINC' ) ) {
 }
 
 /**
+ * `set_h1`/`patch_content` dispatch through Digispot_Builder_Registry
+ * (includes/builders/) — read-only builders return `unsupported`.
+ *
  * @return array<string, array{required_params: string[], risk_floor: string, reversible: bool}>
  */
 function digispot_fix_operations(): array {
@@ -36,6 +39,11 @@ function digispot_fix_operations(): array {
         'create_redirect'       => array(
             'required_params' => array( 'source', 'target', 'type' ),
             'risk_floor'      => 'medium',
+            'reversible'      => true,
+        ),
+        'delete_redirect'       => array(
+            'required_params' => array( 'redirect_id' ),
+            'risk_floor'      => 'high',
             'reversible'      => true,
         ),
         'set_schema'            => array(
@@ -72,6 +80,32 @@ function digispot_fix_operations(): array {
             'required_params' => array( 'urls' ),
             'risk_floor'      => 'low',
             'reversible'      => false,
+        ),
+        // Site scope: rewrite hard-coded theme <title> tags (Theme & Cache setting).
+        'enable_title_rewrite'  => array(
+            'required_params' => array(),
+            'risk_floor'      => 'low',
+            'reversible'      => true,
+        ),
+        // Site scope (1.0.1): flip blog_public via the search_visibility site
+        // health finding's one-click fix.
+        'set_search_visibility' => array(
+            'required_params' => array( 'public' ),
+            'risk_floor'      => 'medium',
+            'reversible'      => true,
+        ),
+        // Site scope: Titles & meta separator / per-type templates, merged
+        // through Digispot_Template_Store's cleaning; logged as an option change.
+        'update_site_seo_settings' => array(
+            'required_params' => array( 'titles_meta' ),
+            'risk_floor'      => 'high',
+            'reversible'      => true,
+        ),
+        // Main image priority (LCP): post meta _digispot_lcp_image, see Digispot_Lcp_Image.
+        'set_lcp_image'         => array(
+            'required_params' => array( 'post_id' ),
+            'risk_floor'      => 'low',
+            'reversible'      => true,
         ),
     );
 }

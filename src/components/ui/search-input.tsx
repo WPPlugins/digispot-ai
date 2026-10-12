@@ -1,6 +1,7 @@
 import type React from 'react'
 import { Search, X } from 'lucide-react'
 import { cn } from '../../lib/utils'
+import { __ } from '@wordpress/i18n';
 
 export interface SearchInputProps
   extends Omit<React.InputHTMLAttributes<HTMLInputElement>, 'type' | 'onChange' | 'value' | 'size'> {
@@ -61,7 +62,7 @@ export function SearchInput({
         <button
           type="button"
           onClick={handleClear}
-          aria-label="Clear search"
+          aria-label={__('Clear search', 'digispot-ai')}
           className="absolute right-2.5 top-1/2 z-[1] -translate-y-1/2 rounded p-0.5 text-gray-400 hover:text-gray-600"
         >
           <X size={13} />

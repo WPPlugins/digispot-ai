@@ -1,4 +1,5 @@
 import { executeAIAction } from './aiApi';
+import { __ } from '@wordpress/i18n';
 
 interface GenerateContentRequest {
   pageId: number;
@@ -49,7 +50,7 @@ export const generateContent = async (
   });
 
   if (!result.success || result.data == null) {
-    throw new Error(result.error || 'AI generation failed');
+    throw new Error(result.error || __('AI generation failed', 'digispot-ai'));
   }
 
   const suggestedValue =

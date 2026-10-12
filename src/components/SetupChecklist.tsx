@@ -9,6 +9,7 @@ import {
   SETUP_PANEL_HIDE_EVENT,
   type OnboardingState,
 } from '../api/onboardingApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 /**
  * First-run setup checklist. Hidden when dismissed, complete, or after
@@ -64,9 +65,9 @@ export default function SetupChecklist() {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-sm font-semibold text-gray-900">Finish Setting Up Digispot</h3>
+              <h3 className="text-sm font-semibold text-gray-900">{__('Finish Setting Up Digispot', 'digispot-ai')}</h3>
               <span className="text-xs font-medium px-2 py-0.5 rounded-md bg-gray-100 text-gray-600">
-                {doneCount} of {total} complete
+                {sprintf(_x('%1$s of %2$s complete', '%1$s: done count, %2$s: total', 'digispot-ai'), doneCount, total)}
               </span>
             </div>
             <div className="h-1.5 w-36 rounded-full bg-gray-100 overflow-hidden mt-1.5">
@@ -85,15 +86,15 @@ export default function SetupChecklist() {
               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md text-sm font-semibold bg-brand-500 text-white hover:bg-brand-600 transition-colors"
             >
               <Sparkles size={13} />
-              Setup Wizard
+              {__('Setup Wizard', 'digispot-ai')}
             </Link>
           )}
           <button
             type="button"
             onClick={dismiss}
             className="p-1.5 text-gray-400 hover:text-gray-600 rounded-md hover:bg-gray-50 transition-colors"
-            aria-label="Dismiss setup checklist"
-            title="Hide checklist"
+            aria-label={__('Dismiss setup checklist', 'digispot-ai')}
+            title={__('Hide checklist', 'digispot-ai')}
           >
             <X size={15} />
           </button>

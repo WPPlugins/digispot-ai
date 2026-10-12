@@ -1,4 +1,6 @@
-import { getAPIBase, getDefaultHeaders } from '../api/apiConfig';
+import { apiResponse } from '../api/getApi';
+import { getPluginSettings, savePluginSettings } from '../api/updateApi';
+import { __ } from '@wordpress/i18n';
 
 export const defaultSettings = {
     linksPerSitemap: 1000,
@@ -95,21 +97,11 @@ export const loadSettings = async (
     try {
         setIsLoading(true);
 
-        const response = await fetch(`${getAPIBase()}/settings`, {
-            method: 'GET',
-            headers: getDefaultHeaders(),
-        });
-
-        if (response.ok) {
-            const data = await response.json();
-
-            if (data.sitemap_configuration) {
-                const loadedSettings = mapBackendConfig(data.sitemap_configuration);
-                setSettings(loadedSettings);
-                setOriginalSettings(loadedSettings);
-            }
-        } else {
-            console.error('Failed to load settings:', response.statusText);
+        const data = await getPluginSettings<{ sitemap_configuration?: Record<string, unknown> }>();
+        if (data.sitemap_configuration) {
+            const loadedSettings = mapBackendConfig(data.sitemap_configuration);
+            setSettings(loadedSettings);
+            setOriginalSettings(loadedSettings);
         }
     } catch (error) {
         console.error('Error loading settings:', error);
@@ -126,22 +118,12 @@ export const handleSaveSettings = async (
     try {
         setIsSaving(true);
 
-        const response = await fetch(`${getAPIBase()}/settings`, {
-            method: 'POST',
-            headers: getDefaultHeaders(),
-            body: JSON.stringify(buildBackendPayload(settings)),
-        });
-
-        if (response.ok) {
-            const result = await response.json();
-            if (result.success) {
-                setOriginalSettings(settings);
-                return true;
-            }
-            console.error('Save failed:', result);
-            return false;
+        const result = await savePluginSettings(buildBackendPayload(settings));
+        if (result.success) {
+            setOriginalSettings(settings);
+            return true;
         }
-        console.error('HTTP error:', response.statusText);
+        console.error('Save failed:', result);
         return false;
     } catch (error) {
         console.error('Error saving settings:', error);
@@ -161,22 +143,12 @@ export const handleResetSettings = async (
 
         setSettings(defaultSettings);
 
-        const response = await fetch(`${getAPIBase()}/settings`, {
-            method: 'POST',
-            headers: getDefaultHeaders(),
-            body: JSON.stringify(buildBackendPayload(defaultSettings)),
-        });
-
-        if (response.ok) {
-            const result = await response.json();
-            if (result.success) {
-                setOriginalSettings(defaultSettings);
-                return true;
-            }
-            console.error('Reset save failed:', result);
-            return false;
+        const result = await savePluginSettings(buildBackendPayload(defaultSettings));
+        if (result.success) {
+            setOriginalSettings(defaultSettings);
+            return true;
         }
-        console.error('HTTP error during reset:', response.statusText);
+        console.error('Reset save failed:', result);
         return false;
     } catch (error) {
         console.error('Error resetting settings:', error);
@@ -193,27 +165,25 @@ export const handleRegenerateSitemap = async (): Promise<{
     children?: Array<{ filename: string; url: string }>;
 }> => {
     try {
-        const response = await fetch(`${getAPIBase()}/sitemap/regenerate`, {
-            method: 'POST',
-            headers: getDefaultHeaders(),
-            body: JSON.stringify({}),
-        });
-        const data = await response.json().catch(() => ({}));
-        if (!response.ok || !data?.success) {
+        const { ok, data } = await apiResponse<{ success?: boolean; message?: string; children?: Array<{ filename: string; url: string }> }>(
+            '/sitemap/regenerate',
+            { method: 'POST', body: JSON.stringify({}) },
+        );
+        if (!ok || !data?.success) {
             return {
                 ok: false,
                 message:
                     (typeof data?.message === 'string' && data.message) ||
-                    'Could not regenerate sitemap. Please try again.',
+                    __('Could not regenerate sitemap. Please try again.', 'digispot-ai'),
             };
         }
         return {
             ok: true,
-            message: data.message || 'Sitemap regenerated successfully.',
+            message: data.message || __('Sitemap regenerated successfully.', 'digispot-ai'),
             children: Array.isArray(data.children) ? data.children : [],
         };
     } catch (error) {
         console.error('Error regenerating sitemap:', error);
-        return { ok: false, message: 'Could not regenerate sitemap. Please try again.' };
+        return { ok: false, message: __('Could not regenerate sitemap. Please try again.', 'digispot-ai') };
     }
 };

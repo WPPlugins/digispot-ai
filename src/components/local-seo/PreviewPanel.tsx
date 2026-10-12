@@ -2,7 +2,6 @@
 
 import React, { useState } from "react"
 import {
-  Check,
   Edit,
   Sparkles,
   Globe,
@@ -17,13 +16,16 @@ import {
   CheckCircle2,
   Building2,
 } from "lucide-react"
-import type { LocalSEOFormData } from "./types"
+import type { LocalSEOFormData, BusinessTypeOption } from "./types"
+import { __ } from '@wordpress/i18n';
 
 interface PreviewPanelProps {
   formData: LocalSEOFormData
   onConfirm: () => void
   onEdit: () => void
   isSubmitting: boolean
+  /** Server type list: maps the stored business type to its schema.org type. */
+  businessTypes?: BusinessTypeOption[]
 }
 
 export const PreviewPanel: React.FC<PreviewPanelProps> = ({
@@ -31,6 +33,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
   onConfirm,
   onEdit,
   isSubmitting,
+  businessTypes = [],
 }) => {
   const [activePreviewTab, setActivePreviewTab] = useState<'card' | 'schema' | 'summary'>('card')
 
@@ -46,25 +49,29 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
 
   const primaryPhone = formData.phoneNumbers?.[0]?.number || ""
 
-  // Generate real Schema.org JSON-LD representation
+  // Same shape as the server's site schema (Digispot_Schema_Renderer::get_local_seo_schema).
+  const mode = formData.serviceMode || "storefront"
+  const storefront = mode === "storefront"
+  const typeOption = businessTypes.find((t) => t.value === formData.businessType)
   const schemaJson = {
     "@context": "https://schema.org",
-    "@type": formData.businessType || "LocalBusiness",
-    name: formData.businessName || "Your Business Name",
+    "@type": typeOption?.schemaType || "LocalBusiness",
+    name: formData.businessName || __('Your Business Name', 'digispot-ai'),
     description: formData.description || undefined,
     url: formData.websiteUrl || undefined,
     telephone: primaryPhone || undefined,
     email: formData.email || undefined,
     priceRange: formData.priceRange || undefined,
-    address: {
+    address: mode === "online" ? undefined : {
       "@type": "PostalAddress",
-      streetAddress: formData.streetAddress || undefined,
+      streetAddress: storefront ? formData.streetAddress || undefined : undefined,
       addressLocality: formData.city || undefined,
       addressRegion: formData.stateProvince || undefined,
-      postalCode: formData.postalCode || undefined,
+      postalCode: storefront ? formData.postalCode || undefined : undefined,
       addressCountry: formData.country || undefined,
     },
-    ...(formData.latitude && formData.longitude
+    areaServed: formData.areasServed?.length ? formData.areasServed.map((name) => ({ "@type": "Place", name })) : undefined,
+    ...(storefront && formData.latitude && formData.longitude
       ? {
           geo: {
             "@type": "GeoCoordinates",
@@ -84,7 +91,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-xs border border-gray-200 overflow-hidden max-w-3xl mx-auto">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden max-w-3xl mx-auto">
       {/* Header */}
       <div className="bg-gradient-to-r from-blue-700 via-indigo-700 to-blue-800 text-white p-5">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -93,9 +100,9 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
               <Sparkles className="w-5 h-5 text-blue-200" />
             </div>
             <div>
-              <h3 className="text-base font-bold text-white">Google Local SEO Preview</h3>
+              <h3 className="text-base font-bold text-white">{__('Google Local SEO Preview', 'digispot-ai')}</h3>
               <p className="text-blue-100 text-xs">
-                How your local business and rich schema will appear in Google Search
+                {__('How your local business and rich schema will appear in Google Search', 'digispot-ai')}
               </p>
             </div>
           </div>
@@ -109,7 +116,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 activePreviewTab === 'card' ? 'bg-white text-brand-900 shadow-xs' : 'text-blue-100 hover:text-white'
               }`}
             >
-              <Eye size={12} /> Google Card
+              <Eye size={12} /> {__('Google Card', 'digispot-ai')}
             </button>
             <button
               type="button"
@@ -118,7 +125,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 activePreviewTab === 'schema' ? 'bg-white text-brand-900 shadow-xs' : 'text-blue-100 hover:text-white'
               }`}
             >
-              <Code size={12} /> Schema JSON-LD
+              <Code size={12} /> {__('Schema JSON-LD', 'digispot-ai')}
             </button>
             <button
               type="button"
@@ -127,7 +134,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 activePreviewTab === 'summary' ? 'bg-white text-brand-900 shadow-xs' : 'text-blue-100 hover:text-white'
               }`}
             >
-              <Building2 size={12} /> All Fields
+              <Building2 size={12} /> {__('All Fields', 'digispot-ai')}
             </button>
           </div>
         </div>
@@ -136,16 +143,16 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
       {/* Main Body */}
       <div className="p-5 max-h-96 overflow-y-auto bg-gray-50/50">
         {activePreviewTab === 'card' && (
-          <div className="max-w-md mx-auto bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-3.5">
+          <div className="max-w-md mx-auto bg-white rounded-card border border-gray-200 shadow-card p-4 space-y-3.5">
             {/* Business Header */}
             <div>
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <h4 className="text-lg font-bold text-gray-900 leading-tight">
-                    {formData.businessName || "Your Business Name"}
+                    {formData.businessName || __('Your Business Name', 'digispot-ai')}
                   </h4>
                   <p className="text-xs text-gray-500 font-medium capitalize mt-0.5">
-                    {formData.businessType || "Local Business"} {formData.priceRange && `• ${formData.priceRange}`}
+                    {typeOption?.label || formData.businessType || __('Local Business', 'digispot-ai')} {formData.priceRange && `• ${formData.priceRange}`}
                   </p>
                 </div>
                 <div className="flex items-center gap-1 text-gray-400">
@@ -162,7 +169,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                     <Star key={i} size={13} fill="currentColor" />
                   ))}
                 </div>
-                <span className="text-gray-400 text-2xs">(Google Reviews)</span>
+                <span className="text-gray-400 text-2xs">{__('(Google Reviews)', 'digispot-ai')}</span>
               </div>
             </div>
 
@@ -175,7 +182,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 className="flex flex-col items-center justify-center p-2 rounded-lg border border-blue-100 bg-blue-50/50 hover:bg-blue-100 transition-colors text-blue-700"
               >
                 <Globe size={16} className="mb-0.5" />
-                <span className="text-2xs font-bold">WEBSITE</span>
+                <span className="text-2xs font-bold">{__('WEBSITE', 'digispot-ai')}</span>
               </a>
 
               <a
@@ -185,7 +192,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 className="flex flex-col items-center justify-center p-2 rounded-lg border border-blue-100 bg-blue-50/50 hover:bg-blue-100 transition-colors text-blue-700"
               >
                 <MapPin size={16} className="mb-0.5" />
-                <span className="text-2xs font-bold">DIRECTIONS</span>
+                <span className="text-2xs font-bold">{__('DIRECTIONS', 'digispot-ai')}</span>
               </a>
 
               <a
@@ -193,7 +200,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                 className="flex flex-col items-center justify-center p-2 rounded-lg border border-blue-100 bg-blue-50/50 hover:bg-blue-100 transition-colors text-blue-700"
               >
                 <Phone size={16} className="mb-0.5" />
-                <span className="text-2xs font-bold">CALL</span>
+                <span className="text-2xs font-bold">{__('CALL', 'digispot-ai')}</span>
               </a>
             </div>
 
@@ -218,8 +225,8 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
                   <Clock size={14} className="text-gray-400 mt-0.5 shrink-0" />
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-1.5">
-                      <span className="font-semibold text-emerald-600">Open Now</span>
-                      <span className="text-gray-400 text-2xs">• Regular Hours</span>
+                      <span className="font-semibold text-emerald-600">{__('Open Now', 'digispot-ai')}</span>
+                      <span className="text-gray-400 text-2xs">{__('• Regular Hours', 'digispot-ai')}</span>
                     </div>
                   </div>
                 </div>
@@ -231,9 +238,9 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
         {activePreviewTab === 'schema' && (
           <div className="space-y-2">
             <div className="flex items-center justify-between text-2xs text-gray-500 pb-1">
-              <span className="font-semibold uppercase tracking-wide">Schema.org JSON-LD Output</span>
+              <span className="font-semibold uppercase tracking-wide">{__('Schema.org JSON-LD Output', 'digispot-ai')}</span>
               <span className="text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-medium">
-                Valid JSON-LD
+                {__('Valid JSON-LD', 'digispot-ai')}
               </span>
             </div>
             <pre className="p-3.5 bg-gray-900 text-emerald-400 rounded-lg text-2xs font-mono overflow-x-auto leading-relaxed border border-gray-800">
@@ -246,27 +253,27 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           <div className="space-y-3 bg-white p-4 rounded-xl border border-gray-200">
             <div className="grid grid-cols-2 gap-3 text-xs">
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Business Name</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Business Name', 'digispot-ai')}</span>
                 <span className="font-medium text-gray-900">{formData.businessName || "—"}</span>
               </div>
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Business Type</span>
-                <span className="font-medium text-gray-900 capitalize">{formData.businessType || "—"}</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Business Type', 'digispot-ai')}</span>
+                <span className="font-medium text-gray-900 capitalize">{typeOption?.label || formData.businessType || "—"}</span>
               </div>
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Address</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Address', 'digispot-ai')}</span>
                 <span className="font-medium text-gray-900">{fullAddress || "—"}</span>
               </div>
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Phone</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Phone', 'digispot-ai')}</span>
                 <span className="font-medium text-gray-900">{primaryPhone || "—"}</span>
               </div>
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Email</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Email', 'digispot-ai')}</span>
                 <span className="font-medium text-gray-900">{formData.email || "—"}</span>
               </div>
               <div>
-                <span className="text-2xs text-gray-400 uppercase font-semibold block">Website</span>
+                <span className="text-2xs text-gray-400 uppercase font-semibold block">{__('Website', 'digispot-ai')}</span>
                 <span className="font-medium text-gray-900 truncate block">{formData.websiteUrl || "—"}</span>
               </div>
             </div>
@@ -282,7 +289,7 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           className="w-full sm:w-auto inline-flex items-center justify-center px-4 py-2 border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 transition-colors text-xs font-semibold shadow-xs"
         >
           <Edit className="w-3.5 h-3.5 mr-1.5" />
-          Edit Fields
+          {__('Edit Fields', 'digispot-ai')}
         </button>
 
         <button
@@ -294,12 +301,12 @@ export const PreviewPanel: React.FC<PreviewPanelProps> = ({
           {isSubmitting ? (
             <>
               <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent mr-2"></div>
-              Saving Profile...
+              {__('Saving Profile...', 'digispot-ai')}
             </>
           ) : (
             <>
               <CheckCircle2 className="w-4 h-4 mr-1.5" />
-              Save & Apply Schema
+              {__('Save & Apply Schema', 'digispot-ai')}
             </>
           )}
         </button>

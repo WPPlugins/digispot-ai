@@ -44,6 +44,12 @@ class Digispot_Robots_Manager {
             return $output; // Let WordPress handle non-public sites
         }
         
+        // Another SEO plugin owns the head (Digispot stands down for head tags):
+        // its robots.txt stays as it is.
+        if (class_exists('Digispot_Head_Manager') && !Digispot_Head_Manager::owns_head()) {
+            return $output;
+        }
+
         // For production: Check if physical robots.txt file exists
         if (!$this->is_localhost() && $this->physical_robots_file_exists()) {
             // Don't override if physical file exists - WordPress will serve the physical file
@@ -106,12 +112,11 @@ class Digispot_Robots_Manager {
             if (!empty($enabled_crawlers)) {
                 foreach ($enabled_crawlers as $crawler) {
                     $user_agent = $crawler['userAgent'] ?? $crawler['name'] ?? 'Unknown';
-                    $crawl_delay = $crawler['crawlDelay'] ?? 1;
 
                     $content .= "User-agent: {$user_agent}\n";
                     $content .= "Allow: /\n";
                     $content .= $this->get_standard_disallow_rules();
-                    $content .= "Crawl-delay: {$crawl_delay}\n\n";
+                    $content .= $this->crawl_delay_line($crawler) . "\n";
                 }
             }
 
@@ -143,8 +148,8 @@ class Digispot_Robots_Manager {
             $enabled_crawlers_with_custom = array();
             foreach ($crawlers as $crawler) {
                 if (isset($crawler['enabled']) && $crawler['enabled'] === true) {
-                    // Check if crawler has custom crawl delay
-                    if (isset($crawler['crawlDelay']) && $crawler['crawlDelay'] != 1) {
+                    // Only a crawler with its own crawl delay needs a group of its own.
+                    if ('' !== $this->crawl_delay_line($crawler)) {
                         $enabled_crawlers_with_custom[] = $crawler;
                     }
                 }
@@ -154,20 +159,18 @@ class Digispot_Robots_Manager {
             if (!empty($enabled_crawlers_with_custom)) {
                 foreach ($enabled_crawlers_with_custom as $crawler) {
                     $user_agent = $crawler['userAgent'] ?? $crawler['name'] ?? 'Unknown';
-                    $crawl_delay = $crawler['crawlDelay'] ?? 1;
 
                     $content .= "User-agent: {$user_agent}\n";
                     $content .= "Allow: /\n";
                     $content .= $this->get_standard_disallow_rules();
-                    $content .= "Crawl-delay: {$crawl_delay}\n\n";
+                    $content .= $this->crawl_delay_line($crawler) . "\n";
                 }
             }
 
             // Add catch-all rule allowing all other crawlers with standard protections
             $content .= "User-agent: *\n";
             $content .= "Allow: /\n";
-            $content .= $this->get_standard_disallow_rules();
-            $content .= "Crawl-delay: 1\n\n";
+            $content .= $this->get_standard_disallow_rules() . "\n";
         }
 
         // Add sitemap
@@ -176,6 +179,16 @@ class Digispot_Robots_Manager {
         return trim($content);
     }
     
+    /**
+     * "Crawl-delay: N" for a crawler given its own delay above 1 second, else ''.
+     * No blanket delay: Google ignores the directive and Bing honours it, so a
+     * site-wide 1s delay only slows Bing's crawl.
+     */
+    private function crawl_delay_line($crawler) {
+        $delay = isset($crawler['crawlDelay']) ? (int) $crawler['crawlDelay'] : 0;
+        return $delay > 1 ? "Crawl-delay: {$delay}\n" : '';
+    }
+
     /**
      * Get standard disallow rules for enabled crawlers
      * 
@@ -201,7 +214,9 @@ class Digispot_Robots_Manager {
         foreach ($disallow_paths as $path) {
             $rules .= "Disallow: {$path}\n";
         }
-        
+        // Front-end features call admin-ajax.php; crawlers must be able to fetch it.
+        $rules .= "Allow: /wp-admin/admin-ajax.php\n";
+
         return $rules;
     }
     
@@ -216,8 +231,7 @@ class Digispot_Robots_Manager {
 
         $content = "User-agent: *\n";
         $content .= "Allow: /\n";
-        $content .= $this->get_standard_disallow_rules();
-        $content .= "Crawl-delay: 1\n\n";
+        $content .= $this->get_standard_disallow_rules() . "\n";
         $content .= "Sitemap: {$sitemap_url}\n";
 
         return $content;
@@ -300,8 +314,22 @@ class Digispot_Robots_Manager {
             $merged[] = $default_crawler;
         }
 
-        // Keep custom crawlers the user added themselves
+        // Keep custom crawlers the user added themselves. An entry with a
+        // default crawler's user agent under another id (older screens saved
+        // ChatGPT-User as "chatgpt") is folded into that crawler, so the file
+        // never carries two groups for one bot; a block on either one wins.
+        $default_index = array();
+        foreach ($merged as $i => $crawler) {
+            $default_index[strtolower((string) ($crawler['userAgent'] ?? ''))] = $i;
+        }
         foreach ($saved_by_id as $custom_crawler) {
+            $ua = strtolower((string) ($custom_crawler['userAgent'] ?? ''));
+            if ('' !== $ua && isset($default_index[$ua])) {
+                if (isset($custom_crawler['enabled']) && false === $custom_crawler['enabled']) {
+                    $merged[$default_index[$ua]]['enabled'] = false;
+                }
+                continue;
+            }
             $merged[] = $custom_crawler;
         }
 
@@ -440,12 +468,12 @@ class Digispot_Robots_Manager {
                 ),
                 array(
                     'id' => 'bytespider',
-                    'name' => 'TikTok/ByteDance',
+                    'name' => 'Bytespider (ByteDance)',
                     'userAgent' => 'Bytespider',
-                    'description' => 'TikTok/ByteDance crawler',
+                    'description' => 'ByteDance AI training crawler (Doubao)',
                     'enabled' => true,
                     'allowAll' => true,
-                    'category' => 'social',
+                    'category' => 'ai',
                     'priority' => 4
                 ),
                 // AI Crawlers (enabled by default - users can block if needed)
@@ -474,6 +502,16 @@ class Digispot_Robots_Manager {
                     'name' => 'Claude-User',
                     'userAgent' => 'Claude-User',
                     'description' => 'Claude user-initiated fetches',
+                    'enabled' => true,
+                    'allowAll' => true,
+                    'category' => 'ai',
+                    'priority' => 3
+                ),
+                array(
+                    'id' => 'claudesearchbot',
+                    'name' => 'Claude-SearchBot',
+                    'userAgent' => 'Claude-SearchBot',
+                    'description' => 'Anthropic\'s search indexing crawler (Claude answers with web results)',
                     'enabled' => true,
                     'allowAll' => true,
                     'category' => 'ai',
@@ -757,6 +795,69 @@ class Digispot_Robots_Manager {
         
         return $info;
     }
+}
+
+/**
+ * What each default AI crawler is for. "search": fetches pages so an AI
+ * assistant can cite and link them in answers (blocking it removes the site
+ * from those answers). "training": collects content for model training
+ * (blocking it does not affect AI search or Google rankings).
+ *
+ * @return array<string, string> crawler id => search|training
+ */
+function digispot_ai_crawler_roles() {
+    return array(
+        'oaisearchbot'       => 'search',
+        'chatgptuser'        => 'search',
+        'claudesearchbot'    => 'search',
+        'claudeuser'         => 'search',
+        'perplexitybot'      => 'search',
+        'gptbot'             => 'training',
+        'claudebot'          => 'training',
+        'googleextended'     => 'training',
+        'appleboteextended'  => 'training',
+        'metaexternalagent'  => 'training',
+        'ccbot'              => 'training',
+        'bytespider'         => 'training',
+    );
+}
+
+/**
+ * Which AI crawlers Digispot's robots.txt lets in, split by role. null when
+ * Digispot does not write robots.txt (module off, another SEO plugin owns
+ * it, or a physical robots.txt file is served instead).
+ *
+ * @return array{search: array, training: array}|null each a list of {id, name, allowed}.
+ */
+function digispot_ai_crawler_access() {
+    if (!function_exists('digispot_module_enabled') || !digispot_module_enabled('robots')) {
+        return null;
+    }
+    if (class_exists('Digispot_Head_Manager') && !Digispot_Head_Manager::owns_head()) {
+        return null;
+    }
+    if (file_exists(ABSPATH . 'robots.txt')) {
+        return null;
+    }
+    $manager = new Digispot_Robots_Manager();
+    $config  = $manager->get_robots_config();
+    if (!$config) {
+        $config = $manager->get_default_config();
+    }
+    $public = (bool) get_option('blog_public', 1);
+    $roles  = digispot_ai_crawler_roles();
+    $out    = array('search' => array(), 'training' => array());
+    foreach ((array) ($config['crawlers'] ?? array()) as $c) {
+        $id = (string) ($c['id'] ?? '');
+        if (!isset($roles[$id])) {
+            continue;
+        }
+        // Either mode: a listed crawler is let in exactly when it is switched on
+        // (a site hidden from search engines blocks everyone).
+        $allowed = $public && !empty($c['enabled']);
+        $out[$roles[$id]][] = array('id' => $id, 'name' => (string) ($c['name'] ?? $id), 'allowed' => $allowed);
+    }
+    return $out;
 }
 
 // Initialize the robots manager (will be called from main class)

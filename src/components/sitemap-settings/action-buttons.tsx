@@ -1,4 +1,5 @@
 import { Save, RotateCcw, Loader2, RefreshCw } from 'lucide-react';
+import { __ } from '@wordpress/i18n';
 
 interface ActionButtonsProps {
   onSave: () => void;
@@ -29,19 +30,19 @@ export function ActionButtons({
           className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
         >
           <RotateCcw size={15} />
-          Reset
+          {__('Reset', 'digispot-ai')}
         </button>
       </div>
 
       <div className="flex flex-col sm:flex-row items-start sm:items-center gap-3 order-1 sm:order-2 w-full sm:w-auto">
         <p className="text-xs text-gray-500 sm:text-right">
           {isRegenerating
-            ? 'Rebuilding XML sitemap files…'
+            ? __('Rebuilding XML sitemap files…', 'digispot-ai')
             : isSaving
-              ? 'Saving settings…'
+              ? __('Saving settings…', 'digispot-ai')
               : hasUnsavedChanges
-                ? 'You have unsaved changes.'
-                : 'Sitemap regenerates automatically after saving.'}
+                ? __('You have unsaved changes.', 'digispot-ai')
+                : __('Sitemap regenerates automatically after saving.', 'digispot-ai')}
         </p>
         <div className="flex items-center gap-2 shrink-0">
           {onRegenerate && (
@@ -56,7 +57,7 @@ export function ActionButtons({
               ) : (
                 <RefreshCw size={15} />
               )}
-              {isRegenerating ? 'Regenerating…' : 'Regenerate now'}
+              {isRegenerating ? __('Regenerating…', 'digispot-ai') : __('Regenerate now', 'digispot-ai')}
             </button>
           )}
           <button
@@ -66,7 +67,7 @@ export function ActionButtons({
             className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-sm font-medium text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 disabled:opacity-50"
           >
             {isSaving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />}
-            {isSaving ? 'Saving…' : 'Save settings'}
+            {isSaving ? __('Saving…', 'digispot-ai') : __('Save settings', 'digispot-ai')}
           </button>
         </div>
       </div>

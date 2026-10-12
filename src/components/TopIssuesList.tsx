@@ -2,9 +2,11 @@ import React, { useState, useEffect } from 'react';
 import { AlertTriangle, AlertCircle, Info, ChevronRight, Sparkles } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { isAiFixableChecker } from '../lib/ai-fix-checkers';
-import { throwApiError, toUserApiMessage } from '../api/apiErrors';
-import { getAPIBase, getDefaultHeaders } from '../api/apiConfig';
+import { checkerDescription } from '../lib/checker-descriptions';
+import { toUserApiMessage } from '../api/apiErrors';
+import { getIssuesSummary } from '../api/seoIssuesApi';
 import { DashboardCard, DashboardCardSkeleton, WidgetEmpty } from './dashboard/DashboardCard';
+import { __, _nx, sprintf } from '@wordpress/i18n';
 
 interface Issue {
   checker_id: string;
@@ -36,13 +38,7 @@ const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {
 
   const fetchTopIssues = async () => {
     try {
-      const response = await fetch(`${getAPIBase()}/seo-audit/issues/summary`, {
-        headers: getDefaultHeaders(),
-      });
-
-      if (!response.ok) await throwApiError(response, 'issues');
-
-      const data = await response.json();
+      const data = await getIssuesSummary<{ issues?: Issue[] }>();
       const topIssues = (data.issues || [])
         .sort((a: Issue, b: Issue) => {
           const severityOrder = { critical: 3, warning: 2, info: 1 };
@@ -85,7 +81,7 @@ const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {
 
   if (error) {
     return (
-      <DashboardCard title="Issues to fix" icon={<AlertTriangle size={14} />}>
+      <DashboardCard title={__('Issues to fix', 'digispot-ai')} icon={<AlertTriangle size={14} />}>
         <p className="text-xs text-red-600">{error}</p>
       </DashboardCard>
     );
@@ -94,21 +90,21 @@ const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {
   if (issues.length === 0) {
     return (
       <DashboardCard
-        title="Issues to fix"
+        title={__('Issues to fix', 'digispot-ai')}
         icon={<AlertTriangle size={14} className="text-emerald-600" />}
-        actionLabel="Audit"
+        actionLabel={__('Audit', 'digispot-ai')}
         actionTo="/seo-audit"
       >
-        <WidgetEmpty title="No open issues" body="Run another audit after you publish to catch new problems." />
+        <WidgetEmpty title={__('No open issues', 'digispot-ai')} body={__('Run another audit after you publish to catch new problems.', 'digispot-ai')} />
       </DashboardCard>
     );
   }
 
   return (
     <DashboardCard
-      title="Issues to fix"
+      title={__('Issues to fix', 'digispot-ai')}
       icon={<AlertTriangle size={14} />}
-      actionLabel="All issues"
+      actionLabel={__('All issues', 'digispot-ai')}
       actionTo={fixWorkspacePath()}
     >
       {autoFixablePageCount > 0 && (
@@ -117,7 +113,7 @@ const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {
           className="flex items-center gap-1.5 text-2xs font-semibold text-violet-700 bg-violet-50 rounded-md px-2 py-1 mb-1.5 hover:bg-violet-100"
         >
           <Sparkles size={12} />
-          AI can auto-fix {autoFixablePageCount} page{autoFixablePageCount === 1 ? '' : 's'}
+          {sprintf(_nx('AI can auto-fix %s page', 'AI can auto-fix %s pages', autoFixablePageCount, '%s: auto fixable page count', 'digispot-ai'), autoFixablePageCount)}
         </Link>
       )}
       <ul className="-mx-1">
@@ -128,17 +124,31 @@ const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {
               className="flex items-center gap-2 px-1 py-1.5 rounded-md hover:bg-gray-50 group"
             >
               {getSeverityIcon(issue.severity)}
-              <div className="min-w-0 flex-1">
-                <p className="text-xs font-medium text-gray-900 truncate">
-                  {formatCheckerName(issue.checker_name)}
-                </p>
-                <p className="text-2xs text-gray-500">
-                  {issue.affected_pages} {issue.affected_pages === 1 ? 'page' : 'pages'}
-                  {isAiFixableChecker(issue.checker_id) ? ' · Auto-fix' : ''}
-                </p>
+              {/* Name + count keep a fixed column; the one-line "what this
+                  check is about" fills the rest of the row (stacks under the
+                  name on narrow screens). */}
+              <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+                <div className="min-w-0 sm:w-48 sm:shrink-0">
+                  <p className="text-xs font-medium text-gray-900 truncate">
+                    {formatCheckerName(issue.checker_name)}
+                  </p>
+                  <p className="text-2xs text-gray-500">
+                    {isAiFixableChecker(issue.checker_id)
+                      ? sprintf(_nx('%s page · Auto-fix', '%s pages · Auto-fix', issue.affected_pages, '%s: number of affected pages', 'digispot-ai'), issue.affected_pages)
+                      : sprintf(_nx('%s page', '%s pages', issue.affected_pages, '%s: number of affected pages', 'digispot-ai'), issue.affected_pages)}
+                  </p>
+                </div>
+                {checkerDescription(issue.checker_id) && (
+                  <p
+                    className="mt-0.5 sm:mt-0 min-w-0 flex-1 text-2xs leading-snug text-gray-400 group-hover:text-gray-500 line-clamp-2 sm:line-clamp-1"
+                    title={checkerDescription(issue.checker_id)}
+                  >
+                    {checkerDescription(issue.checker_id)}
+                  </p>
+                )}
               </div>
               <span className="text-2xs font-semibold text-blue-600 opacity-80 group-hover:opacity-100">
-                Fix
+                {__('Fix', 'digispot-ai')}
               </span>
               <ChevronRight size={12} className="text-gray-300" />
             </Link>

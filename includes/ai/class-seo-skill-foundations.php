@@ -2,8 +2,7 @@
 /**
  * Digispot SEO skill foundations — canonical runtime source for AI prompts.
  *
- * Formerly duplicated (lossy) vs src/constants/seoSkillFoundations.ts.
- * Frontend no longer ships full system prompts for SEO fields; PHP owns them.
+ * The admin app ships no system prompts for SEO fields; PHP owns them.
  *
  * @package Digispot_AI
  */

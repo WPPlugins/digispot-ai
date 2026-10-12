@@ -1,9 +1,13 @@
 import React, { useEffect, useState } from 'react';
+import { viewTabClass, viewTabListClass } from '../components/ui/tabs';
 import { useSearchParams } from 'react-router-dom';
-import { Search, BarChart3, Zap, History, KeyRound } from 'lucide-react';
+import { Search, BarChart3, Zap, History, KeyRound, FileText } from 'lucide-react';
 import * as googleApi from '../api/googleApi';
 import { apiJson } from '../api/getApi';
 import SearchConsoleTab from '../components/services/SearchConsoleTab';
+import PagesPerformanceTab from '../components/services/PagesPerformanceTab';
+import TimePeriodSelector from '../components/TimePeriodSelector';
+import { usePeriod } from '../context/PeriodContext';
 import AnalyticsTab from '../components/services/AnalyticsTab';
 import PageSpeedTab from '../components/services/PageSpeedTab';
 import SyncHistory from '../components/SyncHistory';
@@ -17,24 +21,27 @@ import { onGoogleConnectionChanged } from '../lib/googleConnectionEvents';
 import { PageHeader } from '../components/ui/page-header';
 import { Button } from '../components/ui/button';
 import { EmptyState } from '../components/ui/empty-state';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 const GOOGLE_TABS: Array<{
   id: GooglePerformanceTab;
   label: string;
   icon: React.ReactNode;
-  activeClass: string;
 }> = [
     {
       id: 'search-console',
-      label: 'Search Console',
+      label: __('Search Console', 'digispot-ai'),
       icon: <Search size={16} />,
-      activeClass: 'border-brand-500 text-brand-600',
     },
     {
       id: 'analytics',
-      label: 'Analytics',
+      label: __('Analytics', 'digispot-ai'),
       icon: <BarChart3 size={16} />,
-      activeClass: 'border-brand-500 text-brand-600',
+    },
+    {
+      id: 'pages',
+      label: __('Pages', 'digispot-ai'),
+      icon: <FileText size={16} />,
     },
     // Business Profile tab is hidden — its sync/display is currently broken.
     // Routing in googlePerformanceTabs.ts is left intact; GoogleServices
@@ -44,31 +51,37 @@ const GOOGLE_TABS: Array<{
     //   id: 'business-profile',
     //   label: 'Business Profile',
     //   icon: <MapPin size={16} />,
-    //   activeClass: 'border-brand-500 text-brand-600',
     // },
     {
       id: 'pagespeed',
-      label: 'PageSpeed',
+      label: __('PageSpeed', 'digispot-ai'),
       icon: <Zap size={16} />,
-      activeClass: 'border-brand-500 text-brand-600',
     },
     {
       id: 'sync-log',
-      label: 'Sync History',
+      label: __('Sync History', 'digispot-ai'),
       icon: <History size={16} />,
-      activeClass: 'border-brand-500 text-brand-600',
     },
   ];
 
 const GoogleServices: React.FC = () => {
   const [searchParams, setSearchParams] = useSearchParams();
+  const { period, setPeriod } = usePeriod();
   const parsedTab = parseGoogleTab(searchParams.get(GOOGLE_TAB_QUERY));
   // Business Profile tab is hidden (broken) — block deep-link/OAuth-redirect
   // access too, not just the nav entry. See GOOGLE_TABS above.
   const activeTab = parsedTab === 'business-profile' ? DEFAULT_GOOGLE_TAB : parsedTab;
 
   const setActiveTab = (tab: GooglePerformanceTab) => {
-    setSearchParams({ [GOOGLE_TAB_QUERY]: tab }, { replace: true });
+    // Merge, so the shared ?period= survives tab switches.
+    setSearchParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        next.set(GOOGLE_TAB_QUERY, tab);
+        return next;
+      },
+      { replace: true }
+    );
   };
 
   const [gscConnected, setGscConnected] = useState(false);
@@ -90,11 +103,13 @@ const GoogleServices: React.FC = () => {
         google_client_id_from_constant?: boolean;
         google_client_id_configured?: boolean;
         psi_api_key_configured?: boolean;
+        pagespeed_available?: boolean;
       }>('/settings');
       const fromConstant = !!data.google_client_id_from_constant;
       const configured = !!data.google_client_id_configured;
       setConnectUnavailable(!configured && !fromConstant);
-      setPsiApiKey(data.psi_api_key_configured ? '***' : '');
+      // Own key or the connected Digispot account (free) — either makes the tab usable.
+      setPsiApiKey(data.pagespeed_available || data.psi_api_key_configured ? '***' : '');
     } catch (e) {
       console.error('Failed to load Google client-id config:', e);
     }
@@ -159,6 +174,7 @@ const GoogleServices: React.FC = () => {
   const connectionByTab: Record<GooglePerformanceTab, 'connected' | 'reconnect' | 'none'> = {
     'search-console': gscNeedsReconnect ? 'reconnect' : gscConnected ? 'connected' : 'none',
     analytics: gaNeedsReconnect ? 'reconnect' : gaConnected ? 'connected' : 'none',
+    pages: gscNeedsReconnect ? 'reconnect' : gscConnected ? 'connected' : 'none',
     'business-profile': gbpNeedsReconnect ? 'reconnect' : gbpConnected ? 'connected' : 'none',
     pagespeed: psiApiKey ? 'connected' : 'none',
     'sync-log': 'none',
@@ -168,8 +184,8 @@ const GoogleServices: React.FC = () => {
     // Business Profile excluded — its tab is hidden, so it shouldn't count
     // toward a progress bar the user can't act on from here.
     const steps = [
-      { done: gscConnected && !gscNeedsReconnect, label: 'Search Console' },
-      { done: gaConnected && !gaNeedsReconnect, label: 'Analytics' },
+      { done: gscConnected && !gscNeedsReconnect, label: __('Search Console', 'digispot-ai') },
+      { done: gaConnected && !gaNeedsReconnect, label: __('Analytics', 'digispot-ai') },
     ];
     const completedSteps = steps.filter((s) => s.done).length;
     const totalSteps = steps.length;
@@ -183,13 +199,16 @@ const GoogleServices: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Performance Insights"
-        description="Search Console & Analytics traffic, clicks, rankings, and PageSpeed"
+        title={__('Performance', 'digispot-ai')}
+        description={__('Search Console & Analytics traffic, clicks, rankings, and PageSpeed', 'digispot-ai')}
         icon={<BarChart3 size={16} />}
         actions={
           <div className="flex items-center gap-2.5">
+            {(activeTab === 'search-console' || activeTab === 'analytics' || activeTab === 'pages') && (
+              <TimePeriodSelector value={period} onChange={setPeriod} />
+            )}
             <span className="text-2xs font-medium text-gray-500">
-              {progress.completedSteps} of {progress.totalSteps} connected
+              {sprintf(_x('%1$s of %2$s connected', '%1$s: completed steps, %2$s: total steps', 'digispot-ai'), progress.completedSteps, progress.totalSteps)}
             </span>
             <div className="w-20 h-1.5 bg-gray-200 rounded-full overflow-hidden">
               <div
@@ -204,18 +223,18 @@ const GoogleServices: React.FC = () => {
       {connectUnavailable && (
         <EmptyState
           icon={<KeyRound size={32} />}
-          title="Connect is temporarily unavailable"
-          description="We couldn't reach Digispot's Google connection service. This usually resolves itself — try again in a few minutes."
+          title={__('Connect is temporarily unavailable', 'digispot-ai')}
+          description={__('We couldn\'t reach Digispot\'s Google connection service. This usually resolves itself — try again in a few minutes.', 'digispot-ai')}
           action={
             <Button size="sm" onClick={loadClientIdConfig}>
-              Try again
+              {__('Try again', 'digispot-ai')}
             </Button>
           }
         />
       )}
 
-      <div className="border-b border-gray-200">
-        <nav className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Google performance views">
+      <div>
+        <nav className={viewTabListClass} role="tablist" aria-label={__('Google performance views', 'digispot-ai')}>
           {GOOGLE_TABS.map((tab) => {
             const isActive = activeTab === tab.id;
             const tabBtnId = `google-tab-${tab.id}`;
@@ -228,19 +247,16 @@ const GoogleServices: React.FC = () => {
                 aria-selected={isActive}
                 aria-controls={panelId}
                 onClick={() => setActiveTab(tab.id)}
-                className={`px-4 py-3 text-sm font-medium border-b-2 transition-colors whitespace-nowrap ${isActive
-                    ? tab.activeClass
-                    : 'border-transparent text-gray-600 hover:text-gray-900 hover:border-gray-300'
-                  }`}
+                className={viewTabClass(isActive)}
               >
                 <span className="flex items-center gap-2">
                   {tab.icon}
                   <span>{tab.label}</span>
                   {connectionByTab[tab.id] === 'connected' && (
-                    <span className="w-2 h-2 bg-green-500 rounded-full" aria-hidden title="Connected" />
+                    <span className="w-2 h-2 bg-green-500 rounded-full" aria-hidden title={__('Connected', 'digispot-ai')} />
                   )}
                   {connectionByTab[tab.id] === 'reconnect' && (
-                    <span className="w-2 h-2 bg-amber-500 rounded-full" aria-hidden title="Needs reconnect" />
+                    <span className="w-2 h-2 bg-amber-500 rounded-full" aria-hidden title={__('Needs reconnect', 'digispot-ai')} />
                   )}
                 </span>
               </button>
@@ -252,6 +268,7 @@ const GoogleServices: React.FC = () => {
       <div id={panelId} role="tabpanel" aria-labelledby={`google-tab-${activeTab}`}>
         {activeTab === 'search-console' && <SearchConsoleTab />}
         {activeTab === 'analytics' && <AnalyticsTab />}
+        {activeTab === 'pages' && <PagesPerformanceTab />}
         {/* Business Profile panel intentionally not rendered — see GOOGLE_TABS above. */}
 
         {activeTab === 'pagespeed' && (

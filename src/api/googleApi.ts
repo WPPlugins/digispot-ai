@@ -1,5 +1,6 @@
-import type { TimePeriod } from '../components/TimePeriodSelector';
+import type { TimePeriod } from '../lib/period';
 import { apiJson } from './getApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 const API_PATH = '/google';
 export interface ConnectionStatus {
@@ -91,8 +92,8 @@ export function emptyGscSummary(): GscSummaryResponse {
     is_partial: true,
     sync_progress: 0,
     data_quality: {
-      label: 'No data yet',
-      description: 'Search Console is connected — metrics will appear after the first sync.',
+      label: __('No data yet', 'digispot-ai'),
+      description: __('Search Console is connected — metrics will appear after the first sync.', 'digispot-ai'),
       color: 'gray',
       icon: 'database',
     },
@@ -147,8 +148,8 @@ export function normalizeGscSummaryResponse(data: unknown): GscSummaryResponse {
     is_partial: Boolean(raw.is_partial ?? num(summary.total_pages) === 0),
     sync_progress: num(raw.sync_progress) || (num(summary.total_pages) === 0 ? 0 : 100),
     data_quality: (raw.data_quality as GscSummaryResponse['data_quality']) ?? {
-      label: 'Live',
-      description: 'From synced page metrics',
+      label: __('Live', 'digispot-ai'),
+      description: __('From synced page metrics', 'digispot-ai'),
       color: 'blue',
       icon: 'zap',
     },
@@ -178,13 +179,13 @@ export function normalizeGscSummaryResponse(data: unknown): GscSummaryResponse {
 // ---------------------------------------------------------------------------
 
 export const GOOGLE_SERVICE_LABELS: Record<string, string> = {
-  gsc: 'Search Console',
-  analytics: 'Google Analytics',
-  gbp: 'Business Profile',
+  gsc: __('Search Console', 'digispot-ai'),
+  analytics: __('Google Analytics', 'digispot-ai'),
+  gbp: __('Business Profile', 'digispot-ai'),
 };
 
 export function getGoogleServiceLabel(service: string): string {
-  return GOOGLE_SERVICE_LABELS[service] ?? 'Google service';
+  return GOOGLE_SERVICE_LABELS[service] ?? __('Google service', 'digispot-ai');
 }
 
 /** Map API / OAuth errors to plain language for site owners (not developers). */
@@ -192,58 +193,66 @@ export function toUserOAuthMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
 
   if (/client id not configured/i.test(raw)) {
-    return 'Connect is temporarily unavailable. Please try again in a few minutes.';
+    return __('Connect is temporarily unavailable. Please try again in a few minutes.', 'digispot-ai');
   }
   if (/invalid.*nonce|invalid_state|invalid or expired/i.test(raw)) {
-    return 'This sign-in link expired or was already used. Click Connect again to start a fresh sign-in.';
+    return __('This sign-in link expired or was already used. Click Connect again to start a fresh sign-in.', 'digispot-ai');
   }
   if (/could not reach the oauth proxy|proxy_unreachable/i.test(raw)) {
-    return 'Connect is temporarily unavailable. Please try again in a few minutes.';
+    return __('Connect is temporarily unavailable. Please try again in a few minutes.', 'digispot-ai');
   }
   if (/invalid_grant|authorization code|code was already redeemed/i.test(raw)) {
-    return 'The Google sign-in code expired or was already used. Click Connect again to start a fresh sign-in.';
+    return __('The Google sign-in code expired or was already used. Click Connect again to start a fresh sign-in.', 'digispot-ai');
   }
   if (/redirect_uri_mismatch/i.test(raw)) {
-    return 'Google sign-in configuration issue. Please contact support.';
+    return __('Google sign-in configuration issue. Please contact support.', 'digispot-ai');
   }
   if (/access_denied|cancelled|canceled/i.test(raw)) {
-    return 'Google sign-in was cancelled. You can connect anytime from the Performance page.';
+    return __('Google sign-in was cancelled. You can connect anytime from the Performance page.', 'digispot-ai');
   }
   if (/network|fetch|failed to fetch/i.test(raw)) {
-    return 'Could not reach the server. Check your connection and try again.';
+    return __('Could not reach the server. Check your connection and try again.', 'digispot-ai');
   }
   if (/rest_cookie_invalid_nonce|cookie check failed/i.test(raw)) {
-    return 'Your WordPress session expired during sign-in. Reload the admin page, then click Connect again.';
+    return __('Your WordPress session expired during sign-in. Reload the admin page, then click Connect again.', 'digispot-ai');
   }
   if (/rest_forbidden|sorry, you are not allowed/i.test(raw)) {
-    return 'Your account does not have permission to connect Google services. Sign in as a WordPress administrator and try again.';
+    return __('Your account does not have permission to connect Google services. Sign in as a WordPress administrator and try again.', 'digispot-ai');
   }
   if (/unexpected token|is not valid json|unexpected page instead of data|web page instead of data/i.test(raw)) {
-    return 'The server returned an error page instead of Google data. Refresh the WordPress admin, then click Connect again.';
+    return __('The server returned an error page instead of Google data. Refresh the WordPress admin, then click Connect again.', 'digispot-ai');
   }
   if (raw.trim() && !/^oauth callback failed$/i.test(raw.trim())) {
     return raw.trim();
   }
 
-  return 'Something went wrong while connecting to Google. Please try again from the Performance page.';
+  return __('Something went wrong while connecting to Google. Please try again from the Performance page.', 'digispot-ai');
+}
+
+/**
+ * True when Google refused the stored credentials (expired or revoked token,
+ * invalid_grant, 401 UNAUTHENTICATED). The fix is always to reconnect.
+ */
+export function isGoogleAuthExpired(message: string | null | undefined): boolean {
+  return /invalid authentication credentials|invalid_grant|token has been expired or revoked|UNAUTHENTICATED|\b401\b|access token (?:is )?(?:expired|invalid)/i.test(message || '');
 }
 
 /** Load errors on an already-connected Analytics tab — not a reconnect prompt. */
 export function toUserDataLoadMessage(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error ?? '');
   if (/unexpected token|is not valid json|web page instead of data|error page instead of/i.test(raw)) {
-    return 'Analytics numbers could not be loaded. Click Sync, or refresh this page.';
+    return __('Analytics numbers could not be loaded. Click Sync, or refresh this page.', 'digispot-ai');
   }
   if (/no route was found matching|rest_no_route/i.test(raw)) {
-    return 'Google services data is initializing. Please refresh the admin page.';
+    return __('Google services data is initializing. Please refresh the admin page.', 'digispot-ai');
   }
   if (/network|fetch|failed to fetch/i.test(raw)) {
-    return 'Could not reach the server. Check your connection and try again.';
+    return __('Could not reach the server. Check your connection and try again.', 'digispot-ai');
   }
   if (raw.trim()) {
     return raw.trim();
   }
-  return 'Analytics numbers could not be loaded. Click Sync, or refresh this page.';
+  return __('Analytics numbers could not be loaded. Click Sync, or refresh this page.', 'digispot-ai');
 }
 
 /** Google redirects with ?error= when the user denies consent or auth fails. */
@@ -253,18 +262,18 @@ export function noticeFromGoogleOAuthError(
 ): { title: string; message: string } {
   if (errorCode === 'access_denied') {
     return {
-      title: 'Google sign-in cancelled',
+      title: __('Google sign-in cancelled', 'digispot-ai'),
       message:
-        'You chose not to grant access. Digispot can still audit your site — connect Google later from Performance when you want traffic data.',
+        __('You chose not to grant access. Digispot can still audit your site — connect Google later from Performance when you want traffic data.', 'digispot-ai'),
     };
   }
 
   const detail = errorDescription?.replace(/\+/g, ' ').trim();
   return {
-    title: 'Google sign-in failed',
+    title: __('Google sign-in failed', 'digispot-ai'),
     message: detail
-      ? `${detail.charAt(0).toUpperCase()}${detail.slice(1)}. Try connecting again from the Performance page.`
-      : 'Google could not complete sign-in. Try connecting again from the Performance page.',
+      ? sprintf(_x('%s. Try connecting again from the Performance page.', '%s: error detail from Google', 'digispot-ai'), detail.charAt(0).toUpperCase() + detail.slice(1))
+      : __('Google could not complete sign-in. Try connecting again from the Performance page.', 'digispot-ai'),
   };
 }
 
@@ -272,7 +281,7 @@ export function noticeFromGoogleOAuthError(
 export async function getAuthUrl(service: 'gsc' | 'analytics' | 'gbp'): Promise<string> {
   const data = await apiJson<{ auth_url?: string }>(`${API_PATH}/auth-url/${service}`);
   if (!data.auth_url) {
-    throw new Error('Connect is temporarily unavailable. Please try again in a few minutes.');
+    throw new Error(__('Connect is temporarily unavailable. Please try again in a few minutes.', 'digispot-ai'));
   }
   return data.auth_url;
 }
@@ -313,6 +322,8 @@ export async function disconnectService(service: 'gsc' | 'analytics' | 'gbp'): P
 export interface GscPropertiesResponse {
   properties: GSCProperty[];
   unmatched_count: number;
+  /** This site's properties the account added but never verified (Google answers 403 for their data). */
+  unverified: string[];
   site_host: string;
   selected_property: string;
 }
@@ -321,12 +332,14 @@ export async function getGSCProperties(): Promise<GscPropertiesResponse> {
   const data = await apiJson<{
     properties?: GSCProperty[];
     unmatched_count?: number;
+    unverified?: string[];
     site_host?: string;
     selected_property?: string;
   }>(`${API_PATH}/gsc/properties`);
   return {
     properties: data.properties || [],
     unmatched_count: data.unmatched_count || 0,
+    unverified: data.unverified || [],
     site_host: data.site_host || '',
     selected_property: data.selected_property || '',
   };
@@ -435,7 +448,7 @@ export interface AnalyticsInsights {
   trend: Array<{ metric_date: string; users: number; sessions: number; pageviews: number }>;
 }
 
-export async function getAnalyticsInsights(window: '7d' | '14d' | '30d' | '90d' = '7d'): Promise<AnalyticsInsights> {
+export async function getAnalyticsInsights(window: TimePeriod = '7d'): Promise<AnalyticsInsights> {
   try {
     return await apiJson<AnalyticsInsights>(`${API_PATH}/analytics/insights?window=${window}`);
   } catch (error) {
@@ -521,9 +534,14 @@ export interface PageMetrics {
 export interface TopPage {
   post_id: number;
   url: string;
-  gsc_clicks_7d: number;
-  gsc_position_7d: number;
-  ga4_sessions_7d: number;
+  /** GET /google/top-pages: Search Console totals for the window. */
+  clicks?: number;
+  impressions?: number;
+  position?: number;
+  /** Legacy page-metrics shape (TopPagesTable). */
+  gsc_clicks_7d?: number;
+  gsc_position_7d?: number;
+  ga4_sessions_7d?: number;
 }
 
 export interface SiteSummary {
@@ -633,7 +651,7 @@ export interface GSCSummaryWithDeltas {
   synced_at?: string | null;
 }
 
-export async function getGSCSummary(window: '7d' | '14d' | '30d' | '90d' = '30d'): Promise<GSCSummaryWithDeltas> {
+export async function getGSCSummary(window: TimePeriod = '30d'): Promise<GSCSummaryWithDeltas> {
   return apiJson<GSCSummaryWithDeltas>(`${API_PATH}/gsc/summary?window=${window}`);
 }
 
@@ -772,14 +790,14 @@ export async function getGSCTopKeywords(window: '7d' = '7d', limit: number = 20)
 /**
  * Get device breakdown (mobile, desktop, tablet)
  */
-export async function getGSCDeviceBreakdown(window: '7d' | '14d' | '30d' | '90d' = '7d'): Promise<GSCDeviceBreakdownResponse> {
+export async function getGSCDeviceBreakdown(window: TimePeriod = '7d'): Promise<GSCDeviceBreakdownResponse> {
   return apiJson<GSCDeviceBreakdownResponse>(`${API_PATH}/gsc/device-breakdown?window=${window}`);
 }
 
 /**
  * Get country performance stats
  */
-export async function getGSCCountryStats(window: '7d' | '14d' | '30d' | '90d' = '7d', limit: number = 10): Promise<GSCCountryStatsResponse> {
+export async function getGSCCountryStats(window: TimePeriod = '7d', limit: number = 10): Promise<GSCCountryStatsResponse> {
   return apiJson<GSCCountryStatsResponse>(`${API_PATH}/gsc/country-stats?window=${window}&limit=${limit}`);
 }
 
@@ -923,7 +941,7 @@ export async function getGSCIndexCoverage(): Promise<IndexCoverageResponse> {
  * Returns cached data when available for instant loading (90d always computes
  * live — page_metrics_ext isn't cache-backed, see class-rest-api.php)
  */
-export async function getGscSummary(period: '7d' | '14d' | '30d' | '90d' = '7d'): Promise<GscSummaryResponse> {
+export async function getGscSummary(period: TimePeriod = '7d'): Promise<GscSummaryResponse> {
   const data = await apiJson<GscSummaryResponse>(`${API_PATH}/summary?period=${period}&window=${period}`);
   return normalizeGscSummaryResponse(data);
 }
@@ -948,6 +966,8 @@ export interface PageSpeedSnapshot {
   configured?: boolean;
   cached?: boolean;
   fetched_at?: string | null;
+  /** Set when PageSpeed didn't answer and this is the last good measurement (the failure reason). */
+  stale?: string | null;
   url?: string;
   strategy?: 'mobile' | 'desktop' | string;
   performance_score?: number | null;
@@ -1028,4 +1048,291 @@ export async function clearStuckSyncJobs(): Promise<{
     method: 'POST',
     body: JSON.stringify({}),
   });
+}
+
+// ===================================================================
+// SEO Insights: opportunity score + keyword cannibalization (P3-01/02)
+// ===================================================================
+
+/** One striking-distance query with every input behind its score, so the UI can explain it. */
+export interface OpportunityScoreRow {
+  query: string;
+  post_id: number | null;
+  url: string;
+  title: string;
+  position: number;
+  position_prev: number | null;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  /** Monthly searches from Keyword Pulse; null = unknown (no exact dataset row or Digispot not connected). */
+  volume: number | null;
+  target_position: number;
+  expected_ctr: number;
+  potential_clicks: number;
+  score: number;
+  reasons: string[];
+}
+export interface OpportunityScoreResponse {
+  opportunities: OpportunityScoreRow[];
+  total: number;
+  window: string;
+}
+export interface CannibalizationPage {
+  post_id: number | null;
+  url: string;
+  title: string;
+  share: number;
+  position: number;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+}
+export interface CannibalizationRow {
+  query: string;
+  impressions: number;
+  severity: 'high' | 'medium';
+  resolved: boolean;
+  recommended_post_id: number | null;
+  pages: CannibalizationPage[];
+}
+export interface CannibalizationResponse {
+  queries: CannibalizationRow[];
+  total: number;
+}
+export interface PageCannibalizationResponse {
+  post_id: number;
+  competes: Array<{ query: string; severity: 'high' | 'medium'; impressions: number; keeper: CannibalizationPage | null }>;
+  total: number;
+}
+
+export async function getGSCOpportunityScore(limit: number = 20, window: TimePeriod = '30d'): Promise<OpportunityScoreResponse> {
+  return apiJson<OpportunityScoreResponse>(`${API_PATH}/gsc/insights/opportunity-score?limit=${limit}&window=${window}`);
+}
+export async function getGSCCannibalization(limit: number = 50, window: TimePeriod = '30d'): Promise<CannibalizationResponse> {
+  return apiJson<CannibalizationResponse>(`${API_PATH}/gsc/insights/cannibalization?limit=${limit}&window=${window}`);
+}
+export async function getGSCPageCannibalization(postId: number): Promise<PageCannibalizationResponse> {
+  return apiJson<PageCannibalizationResponse>(`${API_PATH}/gsc/insights/cannibalization/page/${postId}`);
+}
+
+// Content decay (P3-03)
+export interface DecayingPage {
+  post_id: number | null;
+  url: string;
+  title: string;
+  page_key: string;
+  clicks_prev: number;
+  clicks_now: number;
+  impressions_prev: number;
+  impressions_now: number;
+  position_prev: number | null;
+  position_now: number | null;
+  drop_pct: number;
+  last_modified: string | null;
+  days: number;
+  top_lost_queries: Array<{ query: string; impressions_prev: number; impressions_now: number; position_prev: number | null; position_now: number | null }>;
+}
+export interface DecayResponse {
+  pages: DecayingPage[];
+  total: number;
+}
+export async function getGSCDecay(limit: number = 20, window: TimePeriod = '30d'): Promise<DecayResponse> {
+  return apiJson<DecayResponse>(`${API_PATH}/gsc/insights/decay?limit=${limit}&window=${window}`);
+}
+
+// Index status via URL Inspection (P3-04)
+export type IndexBucket = 'indexed' | 'not_indexed' | 'excluded' | 'unknown';
+export interface IndexStatusRow {
+  post_id: number;
+  title: string;
+  url: string;
+  bucket: IndexBucket;
+  verdict: string;
+  coverage_state: string;
+  indexing_state: string;
+  robots_state: string;
+  page_fetch_state: string;
+  google_canonical: string;
+  user_canonical: string;
+  canonical_mismatch: boolean;
+  last_crawled_at: string | null;
+  inspected_at: string;
+  error: string;
+}
+export interface IndexStatusSummary {
+  connected: boolean;
+  published: number;
+  inspected: number;
+  not_inspected: number;
+  counts: Record<IndexBucket, number>;
+  quota: { used_today: number; budget: number; paused_until: string | null };
+}
+export async function getIndexStatusSummary(): Promise<IndexStatusSummary> {
+  return apiJson<IndexStatusSummary>(`${API_PATH}/gsc/index-status/summary`);
+}
+export async function getIndexStatusList(bucket: IndexBucket | '' = '', page = 1, perPage = 25): Promise<{ rows: IndexStatusRow[]; total: number }> {
+  return apiJson(`${API_PATH}/gsc/index-status?bucket=${bucket}&page=${page}&per_page=${perPage}`);
+}
+export async function getIndexStatusForPost(postId: number): Promise<{ status: IndexStatusRow | null }> {
+  return apiJson(`${API_PATH}/gsc/index-status/${postId}`);
+}
+export async function inspectPostIndex(postId: number): Promise<{ status: IndexStatusRow }> {
+  return apiJson(`${API_PATH}/gsc/index-status/inspect/${postId}`, { method: 'POST' });
+}
+
+/* ------------------------------------------------------------------
+ * Google Search status (public feed) + update impact + pages report
+ * ------------------------------------------------------------------ */
+
+export type IncidentKind = 'core_update' | 'spam_update' | 'ranking_update' | 'disruption' | 'other';
+
+export interface ImpactSide {
+  from: string;
+  to: string;
+  days: number;
+  clicks_per_day: number;
+  impressions_per_day: number;
+  ctr: number;
+  position: number;
+}
+
+export interface IncidentImpact {
+  status: 'ok' | 'too_early' | 'no_data';
+  days_until?: number;
+  ongoing: boolean;
+  pre?: ImpactSide;
+  post?: ImpactSide;
+  change?: { clicks_pct: number | null; impressions_pct: number | null; ctr_pts: number; position_delta: number };
+}
+
+export interface GoogleIncident {
+  id: string;
+  kind: IncidentKind;
+  title: string;
+  service: string;
+  severity: string;
+  status_impact: string;
+  status: string;
+  summary: string;
+  begin_at: string;
+  end_at: string | null;
+  begin_date: string;
+  end_date: string | null;
+  ongoing: boolean;
+  url: string;
+  updates: { when: string; status: string; text: string }[];
+  impact?: IncidentImpact | null;
+}
+
+export interface GoogleIncidentsResponse {
+  incidents: GoogleIncident[];
+  active: GoogleIncident[];
+  window: string;
+  since: string;
+  gsc_connected: boolean;
+  fetch: { at?: string; status?: string; count?: number; error?: string; next_run?: number | null };
+}
+
+export interface ImpactPage {
+  page_key: string;
+  post_id: number | null;
+  title: string;
+  url: string;
+  wp_matched: boolean;
+  clicks_before: number;
+  clicks_after: number;
+  delta: number;
+  position_before: number | null;
+  position_after: number | null;
+  score: number | null;
+  grade: string | null;
+  critical_issues: number | null;
+}
+
+export interface IncidentImpactResponse {
+  connected: boolean;
+  incident: GoogleIncident;
+  impact?: IncidentImpact | null;
+  pages?: { losers: ImpactPage[]; winners: ImpactPage[] };
+  coverage_through?: string | null;
+}
+
+export async function getGoogleIncidents(window: TimePeriod = '90d'): Promise<GoogleIncidentsResponse> {
+  return apiJson<GoogleIncidentsResponse>(`${API_PATH}/incidents?window=${window}`);
+}
+
+export async function refreshGoogleIncidents(): Promise<GoogleIncidentsResponse> {
+  return apiJson<GoogleIncidentsResponse>(`${API_PATH}/incidents/refresh`, { method: 'POST' });
+}
+
+export async function getIncidentImpact(id: string): Promise<IncidentImpactResponse> {
+  return apiJson<IncidentImpactResponse>(`${API_PATH}/incidents/${encodeURIComponent(id)}/impact`);
+}
+
+export type PagesInsight = 'all' | 'traffic_low_score' | 'low_ctr' | 'near_page_one';
+
+export type PagesPerformanceOrderBy = 'clicks' | 'impressions' | 'ctr' | 'position' | 'sessions' | 'score';
+
+export interface PagePerformanceRow {
+  page_key: string;
+  post_id: number | null;
+  title: string;
+  url: string;
+  wp_matched: boolean;
+  clicks: number;
+  impressions: number;
+  ctr: number;
+  position: number;
+  sessions: number | null;
+  engagement_rate: number | null;
+  avg_engagement_sec: number | null;
+  score: number | null;
+  grade: string | null;
+  critical_issues: number | null;
+}
+
+export interface PagesPerformanceResponse {
+  window: string;
+  days: number;
+  total: number;
+  page: number;
+  per_page: number;
+  rows: PagePerformanceRow[];
+  coverage_through: string | null;
+  ga4_connected: boolean;
+  gsc_connected: boolean;
+}
+
+export async function getPagesPerformance(params: {
+  window: TimePeriod;
+  orderby: PagesPerformanceOrderBy;
+  order: 'asc' | 'desc';
+  page: number;
+  perPage: number;
+  search: string;
+  insight: PagesInsight;
+}): Promise<PagesPerformanceResponse> {
+  const q = new URLSearchParams({
+    window: params.window,
+    orderby: params.orderby,
+    order: params.order,
+    page: String(params.page),
+    per_page: String(params.perPage),
+    search: params.search,
+    insight: params.insight,
+  });
+  return apiJson<PagesPerformanceResponse>(`${API_PATH}/pages-performance?${q.toString()}`);
+}
+
+/** GET /google/sync-history — paged sync job log (optionally one service). */
+export function getSyncHistory<T = unknown>(params: { page: number; per_page: number; service?: string }): Promise<T> {
+  const q = new URLSearchParams({ page: String(params.page), per_page: String(params.per_page) });
+  if (params.service) q.set('service', params.service);
+  return apiJson<T>(`/google/sync-history?${q.toString()}`);
+}
+
+/** GET /google-services/gsc/insights — the Search Console insights summary for a window. */
+export function getGscSummaryInsights<T = unknown>(window: string): Promise<T> {
+  return apiJson<T>(`/google-services/gsc/insights?window=${encodeURIComponent(window)}`, {}, __('Failed to fetch insights', 'digispot-ai'));
 }

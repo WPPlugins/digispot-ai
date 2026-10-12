@@ -8,6 +8,7 @@ import {
   SETUP_PANEL_HIDE_EVENT,
   type OnboardingState,
 } from '../api/onboardingApi';
+import { __ } from '@wordpress/i18n';
 
 /**
  * First-run banner for the Setup Wizard.
@@ -61,11 +62,10 @@ export default function SetupWelcomeBanner() {
           </div>
           <div>
             <h2 className="text-base font-semibold text-gray-900 leading-snug">
-              Welcome to Digispot AI
+              {__('Welcome to Digispot AI', 'digispot-ai')}
             </h2>
             <p className="text-sm text-gray-600 mt-1 max-w-xl leading-relaxed">
-              Run the 5-minute setup wizard to import SEO data, queue your first audit, and
-              connect an AI provider for one-click fixes.
+              {__('Run the 5-minute setup wizard to import SEO data, queue your first audit, and connect an AI provider for one-click fixes.', 'digispot-ai')}
             </p>
           </div>
         </div>
@@ -75,28 +75,28 @@ export default function SetupWelcomeBanner() {
             className="inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-4 py-2 text-sm font-semibold text-white hover:bg-brand-600 transition-colors"
           >
             <Sparkles size={16} />
-            Start setup wizard
+            {__('Start setup wizard', 'digispot-ai')}
           </Link>
           <button
             type="button"
             onClick={remindLater}
             className="rounded-md px-3 py-2 text-sm text-gray-500 hover:text-gray-800 hover:bg-gray-50 transition-colors"
           >
-            Remind later
+            {__('Remind later', 'digispot-ai')}
           </button>
           <button
             type="button"
             onClick={dontShowAgain}
             className="rounded-md px-3 py-2 text-sm text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition-colors"
           >
-            Don&apos;t show again
+            {__('Don\'t show again', 'digispot-ai')}
           </button>
           <button
             type="button"
             onClick={remindLater}
             className="p-2 rounded-md text-gray-400 hover:text-gray-600 hover:bg-gray-50 transition-colors"
-            aria-label="Dismiss welcome banner for now"
-            title="Remind later"
+            aria-label={__('Dismiss welcome banner for now', 'digispot-ai')}
+            title={__('Remind later', 'digispot-ai')}
           >
             <X size={18} />
           </button>

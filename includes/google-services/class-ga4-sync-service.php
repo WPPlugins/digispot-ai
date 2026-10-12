@@ -55,7 +55,7 @@ class Digispot_GA4_Sync_Service {
 
         if (!$this->property_id) {
             Digispot_Logger::error('GA4 Sync: No property selected');
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         Digispot_Logger::info('GA4 Sync: Property = ' . $this->property_id);
@@ -110,7 +110,7 @@ class Digispot_GA4_Sync_Service {
                 'body' => substr($body, 0, 500)
             ]);
             $this->log_api_call($request_body, $status_code, "HTTP $status_code: " . substr($body, 0, 200), false, $duration_ms);
-            return new WP_Error('api_error', "GA4 API returned status $status_code", ['body' => $body]);
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code */ __( 'GA4 API returned status %s', 'digispot-ai' ), $status_code ), ['body' => $body]);
         }
 
         $data = json_decode($body, true);
@@ -120,7 +120,7 @@ class Digispot_GA4_Sync_Service {
                 'error' => json_last_error_msg()
             ]);
             $this->log_api_call($request_body, $status_code, 'JSON decode error', false, $duration_ms);
-            return new WP_Error('json_error', 'Failed to parse GA4 API response');
+            return new WP_Error('json_error', __( 'Failed to parse GA4 API response', 'digispot-ai' ));
         }
 
         $row_count = isset($data['rows']) ? count($data['rows']) : 0;
@@ -253,7 +253,7 @@ class Digispot_GA4_Sync_Service {
         }
 
         if (!$this->property_id) {
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         $request_body = [
@@ -366,7 +366,7 @@ class Digispot_GA4_Sync_Service {
 
         if (!$this->property_id) {
             Digispot_Logger::error('GA4 Sync: No property selected');
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         $start_time = microtime(true);
@@ -412,7 +412,7 @@ class Digispot_GA4_Sync_Service {
                 'status_code' => $status_code
             ]);
             $this->log_api_call($request_body, $status_code, "HTTP $status_code", false, $duration_ms);
-            return new WP_Error('api_error', "GA4 API returned status $status_code");
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code */ __( 'GA4 API returned status %s', 'digispot-ai' ), $status_code ));
         }
 
         $data = json_decode($body, true);
@@ -420,7 +420,7 @@ class Digispot_GA4_Sync_Service {
         if (json_last_error() !== JSON_ERROR_NONE) {
             Digispot_Logger::error('GA4 Sync: 7d JSON decode failed');
             $this->log_api_call($request_body, $status_code, 'JSON decode error', false, $duration_ms);
-            return new WP_Error('json_error', 'Failed to parse GA4 API response');
+            return new WP_Error('json_error', __( 'Failed to parse GA4 API response', 'digispot-ai' ));
         }
 
         $row_count = isset($data['rows']) ? count($data['rows']) : 0;
@@ -616,7 +616,7 @@ class Digispot_GA4_Sync_Service {
 
         if (!$this->property_id) {
             Digispot_Logger::error('GA4 Sync: No property selected');
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         $start_time = microtime(true);
@@ -670,7 +670,7 @@ class Digispot_GA4_Sync_Service {
                 'status_code' => $status_code
             ]);
             $this->log_api_call($request_body, $status_code, "HTTP $status_code", false, $duration_ms);
-            return new WP_Error('api_error', "GA4 API returned status $status_code");
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code */ __( 'GA4 API returned status %s', 'digispot-ai' ), $status_code ));
         }
 
         $data = json_decode($body, true);
@@ -678,7 +678,7 @@ class Digispot_GA4_Sync_Service {
         if (json_last_error() !== JSON_ERROR_NONE) {
             Digispot_Logger::error('GA4 Sync: 14d JSON decode failed');
             $this->log_api_call($request_body, $status_code, 'JSON decode error', false, $duration_ms);
-            return new WP_Error('json_error', 'Failed to parse GA4 API response');
+            return new WP_Error('json_error', __( 'Failed to parse GA4 API response', 'digispot-ai' ));
         }
 
         $row_count = isset($data['rows']) ? count($data['rows']) : 0;
@@ -759,7 +759,7 @@ class Digispot_GA4_Sync_Service {
         }
 
         if (!$this->property_id) {
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         // Build dimension filters for specific URLs
@@ -858,7 +858,7 @@ class Digispot_GA4_Sync_Service {
                 'duration_ms' => $duration_ms
             ]);
 
-            return new WP_Error('rate_limited', 'Google Analytics API rate limit exceeded', ['status' => $status_code]);
+            return new WP_Error('rate_limited', __( 'Google Analytics API rate limit exceeded', 'digispot-ai' ), ['status' => $status_code]);
         }
 
         if ($status_code !== 200) {
@@ -878,7 +878,7 @@ class Digispot_GA4_Sync_Service {
                 'duration_ms' => $duration_ms
             ]);
 
-            return new WP_Error('api_error', "GA4 API returned status $status_code", ['status' => $status_code]);
+            return new WP_Error('api_error', sprintf( /* translators: %s: status code */ __( 'GA4 API returned status %s', 'digispot-ai' ), $status_code ), ['status' => $status_code]);
         }
 
         $data = json_decode($body, true);
@@ -897,7 +897,7 @@ class Digispot_GA4_Sync_Service {
                 'duration_ms' => $duration_ms
             ]);
 
-            return new WP_Error('json_error', 'Failed to parse GA4 API response');
+            return new WP_Error('json_error', __( 'Failed to parse GA4 API response', 'digispot-ai' ));
         }
 
         $rows_received = isset($data['rows']) ? count($data['rows']) : 0;
@@ -964,7 +964,7 @@ class Digispot_GA4_Sync_Service {
         }
 
         if (!$this->property_id) {
-            return new WP_Error('no_property', 'No GA4 property selected');
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
         }
 
         $end_date = gmdate('Y-m-d', strtotime('-1 day'));
@@ -1122,7 +1122,7 @@ class Digispot_GA4_Sync_Service {
 
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            `window` ENUM('7d', '14d', '30d', '90d') NOT NULL,
+            `window` ENUM('7d','14d','30d','90d') NOT NULL,
             country_rank TINYINT UNSIGNED NOT NULL COMMENT 'Rank 1-10, 11=Others',
             country_name VARCHAR(100) NOT NULL COMMENT 'Display name from GA4',
             users INT UNSIGNED DEFAULT 0,
@@ -1249,7 +1249,7 @@ class Digispot_GA4_Sync_Service {
 
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            `window` ENUM('7d', '14d', '30d', '90d') NOT NULL,
+            `window` ENUM('7d','14d','30d','90d') NOT NULL,
             device_category VARCHAR(20) NOT NULL COMMENT 'mobile, desktop, tablet',
             users INT UNSIGNED DEFAULT 0,
             sessions INT UNSIGNED DEFAULT 0,

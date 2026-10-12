@@ -67,8 +67,12 @@ abstract class Digispot_AI_Provider_Base implements Digispot_AI_Provider {
             }
 
             $msg  = $this->friendly_http_error( $code, $this->extract_error( $data ) ?: "HTTP {$code}" );
-            $last = new WP_Error( 'ai_api_error', $this->label() . ' error (' . $code . '): ' . $msg, array( 'status' => $code ) );
+            $last = new WP_Error( 'ai_api_error', sprintf( /* translators: 1: AI provider name, 2: HTTP status code, 3: provider error message */ __( '%1$s error (%2$s): %3$s', 'digispot-ai' ), $this->label(), $code, $msg ), array( 'status' => $code ) );
             if ( 429 !== $code && $code < 500 ) {
+                break;
+            }
+            // "insufficient_quota" / billing 429s never clear in a second; retrying only doubles the wait.
+            if ( 429 === $code && preg_match( '/insufficient_quota|quota exceeded|billing|exceeded your current quota/i', (string) $msg ) ) {
                 break;
             }
         }

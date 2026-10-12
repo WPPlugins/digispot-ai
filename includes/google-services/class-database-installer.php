@@ -25,7 +25,7 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-logger.php';
 
 class Digispot_Google_Services_Database {
 
-    const DB_VERSION = '3.0.0'; // Pre-release. Raw daily grain (gsc_daily/ga4_daily/gsc_query_daily) replaces the window-scoped tables.
+    const DB_VERSION = '3.2.0'; // 3.0.0 raw daily grain; 3.1.0 adds google_incidents (Search status feed); 3.2.0 adds tracked keywords + their daily history.
 
     /**
      * Install all tables
@@ -40,6 +40,8 @@ class Digispot_Google_Services_Database {
         $this->create_gsc_daily_table($charset_collate);
         $this->create_ga4_daily_table($charset_collate);
         $this->create_gsc_query_daily_table($charset_collate);
+        $this->create_google_incidents_table($charset_collate);
+        $this->create_tracked_keywords_tables($charset_collate);
 
         $this->create_page_metrics_table($charset_collate);
         $this->create_business_metrics_table($charset_collate);
@@ -50,6 +52,18 @@ class Digispot_Google_Services_Database {
         $this->create_api_log_table($charset_collate);
         $this->schedule_cleanup_jobs();
 
+        // Stamp the version only when the tables really exist, so a failed
+        // create is retried on the next load instead of being skipped for good.
+        $missing = array_filter(
+            array('digispot_gsc_daily', 'digispot_gsc_query_daily', 'digispot_page_metrics', 'digispot_business_metrics'),
+            static function ($t) use ($wpdb) {
+                return !Digispot_Database_Helper::table_exists($wpdb->prefix . $t);
+            }
+        );
+        if ($missing) {
+            Digispot_Logger::error('Google services tables missing after install', array('tables' => array_values($missing)));
+            return;
+        }
         update_option('digispot_google_services_db_version', self::DB_VERSION);
 
         Digispot_Logger::info('Database tables created successfully');
@@ -126,7 +140,7 @@ class Digispot_Google_Services_Database {
             KEY idx_last_updated (last_updated)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -179,7 +193,7 @@ class Digispot_Google_Services_Database {
             KEY idx_last_updated (last_updated)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -207,7 +221,7 @@ class Digispot_Google_Services_Database {
             KEY idx_page_id (page_metric_id)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -219,9 +233,9 @@ class Digispot_Google_Services_Database {
 
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            job_type ENUM('gsc', 'ga4', 'gbp', 'full', 'manual') NOT NULL,
-            window_type ENUM('today', '7d', '30d', '90d', 'snapshot', 'today_and_7d') NOT NULL,
-            status ENUM('pending', 'running', 'completed', 'failed') DEFAULT 'pending',
+            job_type ENUM('gsc','ga4','gbp','full','manual') NOT NULL,
+            window_type ENUM('today','7d','30d','90d','snapshot','today_and_7d') NOT NULL,
+            status ENUM('pending','running','completed','failed') DEFAULT 'pending',
             target_urls JSON NULL COMMENT 'Array of URLs to sync, or null for all',
             processed SMALLINT UNSIGNED DEFAULT 0,
             total SMALLINT UNSIGNED DEFAULT 0,
@@ -241,7 +255,7 @@ class Digispot_Google_Services_Database {
             KEY idx_paused (paused_at)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -254,7 +268,7 @@ class Digispot_Google_Services_Database {
 
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            time_window ENUM('7d', '14d', '30d') NOT NULL,
+            time_window ENUM('7d','14d','30d') NOT NULL,
             metric_date DATE NOT NULL COMMENT 'Calculation base date',
             gsc_total_clicks INT UNSIGNED DEFAULT 0,
             gsc_total_impressions INT UNSIGNED DEFAULT 0,
@@ -283,7 +297,7 @@ class Digispot_Google_Services_Database {
             KEY idx_partial (is_partial)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -297,7 +311,7 @@ class Digispot_Google_Services_Database {
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
             page_metric_id BIGINT UNSIGNED NOT NULL,
-            time_window ENUM('7d', '14d', '30d') NOT NULL,
+            time_window ENUM('7d','14d','30d') NOT NULL,
             metric_date DATE NOT NULL,
             post_id BIGINT UNSIGNED NULL,
             url VARCHAR(500),
@@ -317,7 +331,7 @@ class Digispot_Google_Services_Database {
             KEY idx_expires (expires_at)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -330,7 +344,7 @@ class Digispot_Google_Services_Database {
 
         $sql = "CREATE TABLE $table (
             id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
-            service ENUM('gsc', 'ga4', 'gbp') NOT NULL,
+            service ENUM('gsc','ga4','gbp') NOT NULL,
             endpoint VARCHAR(200) NOT NULL COMMENT 'API endpoint called',
             method VARCHAR(10) DEFAULT 'POST',
             request_params JSON NULL COMMENT 'Request body/parameters',
@@ -351,7 +365,7 @@ class Digispot_Google_Services_Database {
             KEY idx_success (is_success)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     /**
@@ -393,7 +407,7 @@ class Digispot_Google_Services_Database {
             KEY idx_device (device)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     private function create_ga4_daily_table($charset_collate) {
@@ -426,7 +440,7 @@ class Digispot_Google_Services_Database {
             KEY idx_device (device)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
     }
 
     private function create_gsc_query_daily_table($charset_collate) {
@@ -457,7 +471,81 @@ class Digispot_Google_Services_Database {
             KEY idx_page (page_key)
         ) $charset_collate ENGINE=InnoDB;";
 
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
+    }
+
+    private function create_google_incidents_table($charset_collate) {
+        global $wpdb;
+        $table = $wpdb->prefix . 'digispot_google_incidents';
+
+        // Google Search status feed (status.search.google.com), public data.
+        // One row per incident, upserted by Google's id. begin_date and end_date
+        // are Search Console reporting days (America Los_Angeles) so the chart
+        // overlay lines up with gsc_daily rows.
+        $sql = "CREATE TABLE $table (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            incident_id VARCHAR(40) NOT NULL,
+            incident_number VARCHAR(32) NOT NULL DEFAULT '',
+            kind VARCHAR(20) NOT NULL DEFAULT 'other',
+            service_key VARCHAR(40) NOT NULL DEFAULT '',
+            service_name VARCHAR(60) NOT NULL DEFAULT '',
+            title VARCHAR(255) NOT NULL DEFAULT '',
+            severity VARCHAR(10) NOT NULL DEFAULT '',
+            status_impact VARCHAR(40) NOT NULL DEFAULT '',
+            latest_status VARCHAR(40) NOT NULL DEFAULT '',
+            latest_text TEXT NULL,
+            begin_at DATETIME NOT NULL,
+            end_at DATETIME NULL,
+            begin_date DATE NOT NULL,
+            end_date DATE NULL,
+            modified_at DATETIME NULL,
+            uri VARCHAR(120) NOT NULL DEFAULT '',
+            updates LONGTEXT NULL,
+            affected_products TEXT NULL,
+            fetched_at DATETIME NOT NULL,
+            PRIMARY KEY (id),
+            UNIQUE KEY idx_incident (incident_id),
+            KEY idx_begin (begin_date),
+            KEY idx_end (end_date),
+            KEY idx_kind (kind)
+        ) $charset_collate ENGINE=InnoDB;";
+
+        Digispot_Database_Helper::delta($sql);
+    }
+
+    /**
+     * Keywords the owner chose to watch, and a long daily history for them only.
+     *
+     * The query grain above is pruned at 60 days, so a tracked keyword keeps its
+     * own rolled-up history (all devices summed, busiest page kept) filled after
+     * each Search Console sync by Digispot_Tracked_Keywords::rollup().
+     */
+    private function create_tracked_keywords_tables($charset_collate) {
+        global $wpdb;
+
+        dbDelta("CREATE TABLE {$wpdb->prefix}digispot_tracked_keywords (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            keyword VARCHAR(191) NOT NULL,
+            keyword_hash CHAR(32) NOT NULL,
+            post_id BIGINT UNSIGNED NULL,
+            source VARCHAR(20) NOT NULL DEFAULT 'manual',
+            created_by BIGINT UNSIGNED NOT NULL DEFAULT 0,
+            created_at DATETIME NOT NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY keyword_hash (keyword_hash),
+            KEY keyword (keyword)
+        ) $charset_collate;");
+
+        dbDelta("CREATE TABLE {$wpdb->prefix}digispot_tracked_keyword_daily (
+            keyword_id BIGINT UNSIGNED NOT NULL,
+            metric_date DATE NOT NULL,
+            clicks INT UNSIGNED NOT NULL DEFAULT 0,
+            impressions INT UNSIGNED NOT NULL DEFAULT 0,
+            position_sum DECIMAL(16,4) NOT NULL DEFAULT 0,
+            top_page_key VARCHAR(190) NOT NULL DEFAULT '',
+            PRIMARY KEY  (keyword_id,metric_date),
+            KEY metric_date (metric_date)
+        ) $charset_collate;");
     }
 
     /**
@@ -498,11 +586,23 @@ class Digispot_Google_Services_Database {
             );
         }
 
+        // Incident history: long enough to explain any window the daily grain holds.
+        Digispot_Database_Helper::safe_query(
+            "DELETE FROM %i WHERE begin_at < DATE_SUB(UTC_TIMESTAMP(), INTERVAL 400 DAY)",
+            $wpdb->prefix . 'digispot_google_incidents'
+        );
+
         // Query grain is much wider per day and only feeds striking distance,
         // which is a recent-behaviour signal — prune it far harder.
         Digispot_Database_Helper::safe_query(
             "DELETE FROM %i WHERE metric_date < DATE_SUB(CURDATE(), INTERVAL 60 DAY)",
             $wpdb->prefix . 'digispot_gsc_query_daily'
+        );
+
+        // Tracked keywords keep a year of history (+ a buffer for year-on-year).
+        Digispot_Database_Helper::safe_query(
+            "DELETE FROM %i WHERE metric_date < DATE_SUB(CURDATE(), INTERVAL 400 DAY)",
+            $wpdb->prefix . 'digispot_tracked_keyword_daily'
         );
 
         // Delete completed/failed jobs older than 24 hours

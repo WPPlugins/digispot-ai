@@ -23,8 +23,8 @@ final class Digispot_Keyword_Matcher {
 
     /** Count keyword occurrences (boundary + simple inflection on last word). */
     public static function count( string $keyword, string $text ): int {
-        $keyword = trim( mb_strtolower( $keyword ) );
-        $text    = mb_strtolower( $text );
+        $keyword = trim( mb_strtolower( self::plain( $keyword ) ) );
+        $text    = mb_strtolower( self::plain( $text ) );
         if ( '' === $keyword || '' === $text ) {
             return 0;
         }
@@ -85,6 +85,18 @@ final class Digispot_Keyword_Matcher {
         }
         $parts = preg_split( '/\s+/u', $text, -1, PREG_SPLIT_NO_EMPTY );
         return is_array( $parts ) ? count( $parts ) : 0;
+    }
+
+    /**
+     * Text as a reader sees it. Rendered HTML keeps entities after tags are
+     * stripped (wptexturize prints ' as &#8217;, & as &amp;), and esc_attr'd
+     * values hold &#039;; a keyword typed with a plain apostrophe must still match.
+     */
+    private static function plain( string $s ): string {
+        if ( false !== strpos( $s, '&' ) ) {
+            $s = html_entity_decode( $s, ENT_QUOTES | ENT_HTML5, 'UTF-8' );
+        }
+        return str_replace( "\xC2\xA0", ' ', $s );
     }
 
     /** Tiny inflection tolerance on the final word (NOT a real stemmer). */

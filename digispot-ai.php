@@ -2,8 +2,8 @@
 /**
  * Plugin Name: Digispot AI
  * Description: SEO optimization powered by Digispot AI
- * Version: 1.0.0
- * Requires at least: 6.0
+ * Version: 1.0.1
+ * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Digispot AI
  * Author URI: https://digispot.ai
@@ -18,7 +18,7 @@ if (!defined('WPINC')) {
     die;
 }
 
-define('DIGISPOT_AI_VERSION', '1.0.0');
+define('DIGISPOT_AI_VERSION', '1.0.1');
 define('DIGISPOT_AI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DIGISPOT_AI_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -290,6 +290,35 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/google-oauth.php';
 // Shared module-enabled helper (must load before google-services/init.php).
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/module-helpers.php';
 
+// Translations for the admin app and editor bundles (entry + shared chunks).
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-script-translations.php';
+Digispot_Script_Translations::boot();
+
+// Front-end head output (title, description, canonical, robots, social cards).
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/titles-meta/init.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/frontend/class-head-context.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/frontend/class-head-manager.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/frontend/class-title-rewriter.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/compat/class-theme-compat.php';
+Digispot_Theme_Compat::init();
+
+// Page-cache purge after Digispot changes what visitors see.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/compat/class-cache-purger.php';
+Digispot_Cache_Purger::init();
+
+// Admin-bar SEO menu + noindex warning; Digispot capability group in Members / User Role Editor.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/frontend/class-admin-bar-notice.php';
+// Editor extras: primary category, keep-modified-date on save.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/editor/class-primary-term.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/editor/class-modified-date.php';
+// Crawl cleanup (module crawl_cleanup): junk-URL redirects, search guard, REST.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/technical/class-crawl-cleanup.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/technical/class-search-guard.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/technical/class-category-base.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/compat/class-plugin-compat.php';
+Digispot_Admin_Bar_Notice::init();
+Digispot_Plugin_Compat::init();
+
 // PageSpeed Insights key + limited runPagespeed client (audits + Performance tab).
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-pagespeed-insights.php';
 
@@ -303,11 +332,30 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/cloud/init.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/ai/class-ai-manager.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/ai/class-ai-settings-rest.php';
 
+// SEO change history + undo: records every SEO field change (editor, bulk, AI,
+// fix engine, importer, agents) before any feature below can write one.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-fix-log-recorder.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/fix-engine/class-fix-log-rest.php';
+Digispot_Fix_Log_Recorder::init();
+Digispot_Fix_Log_REST::init();
+
 // Load Module Registry (decomposes features into toggleable modules)
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/interface-module.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-module-base.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-access.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-client-ip.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-rest-batch.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-module-registry.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/modules.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/multilingual/interface-language-provider.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/multilingual/class-provider-polylang.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/multilingual/class-multilingual.php';
+
+// WP-CLI: `wp digispot …` (audit, meta, changes, sitemap, redirect, import).
+if ( defined( 'WP_CLI' ) && WP_CLI ) {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/cli/class-cli.php';
+    Digispot_CLI::register();
+}
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-modules-rest.php';
 
 // Telemetry consent UI + deactivation feedback modal (admin only).
@@ -352,6 +400,19 @@ add_action(
     15
 );
 
+// Page builder adapters (Elementor, Beaver Builder, and read-only
+// Bricks/Divi/WPBakery guidance) — the audit source, the fix executor and
+// the sitemap generator all dispatch through this registry. Not gated by
+// any module: builder detection/guidance always applies.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/builders/class-builder-registry.php';
+
+// In-builder SEO dock (Elementor/Beaver Builder only — read-only builders
+// have no editor_hooks()). Registers its own init@20 hook; safe to call
+// before the module registry boots below since it only checks
+// digispot_module_enabled() once init@20 actually fires.
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/builders/class-builder-panel.php';
+Digispot_Builder_Panel::boot();
+
 /**
  * Boot the module registry: let modules self-register, then start enabled ones.
  */
@@ -371,20 +432,84 @@ add_action( 'rest_api_init', 'digispot_register_modules_rest' );
 // Register AI provider settings REST endpoints.
 add_action( 'rest_api_init', 'digispot_register_ai_settings_rest' );
 
+// Head output REST: Theme & Cache settings, cache purge, optional headless head.
+add_action( 'rest_api_init', function () {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/frontend/class-head-endpoint.php';
+    Digispot_Head_Endpoint::register_routes();
+} );
+
+// Live-score preview REST: POST /seo-audit/preview (never writes analysis/issues/history).
+add_action( 'rest_api_init', function () {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-preview-endpoint.php';
+    Digispot_Preview_Endpoint::register_routes();
+} );
+
+// Content tab REST: overview, pages, terms, page facts, backfill.
+add_action( 'rest_api_init', function () {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/content/class-content-endpoint.php';
+    Digispot_Content_Endpoint::register_routes();
+} );
+
+// Audit packs, Site health and Site health alerts REST.
+add_action( 'rest_api_init', function () {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-audit-packs-endpoint.php';
+    Digispot_Audit_Packs_Endpoint::register_routes();
+} );
+
 // Register Migration REST endpoints.
 add_action( 'rest_api_init', function() {
     require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/api/class-migration-endpoints.php';
     $endpoints = new Digispot_Migration_Endpoints();
     $endpoints->register_routes();
 } );
+
+// Detected import sources are cached for five minutes; any plugin (de)activation
+// changes what "active" means, so drop the cache then.
+function digispot_migration_invalidate_sources() {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/migration/class-migration-detector.php';
+    Digispot_Migration_Detector::invalidate();
+}
+add_action( 'activated_plugin', 'digispot_migration_invalidate_sources' );
+add_action( 'deactivated_plugin', 'digispot_migration_invalidate_sources' );
+
+// While another SEO plugin prints the SEO tags: one dismissible notice on the
+// Dashboard and Plugins screens that leads to the import.
+if ( is_admin() ) {
+    require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/migration/class-migration-notice.php';
+    Digispot_Migration_Notice::register();
+}
+/** Bump when a site needs its tables/roles provisioned again (see digispot_ai_maybe_provision()). */
+define('DIGISPOT_AI_PROVISION_VERSION', 1);
+
 /**
  * Register activation hook
+ *
+ * @param bool $network_wide Network activation: every site is provisioned on
+ *                           its first load instead (digispot_ai_maybe_provision()).
  */
-function digispot_ai_activate() {
+function digispot_ai_activate($network_wide = false) {
+    digispot_ai_provision_site(true);
+
+    // Lifecycle telemetry. No-ops unless the site owner has explicitly opted in;
+    // a fresh install never has, so the first activation is silent by design.
+    if ( class_exists( 'Digispot_Telemetry' ) ) {
+        Digispot_Telemetry::track( 'plugin.activated' );
+    }
+}
+
+/**
+ * Create this site's tables, role and defaults. Idempotent (dbDelta).
+ *
+ * @param bool $activation Called from activation (lands the user on the dashboard after).
+ */
+function digispot_ai_provision_site($activation = false) {
     // Install SEO audit tables
     require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-database-installer.php';
     $installer = new Digispot_SEO_Database_Installer();
     $installer->create_tables();
+
+    // SEO change history table
+    Digispot_Fix_Log::create_table();
 
     // Create Google OAuth table
     $google_oauth = new Digispot_Google_OAuth();
@@ -395,7 +520,7 @@ function digispot_ai_activate() {
 
     // Run existing activation
     $plugin = new Digispot_AI();
-    $plugin->register_activation_hook();
+    $plugin->register_activation_hook($activation);
 
     // Provision the install identity now, so every later lifecycle event can be
     // correlated back to this activation. Digispot_Telemetry only ever READS the id —
@@ -409,13 +534,46 @@ function digispot_ai_activate() {
         }
     }
 
-    // Lifecycle telemetry. No-ops unless the site owner has explicitly opted in;
-    // a fresh install never has, so the first activation is silent by design.
-    if ( class_exists( 'Digispot_Telemetry' ) ) {
-        Digispot_Telemetry::track( 'plugin.activated' );
-    }
+    update_option('digispot_ai_provisioned', DIGISPOT_AI_PROVISION_VERSION, true);
 }
 register_activation_hook(__FILE__, 'digispot_ai_activate');
+
+/**
+ * Provision a site that was never activated on its own: a multisite subsite
+ * (network activation, or a site added later) or an install whose activation
+ * didn't run. One autoloaded option read per load once done.
+ */
+function digispot_ai_maybe_provision() {
+    if ( (int) get_option('digispot_ai_provisioned', 0) >= DIGISPOT_AI_PROVISION_VERSION ) {
+        return;
+    }
+    // One request does it; the others carry on.
+    if ( get_transient('digispot_ai_provisioning') ) {
+        return;
+    }
+    set_transient('digispot_ai_provisioning', 1, 5 * MINUTE_IN_SECONDS);
+    digispot_ai_provision_site(false);
+    delete_transient('digispot_ai_provisioning');
+}
+add_action('init', 'digispot_ai_maybe_provision', 1);
+
+/**
+ * A site added to a network where the plugin is network-active.
+ *
+ * @param WP_Site $site New site.
+ */
+function digispot_ai_provision_new_site($site) {
+    if ( ! function_exists('is_plugin_active_for_network') ) {
+        require_once ABSPATH . 'wp-admin/includes/plugin.php';
+    }
+    if ( ! is_plugin_active_for_network(plugin_basename(__FILE__)) ) {
+        return;
+    }
+    switch_to_blog((int) $site->blog_id);
+    digispot_ai_provision_site(false);
+    restore_current_blog();
+}
+add_action('wp_initialize_site', 'digispot_ai_provision_new_site', 20);
 
 /**
  * Register deactivation hook
@@ -423,6 +581,28 @@ register_activation_hook(__FILE__, 'digispot_ai_activate');
 function digispot_ai_deactivate() {
     // Deactivate Google Services module (preserves database)
     digispot_google_services_deactivate();
+
+    wp_clear_scheduled_hook( Digispot_Fix_Log::CRON_HOOK );
+    if ( class_exists( 'Digispot_Report_Email' ) ) {
+        Digispot_Report_Email::unschedule();
+    }
+    if ( class_exists( 'Digispot_Link_Health' ) ) {
+        Digispot_Link_Health::unschedule();
+    }
+    // Background jobs that reschedule themselves while the plugin runs.
+    if ( function_exists( 'digispot_crawl_log_clear_cron' ) ) {
+        digispot_crawl_log_clear_cron();
+    }
+    foreach ( array( 'digispot_process_seo_queue', 'digispot_site_audit_daily', 'digispot_indexnow_submit' ) as $digispot_hook ) {
+        wp_unschedule_hook( $digispot_hook );
+    }
+
+    // Prefix-free category rules must not outlive the plugin: WordPress
+    // rebuilds the stock rules on the next request.
+    $crawl_cleanup = get_option( 'digispot_crawl_cleanup' );
+    if ( is_array( $crawl_cleanup ) && ! empty( $crawl_cleanup['category_base'] ) ) {
+        delete_option( 'rewrite_rules' );
+    }
 
     // Lifecycle telemetry. The reason, when the user gave one, is stashed by the
     // deactivation feedback modal immediately before WordPress runs this hook.

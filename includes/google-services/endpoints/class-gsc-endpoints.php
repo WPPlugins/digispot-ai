@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
 }
 
 require_once plugin_dir_path(dirname(__FILE__)) . 'queries/class-gsc-query-helper.php';
+require_once plugin_dir_path(dirname(__FILE__)) . 'queries/class-pages-performance.php';
+require_once plugin_dir_path(dirname(__FILE__)) . 'class-google-incidents.php';
 
 class Digispot_GSC_Endpoints {
 
@@ -73,7 +75,7 @@ class Digispot_GSC_Endpoints {
             'args' => [
                 'window' => [
                     'default' => '7d',
-                    'enum' => ['7d', '14d', '30d', '90d']
+                    'type' => 'string', 'enum' => Digispot_Google_Window::keys()
                 ]
             ]
         ]);
@@ -86,7 +88,7 @@ class Digispot_GSC_Endpoints {
             'args' => [
                 'window' => [
                     'default' => '7d',
-                    'enum' => ['7d', '14d', '30d', '90d']
+                    'type' => 'string', 'enum' => Digispot_Google_Window::keys()
                 ],
                 'limit' => [
                     'default' => 10,
@@ -121,7 +123,7 @@ class Digispot_GSC_Endpoints {
                 'window' => [
                     'default' => '30d',
                     'validate_callback' => function($param) {
-                        return in_array($param, ['7d', '14d', '30d', '90d'], true);
+                        return Digispot_Google_Window::is_valid($param);
                     }
                 ],
 
@@ -143,12 +145,81 @@ class Digispot_GSC_Endpoints {
                 'window' => [
                     'default' => '30d',
                     'validate_callback' => function($param) {
-                        return in_array($param, ['7d', '14d', '30d', '90d'], true);
+                        return Digispot_Google_Window::is_valid($param);
                     }
                 ],
 
                 'limit' => [
                     'default' => 10,
+                    'validate_callback' => function($param) {
+                        return is_numeric($param) && $param > 0 && $param <= 50;
+                    }
+                ]
+            ]
+        ]);
+
+        // SEO INSIGHTS: Opportunity score — striking-distance queries ranked by clicks a realistic push would add
+        register_rest_route($this->namespace, '/google/gsc/insights/opportunity-score', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_opportunity_score'],
+            'permission_callback' => [$this, 'check_permission'],
+            'args' => [
+                'window' => [
+                    'default' => '30d',
+                    'validate_callback' => function($param) {
+                        return Digispot_Google_Window::is_valid($param);
+                    }
+                ],
+                'limit' => [
+                    'default' => 20,
+                    'validate_callback' => function($param) {
+                        return is_numeric($param) && $param > 0 && $param <= 100;
+                    }
+                ]
+            ]
+        ]);
+
+        // SEO INSIGHTS: Keyword cannibalization — queries split between two or more own pages
+        register_rest_route($this->namespace, '/google/gsc/insights/cannibalization', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_cannibalization'],
+            'permission_callback' => [$this, 'check_permission'],
+            'args' => [
+                'window' => [
+                    'default' => '30d',
+                    'validate_callback' => function($param) {
+                        return Digispot_Google_Window::is_valid($param);
+                    }
+                ],
+                'limit' => [
+                    'default' => 50,
+                    'validate_callback' => function($param) {
+                        return is_numeric($param) && $param > 0 && $param <= 100;
+                    }
+                ],
+                'include_resolved' => [ 'default' => false ],
+            ]
+        ]);
+        register_rest_route($this->namespace, '/google/gsc/insights/cannibalization/page/(?P<id>\d+)', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_page_cannibalization'],
+            'permission_callback' => [$this, 'check_permission'],
+        ]);
+
+        // SEO INSIGHTS: Content decay — pages losing ≥25 % of clicks vs the previous 28 days
+        register_rest_route($this->namespace, '/google/gsc/insights/decay', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_decay'],
+            'permission_callback' => [$this, 'check_permission'],
+            'args' => [
+                'window' => [
+                    'default' => '30d',
+                    'validate_callback' => function($param) {
+                        return Digispot_Google_Window::is_valid($param);
+                    }
+                ],
+                'limit' => [
+                    'default' => 20,
                     'validate_callback' => function($param) {
                         return is_numeric($param) && $param > 0 && $param <= 50;
                     }
@@ -165,7 +236,7 @@ class Digispot_GSC_Endpoints {
                 'window' => [
                     'default' => '30d',
                     'validate_callback' => function($param) {
-                        return in_array($param, ['7d', '14d', '30d', '90d'], true);
+                        return Digispot_Google_Window::is_valid($param);
                     }
                 ],
 
@@ -196,7 +267,7 @@ class Digispot_GSC_Endpoints {
                     'validate_callback' => function($param) {
                         // 'today' is not offered: GSC finalises data 2-3 days
                         // late, so a 1-day window always returns zeros.
-                        return in_array($param, ['7d', '14d', '30d', '90d'], true);
+                        return Digispot_Google_Window::is_valid($param);
                     }
                 ]
             ]
@@ -211,11 +282,125 @@ class Digispot_GSC_Endpoints {
                 'window' => [
                     'default' => '30d',
                     'validate_callback' => function($param) {
-                        return in_array($param, ['7d', '14d', '30d', '90d'], true);
+                        return Digispot_Google_Window::is_valid($param);
                     }
                 ]
             ]
         ]);
+
+        // Google Search status (public feed) + what each update did to this site.
+        register_rest_route($this->namespace, '/google/incidents', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_incidents'],
+            'permission_callback' => [$this, 'check_permission'],
+            'args' => [
+                'window' => Digispot_Google_Window::rest_arg('90d'),
+            ]
+        ]);
+
+        register_rest_route($this->namespace, '/google/incidents/refresh', [
+            'methods' => 'POST',
+            'callback' => [$this, 'refresh_incidents'],
+            'permission_callback' => array( 'Digispot_Role_Manager', 'rest_can_use_workspace' ),
+        ]);
+
+        register_rest_route($this->namespace, '/google/incidents/(?P<id>[A-Za-z0-9_-]{1,40})/impact', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_incident_impact'],
+            'permission_callback' => [$this, 'check_permission'],
+        ]);
+
+        // One table: SEO score + Search Console + Analytics per page.
+        register_rest_route($this->namespace, '/google/pages-performance', [
+            'methods' => 'GET',
+            'callback' => [$this, 'get_pages_performance'],
+            'permission_callback' => [$this, 'check_permission'],
+            'args' => [
+                'window' => Digispot_Google_Window::rest_arg('30d'),
+                'orderby' => ['default' => 'clicks', 'enum' => Digispot_Pages_Performance::ORDERBY],
+                'order' => ['default' => 'desc', 'enum' => ['asc', 'desc']],
+                'page' => ['default' => 1, 'type' => 'integer', 'minimum' => 1],
+                'per_page' => ['default' => 25, 'type' => 'integer', 'minimum' => 1, 'maximum' => 100],
+                'search' => ['default' => '', 'type' => 'string', 'sanitize_callback' => 'sanitize_text_field'],
+                'insight' => ['default' => 'all', 'type' => 'string', 'enum' => Digispot_Pages_Performance::INSIGHTS],
+            ]
+        ]);
+    }
+
+    /**
+     * GET /google/incidents?window=90d — incidents overlapping the window, the
+     * active ones, and (with Search Console) each one's impact summary.
+     */
+    public function get_incidents($request) {
+        return rest_ensure_response($this->incidents_payload($request->get_param('window') ?: '90d'));
+    }
+
+    private function incidents_payload($window) {
+        $days  = Digispot_Google_Window::days($window, 90);
+        $since = gmdate('Y-m-d', strtotime('-' . $days . ' days'));
+        $gsc   = digispot_google_services_is_gsc_connected();
+
+        $incidents = Digispot_Google_Incidents::list_since($since);
+        $active    = Digispot_Google_Incidents::active();
+        if ($gsc) {
+            foreach (array(&$incidents, &$active) as &$list) {
+                foreach ($list as &$incident) {
+                    $incident['impact'] = Digispot_Google_Incidents::impact_summary($incident);
+                }
+                unset($incident);
+            }
+            unset($list);
+        }
+
+        return array(
+            'incidents'     => $incidents,
+            'active'        => $active,
+            'window'        => $window,
+            'since'         => $since,
+            'gsc_connected' => $gsc,
+            'fetch'         => Digispot_Google_Incidents::status(),
+        );
+    }
+
+    /** POST /google/incidents/refresh — fetch the feed now (admins). */
+    public function refresh_incidents($request) {
+        $result = Digispot_Google_Incidents::sync();
+        if (is_wp_error($result)) {
+            return new WP_Error('feed_unavailable', $result->get_error_message(), array('status' => 502));
+        }
+        return rest_ensure_response($this->incidents_payload('90d'));
+    }
+
+    /** GET /google/incidents/{id}/impact — before/after totals plus losing and winning pages. */
+    public function get_incident_impact($request) {
+        $incident = Digispot_Google_Incidents::find((string) $request['id']);
+        if (!$incident) {
+            return new WP_Error('not_found', __('Unknown incident.', 'digispot-ai'), array('status' => 404));
+        }
+        if (!digispot_google_services_is_gsc_connected()) {
+            return rest_ensure_response(array('connected' => false, 'incident' => $incident));
+        }
+        return rest_ensure_response(array(
+            'connected' => true,
+            'incident'  => $incident,
+            'impact'    => Digispot_Google_Incidents::impact_summary($incident),
+            'pages'     => Digispot_Google_Incidents::impact_pages($incident),
+            'coverage_through' => (new Digispot_GSC_Daily_Query())->coverage_through(),
+        ));
+    }
+
+    /** GET /google/pages-performance — paged, sorted pages report for one window. */
+    public function get_pages_performance($request) {
+        $report = new Digispot_Pages_Performance();
+        return rest_ensure_response($report->get(
+            $request->get_param('window'),
+            $request->get_param('orderby'),
+            $request->get_param('order'),
+            $request->get_param('page'),
+            $request->get_param('per_page'),
+            $request->get_param('search'),
+            $request->get_param('insight')
+        ) + array('gsc_connected' => digispot_google_services_is_gsc_connected()));
     }
 
     /**
@@ -352,6 +537,48 @@ class Digispot_GSC_Endpoints {
      *
      * Returns pages with high impressions but low CTR (easy wins)
      */
+    /** GET /google/gsc/insights/opportunity-score?window=30d&limit=20 */
+    public function get_opportunity_score($request) {
+        $rows = $this->query_helper->get_opportunity_score((int) $request->get_param('limit'), $request->get_param('window') ?: '30d');
+        return rest_ensure_response([
+            'opportunities' => $rows,
+            'total' => count($rows),
+            'window' => $request->get_param('window') ?: '30d',
+        ]);
+    }
+
+    /** GET /google/gsc/insights/decay?window=30d&limit=20 */
+    public function get_decay($request) {
+        $rows = $this->query_helper->get_decaying_pages((int) $request->get_param('limit'), $request->get_param('window') ?: '30d');
+        return rest_ensure_response([
+            'pages' => $rows,
+            'total' => count($rows),
+        ]);
+    }
+
+    /** GET /google/gsc/insights/cannibalization?window=30d&limit=50 */
+    public function get_cannibalization($request) {
+        $rows = $this->query_helper->get_cannibalization(
+            (int) $request->get_param('limit'),
+            $request->get_param('window') ?: '30d',
+            rest_sanitize_boolean($request->get_param('include_resolved'))
+        );
+        return rest_ensure_response([
+            'queries' => $rows,
+            'total' => count($rows),
+        ]);
+    }
+
+    /** GET /google/gsc/insights/cannibalization/page/{id} — pairs where this page is the loser */
+    public function get_page_cannibalization($request) {
+        $rows = $this->query_helper->get_page_cannibalization((int) $request->get_param('id'));
+        return rest_ensure_response([
+            'post_id' => (int) $request->get_param('id'),
+            'competes' => $rows,
+            'total' => count($rows),
+        ]);
+    }
+
     public function get_low_hanging_fruit($request) {
         $limit = $request->get_param('limit');
 

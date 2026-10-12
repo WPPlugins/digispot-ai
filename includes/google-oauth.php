@@ -176,7 +176,7 @@ class Digispot_Google_OAuth {
                 : ' Ensure the OAuth proxy is running and reachable at ' . $public . '.';
             return new WP_Error(
                 'proxy_unreachable',
-                'Could not reach the OAuth proxy at ' . $url . '.' . $hint,
+                sprintf( /* translators: 1: url, 2: hint */ __( 'Could not reach the OAuth proxy at %1$s.%2$s', 'digispot-ai' ), $url, $hint ),
                 array('proxy_url' => $url, 'original' => $response->get_error_message())
             );
         }
@@ -278,7 +278,7 @@ class Digispot_Google_OAuth {
      */
     public function get_auth_url($service) {
         if (empty($this->oauth_proxy_url)) {
-            return new WP_Error('no_oauth_proxy', 'OAuth Proxy URL not configured');
+            return new WP_Error('no_oauth_proxy', __( 'OAuth Proxy URL not configured', 'digispot-ai' ));
         }
 
         $client_id = function_exists('digispot_ai_get_google_client_id')
@@ -288,11 +288,11 @@ class Digispot_Google_OAuth {
                 : get_option('digispot_google_client_id', defined('DIGISPOT_GOOGLE_CLIENT_ID_DEFAULT') ? DIGISPOT_GOOGLE_CLIENT_ID_DEFAULT : ''));
 
         if (empty($client_id)) {
-            return new WP_Error('missing_client_id', 'Google Client ID not configured');
+            return new WP_Error('missing_client_id', __( 'Google Client ID not configured', 'digispot-ai' ));
         }
 
         if (! in_array($service, array('gsc', 'analytics', 'gbp'), true)) {
-            return new WP_Error('invalid_service', 'Unknown Google service');
+            return new WP_Error('invalid_service', __( 'Unknown Google service', 'digispot-ai' ));
         }
 
         // openid+email on every service: lets the proxy read the connecting
@@ -360,7 +360,7 @@ class Digispot_Google_OAuth {
      */
     public function handle_callback($service, $code, $state) {
         if (! in_array($service, array('gsc', 'analytics', 'gbp'), true)) {
-            return new WP_Error('invalid_service', 'Unknown Google service');
+            return new WP_Error('invalid_service', __( 'Unknown Google service', 'digispot-ai' ));
         }
 
         // Decode and verify state
@@ -369,23 +369,23 @@ class Digispot_Google_OAuth {
             $parts = explode('|', $decoded);
 
             if (count($parts) !== 3) {
-                return new WP_Error('invalid_state', 'Invalid OAuth state format');
+                return new WP_Error('invalid_state', __( 'Invalid OAuth state format', 'digispot-ai' ));
             }
 
             list($callback_url, $nonce, $state_service) = $parts;
 
             // Verify service matches (timing-safe comparison)
             if (!hash_equals($state_service, $service)) {
-                return new WP_Error('invalid_state', 'Service mismatch in OAuth state');
+                return new WP_Error('invalid_state', __( 'Service mismatch in OAuth state', 'digispot-ai' ));
             }
 
             // Verify nonce against current user's session
             if (!wp_verify_nonce($nonce, 'digispot_google_oauth_' . $service)) {
-                return new WP_Error('invalid_state', 'Invalid or expired OAuth nonce');
+                return new WP_Error('invalid_state', __( 'Invalid or expired OAuth nonce', 'digispot-ai' ));
             }
 
         } catch (Exception $e) {
-            return new WP_Error('invalid_state', 'Failed to decode OAuth state');
+            return new WP_Error('invalid_state', __( 'Failed to decode OAuth state', 'digispot-ai' ));
         }
 
         // Call OAuth proxy to exchange code (multi-tenant shared proxy).
@@ -588,7 +588,7 @@ class Digispot_Google_OAuth {
         if (false === $ok) {
             return new WP_Error(
                 'save_failed',
-                'Google sign-in succeeded but the connection could not be saved. Refresh and try again.'
+                __( 'Google sign-in succeeded but the connection could not be saved. Refresh and try again.', 'digispot-ai' )
             );
         }
 
@@ -596,7 +596,7 @@ class Digispot_Google_OAuth {
         if (empty($stored)) {
             return new WP_Error(
                 'save_failed',
-                'Google sign-in succeeded but the connection could not be saved. Refresh and try again.'
+                __( 'Google sign-in succeeded but the connection could not be saved. Refresh and try again.', 'digispot-ai' )
             );
         }
 
@@ -615,7 +615,7 @@ class Digispot_Google_OAuth {
         );
 
         if (!$connection) {
-            return new WP_Error('not_connected', 'Service not connected');
+            return new WP_Error('not_connected', __( 'Service not connected', 'digispot-ai' ));
         }
 
         // Check if expired
@@ -637,7 +637,7 @@ class Digispot_Google_OAuth {
                 );
                 return new WP_Error(
                     'refresh_failed',
-                    'Your Google connection is no longer valid. Click Reconnect to sign in again.'
+                    __( 'Your Google connection is no longer valid. Click Reconnect to sign in again.', 'digispot-ai' )
                 );
             }
 
@@ -803,14 +803,18 @@ class Digispot_Google_OAuth {
             return $all;
         }
 
-        $matched   = array();
-        $unmatched = 0;
+        $matched    = array();
+        $unverified = array();
+        $unmatched  = 0;
         foreach ((array) $all as $entry) {
             $url = isset($entry['siteUrl']) ? (string) $entry['siteUrl'] : '';
-            if ($this->gsc_property_matches_this_site($url)) {
-                $matched[] = $entry;
-            } else {
+            if (! $this->gsc_property_matches_this_site($url)) {
                 $unmatched++;
+            } elseif ('siteUnverifiedUser' === ($entry['permissionLevel'] ?? '')) {
+                // Added in Search Console but never verified: every data call answers 403.
+                $unverified[] = $url;
+            } else {
+                $matched[] = $entry;
             }
         }
 
@@ -819,6 +823,10 @@ class Digispot_Google_OAuth {
         if ('' !== $selected && ! $this->gsc_property_matches_this_site($selected)) {
             $this->save_selected_property('gsc', '');
             $this->purge_synced_data('gsc');
+            $selected = '';
+        } elseif ('' !== $selected && in_array($selected, $unverified, true)) {
+            // Same site, so synced data stays; picking it again after verifying resumes it.
+            $this->save_selected_property('gsc', '');
             $selected = '';
         }
 
@@ -833,6 +841,7 @@ class Digispot_Google_OAuth {
         return array(
             'properties'        => $matched,
             'unmatched_count'   => $unmatched,
+            'unverified'        => $unverified,
             'site_host'         => self::wordpress_site_host_label(),
             'selected_property' => $selected,
         );
@@ -1010,7 +1019,7 @@ class Digispot_Google_OAuth {
         if (200 !== $http_code) {
             $message = is_array($body) && ! empty($body['error']['message'])
                 ? $body['error']['message']
-                : 'Google Search Console API request failed (HTTP ' . $http_code . ').';
+                : sprintf( /* translators: %s: http code */ __( 'Google Search Console API request failed (HTTP %s).', 'digispot-ai' ), $http_code );
             return new WP_Error('gsc_api_failed', $message);
         }
 
@@ -1132,6 +1141,8 @@ class Digispot_Google_OAuth {
             $this->empty_plugin_tables(array(
                 'digispot_gsc_daily',
                 'digispot_gsc_query_daily',
+                // Tracked keyword history belongs to the property; the keyword list itself is kept.
+                'digispot_tracked_keyword_daily',
                 'digispot_summary_cache',
                 'digispot_top_pages_cache',
                 'digispot_gsc_country_stats',
@@ -1142,6 +1153,20 @@ class Digispot_Google_OAuth {
             }
             $this->delete_sync_jobs(array('gsc'));
             $this->purge_page_metrics_if_orphan('gsc');
+            // Analytics may still be connected: drop the Search Console part of
+            // the shared page metrics, so Top Keywords doesn't keep showing it.
+            global $wpdb;
+            $pm = $wpdb->prefix . 'digispot_page_metrics';
+            if ($wpdb->get_var($wpdb->prepare('SHOW TABLES LIKE %s', $pm)) === $pm) {
+                $wpdb->query("UPDATE {$pm} SET gsc_top_keywords = NULL, synced_7d_at = NULL"); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.DirectDatabaseQuery -- prefixed plugin table.
+            }
+            // Index inspections and query-level insight caches belong to the property too.
+            if (class_exists('Digispot_GSC_Index_Inspector')) {
+                Digispot_GSC_Index_Inspector::purge();
+            }
+            if (function_exists('digispot_gsc_flush_all_insight_caches')) {
+                digispot_gsc_flush_all_insight_caches();
+            }
             return;
         }
 
@@ -1274,7 +1299,7 @@ class Digispot_Google_OAuth {
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/google-services/class-google-api-client.php';
         $property_id = Digispot_Google_API_Client::normalize_ga4_property_id($property_id);
         if (!$property_id) {
-            return new WP_Error('no_property', 'No GA4 property ID provided');
+            return new WP_Error('no_property', __( 'No GA4 property ID provided', 'digispot-ai' ));
         }
 
         // Default metrics if not provided
@@ -1409,6 +1434,86 @@ class Digispot_Google_OAuth {
         return json_decode(wp_remote_retrieve_body($response), true);
     }
 }
+
+/**
+ * Which connected Google service a googleapis.com URL belongs to, or '' for
+ * calls that do not use the stored OAuth token (token endpoint, API-key APIs).
+ *
+ * @param string $url Request URL
+ * @return string gsc | analytics | gbp | ''
+ */
+function digispot_google_service_for_url($url) {
+    $host = (string) wp_parse_url($url, PHP_URL_HOST);
+    $path = (string) wp_parse_url($url, PHP_URL_PATH);
+    if ('searchconsole.googleapis.com' === $host || ('www.googleapis.com' === $host && 0 === strpos($path, '/webmasters/'))) {
+        return 'gsc';
+    }
+    if (in_array($host, array('analyticsdata.googleapis.com', 'analyticsadmin.googleapis.com'), true)) {
+        return 'analytics';
+    }
+    if (false !== strpos($host, 'mybusiness') || 'businessprofileperformance.googleapis.com' === $host) {
+        return 'gbp';
+    }
+    return '';
+}
+
+/**
+ * Notice when Google refuses a stored access token (HTTP 401 from a Search
+ * Console / Analytics / Business Profile API). Refreshing only happens when
+ * the token's local expiry passes, so a revoked or foreign token otherwise
+ * keeps failing while the UI still says "connected".
+ *
+ * First 401: expire the stored access token so the next call refreshes (a
+ * failed refresh already flags reconnect). A second 401 within 15 minutes —
+ * the fresh token is refused too — flags the service for reconnect.
+ *
+ * @param array|WP_Error $response HTTP response
+ * @param array          $args     Request args
+ * @param string         $url      Request URL
+ * @return array|WP_Error Unchanged response
+ */
+function digispot_google_watch_unauthorized($response, $args, $url) {
+    if (is_wp_error($response)) {
+        return $response;
+    }
+    $service = digispot_google_service_for_url($url);
+    if ('' === $service) {
+        return $response;
+    }
+    $code = (int) wp_remote_retrieve_response_code($response);
+    if (200 === $code) {
+        delete_transient('digispot_google_401_' . $service); // the token works again
+        return $response;
+    }
+    if (401 !== $code) {
+        return $response;
+    }
+
+    global $wpdb;
+    $table  = $wpdb->prefix . 'digispot_google_connections';
+    $strike = 'digispot_google_401_' . $service;
+    if (get_transient($strike)) {
+        delete_transient($strike);
+        $wpdb->update(
+            $table,
+            array(
+                'needs_reconnect' => 1,
+                'last_error'      => 'Google no longer accepts this connection. Click Reconnect to sign in again.',
+            ),
+            array('service_type' => $service),
+            array('%d', '%s'),
+            array('%s')
+        );
+        if (function_exists('digispot_google_services_reset_connection_cache')) {
+            digispot_google_services_reset_connection_cache();
+        }
+    } else {
+        set_transient($strike, 1, 15 * MINUTE_IN_SECONDS);
+        $wpdb->update($table, array('token_expires_at' => '1970-01-01 00:00:00'), array('service_type' => $service), array('%s'), array('%s'));
+    }
+    return $response;
+}
+add_filter('http_response', 'digispot_google_watch_unauthorized', 10, 3);
 
 function digispot_init_google_oauth() {
     return new Digispot_Google_OAuth();

@@ -1,5 +1,6 @@
 // WordPress Media Library hook
 import { useEffect, useState } from 'react'
+import { __ } from '@wordpress/i18n';
 
 declare global {
   interface Window {
@@ -65,9 +66,9 @@ export function useWpMedia(options: UseWpMediaOptions = {}) {
     
     // Default options
     const defaultOptions = {
-      title: mergedOptions.title || 'Select Media',
+      title: mergedOptions.title || __('Select Media', 'digispot-ai'),
       button: {
-        text: mergedOptions.buttonText || 'Select'
+        text: mergedOptions.buttonText || __('Select', 'digispot-ai')
       },
       multiple: mergedOptions.multiple || false,
       library: mergedOptions.library || { type: ['image'] }

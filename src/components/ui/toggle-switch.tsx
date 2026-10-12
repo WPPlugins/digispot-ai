@@ -4,6 +4,7 @@ import { useState, useEffect } from "react"
 import { HelpCircle } from "lucide-react"
 import { Tooltip } from "./tooltip"
 import { useTooltipContent } from "../../hooks/use-tooltip-content"
+import { __ } from '@wordpress/i18n';
 
 interface ToggleSwitchProps {
   id: string
@@ -55,6 +56,7 @@ export function ToggleSwitch({
       <div className="flex-1 pr-3">
         <div className="flex items-center space-x-2">
           <label
+            id={`${id}-label`}
             htmlFor={id}
             className={`block text-sm font-semibold ${disabled ? "text-gray-400" : "text-gray-800"} cursor-pointer group-hover:text-gray-900 transition-colors duration-200`}
           >
@@ -68,7 +70,7 @@ export function ToggleSwitch({
                 className="inline-flex items-center px-2 py-1 text-xs font-medium text-blue-600 hover:text-blue-800 hover:bg-blue-50 rounded-md transition-all duration-200 border border-blue-200 hover:border-blue-300"
               >
                 <HelpCircle className="h-3 w-3 mr-1" />
-                Learn More
+                {__('Learn More', 'digispot-ai')}
               </button>
             </Tooltip>
           )}
@@ -84,9 +86,10 @@ export function ToggleSwitch({
       <div className="flex items-center">
         <button
           type="button"
+          id={id}
           role="switch"
           aria-checked={currentChecked}
-          aria-labelledby={id}
+          aria-labelledby={`${id}-label`}
           disabled={disabled}
           onClick={handleToggle}
           className={`

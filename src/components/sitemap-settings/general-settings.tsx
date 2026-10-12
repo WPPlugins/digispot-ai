@@ -8,6 +8,7 @@ import { Input } from "../ui/input"
 import { SearchSelect } from "../ui/search-select"
 import { useState, useEffect } from "react"
 import { getWpApiBase } from "../../api/apiConfig"
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface GeneralSettingsProps {
   settings: any
@@ -75,7 +76,7 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
       }
       const id = String(item)
       const match = posts.find((post) => post.id === id)
-      return match ?? { id, title: `Post #${id}` }
+      return match ?? { id, title: sprintf(_x('Post #%s', '%s: id', 'digispot-ai'), id) }
     })
 
     setExcludedItems(resolved)
@@ -123,15 +124,15 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
           <Settings className="h-5 w-5 text-blue-600" />
         </div>
         <div>
-          <h2 className="text-lg text-gray-900 font-semibold">General Settings</h2>
-          <p className="text-gray-600 text-sm">Basic configuration for your XML sitemap</p>
+          <h2 className="text-base text-gray-900 font-semibold">{__('General Settings', 'digispot-ai')}</h2>
+          <p className="text-gray-600 text-sm">{__('Basic configuration for your XML sitemap', 'digispot-ai')}</p>
         </div>
       </div>
 
       <div className="space-y-3">
         <div className="space-y-2">
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md">
                 <Settings className="h-4 w-4 text-blue-600" />
@@ -139,8 +140,8 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
               <div className="flex-1">
                 <Input
                   id="links-per-sitemap"
-                  label="Links Per Sitemap"
-                  description="Maximum number of URLs in each sitemap file (recommended: 500-1000)"
+                  label={__('Links Per Sitemap', 'digispot-ai')}
+                  description={__('Maximum number of URLs in each sitemap file (recommended: 500-1000)', 'digispot-ai')}
                   type="number"
                   max="50000"
                   value={linksPerSitemap}
@@ -154,7 +155,7 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md">
                 <Image className="h-4 w-4 text-blue-600" />
@@ -162,8 +163,8 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
               <div className="flex-1">
                 <ToggleSwitch
                   id="include-images"
-                  label="Include Images"
-                  description="Include image references in sitemaps to help search engines index your images and improve visibility in image search results."
+                  label={__('Include Images', 'digispot-ai')}
+                  description={__('Include image references in sitemaps to help search engines index your images and improve visibility in image search results.', 'digispot-ai')}
                   checked={settings.includeImages}
                   onChange={(checked) => onSettingChange("includeImages", checked)}
                 />
@@ -171,7 +172,7 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-center space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md">
                 <ImagePlus className="h-4 w-4 text-blue-600" />
@@ -179,8 +180,8 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
               <div className="flex-1">
                 <ToggleSwitch
                   id="include-featured-images"
-                  label="Include Featured Images"
-                  description="Include featured images in sitemaps to help search engines index your images and enhance search result previews."
+                  label={__('Include Featured Images', 'digispot-ai')}
+                  description={__('Include featured images in sitemaps to help search engines index your images and enhance search result previews.', 'digispot-ai')}
                   checked={settings.includeFeaturedImages}
                   onChange={(checked) => onSettingChange("includeFeaturedImages", checked)}
                 />
@@ -188,16 +189,16 @@ export function GeneralSettings({ settings, onSettingChange }: GeneralSettingsPr
             </div>
           </div>
 
-          <div className="bg-white rounded-xl shadow-sm border border-gray-200 hover:shadow-md transition-all duration-200 border-gray-100 px-3 py-2 hover:shadow-md transition-shadow duration-300">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card px-3 py-2 hover:shadow-md transition-shadow duration-200">
             <div className="flex items-start space-x-2">
               <div className="p-1.5 bg-blue-100 rounded-md mt-1 flex-shrink-0">
                 <Archive className="h-4 w-4 text-blue-600" />
               </div>
               <div className="flex-1">
                 <SearchSelect
-                  label="Exclude Posts"
-                  description={isLoadingPosts ? "Loading posts..." : "Type to search and select posts to exclude from sitemap"}
-                  placeholder={isLoadingPosts ? "Loading posts..." : "Type the title of the post to exclude..."}
+                  label={__('Exclude Posts', 'digispot-ai')}
+                  description={isLoadingPosts ? __('Loading posts...', 'digispot-ai') : __('Type to search and select posts to exclude from sitemap', 'digispot-ai')}
+                  placeholder={isLoadingPosts ? __('Loading posts...', 'digispot-ai') : __('Type the title of the post to exclude...', 'digispot-ai')}
                   options={posts}
                   selectedItems={excludedItems}
                   onSelectionChange={handleExclusionChange}

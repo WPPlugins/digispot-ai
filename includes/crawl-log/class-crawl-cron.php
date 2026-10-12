@@ -3,19 +3,22 @@
  * Crawl Cron — owns every slow / bounded-maintenance operation, kept entirely
  * OFF the request path.
  *
- * Three responsibilities:
+ * Four responsibilities:
  *   1. verify_pending() — batch-resolve hot rows still `verification = 'pending'`
- *      using Digispot_Crawl_Verifier (IP ranges + reverse DNS). This is why the
- *      logger can write instantly: the slow DNS/range work happens here.
- *   2. refresh_ranges() — fetch Google & Bing published IP-range JSON into the
- *      cached option the verifier reads. Network I/O, never during a request.
+ *      using Digispot_Crawl_Verifier (IP ranges, ASN, reverse DNS). This is why
+ *      the logger can write instantly: the slow DNS/range work happens here.
+ *   1b. resolve_origins() — fill the IP-origin cache (Digispot_Ip_Intel: ASN,
+ *      owner, country, published range) for crawler IPs seen in the log.
+ *   2. refresh_ranges() — fetch every published crawler IP-range JSON listed in
+ *      digispot_ip_range_sources() into the cached option the verifier reads.
+ *      Network I/O, never during a request.
  *   3. decay() — the retention engine. Roll hot rows older than HOT_DAYS into the
  *      daily table (sum per bot/day), delete those hot rows, then delete daily
  *      rows older than DAILY_DAYS. Also enforces the hot-row hard cap. This is
  *      what guarantees nothing is stored for eternity.
  *
  * Schedules (registered in init.php):
- *   - digispot_crawl_verify   : every_minute  (keeps `pending` backlog small)
+ *   - digispot_crawl_verify   : every_minute  (pending backlog + IP origins)
  *   - digispot_crawl_maintain : daily         (refresh ranges + decay)
  *
  * @package Digispot_AI
@@ -31,18 +34,25 @@ class Digispot_Crawl_Cron {
     const HOT_DAYS = 7;
     /** Daily counts retained this many days, then deleted. Nothing kept beyond. */
     const DAILY_DAYS = 90;
-    /** Hard cap on hot rows (second bound beyond the time window). */
-    const MAX_HOT_ROWS = 20000;
+    /**
+     * Hard cap on hot rows (second bound beyond the time window), enforced every
+     * minute. ~50k rows is roughly 25-30 MB with indexes; filter
+     * `digispot_crawl_hot_max_rows` to change it.
+     */
+    const MAX_HOT_ROWS = 50000;
     /** Rows verified per cron tick (bounds DNS work per run). */
     const VERIFY_BATCH = 100;
+    /** Seconds one verify tick may spend on DNS / range checks. */
+    const VERIFY_BUDGET = 15;
+    /** Rows rolled up and deleted per statement: short locks, small undo log. */
+    const CHUNK = 5000;
+    /** Seconds one maintenance pass may spend deleting; the rest waits for the next run. */
+    const DELETE_BUDGET = 20;
 
-    /** Google's published crawler-range JSON endpoints. */
-    private $google_range_urls = array(
-        'https://developers.google.com/static/search/apis/ipranges/googlebot.json',
-        'https://developers.google.com/static/search/apis/ipranges/special-crawlers.json',
-    );
-    /** Bing's published crawler-range JSON. */
-    private $bing_range_url = 'https://www.bing.com/toolbox/bingbot.json';
+    /** The hot-row cap in force (filterable, never below 1,000). */
+    public static function max_hot_rows() {
+        return max( 1000, (int) apply_filters( 'digispot_crawl_hot_max_rows', self::MAX_HOT_ROWS ) );
+    }
 
     /** @var string */
     private $hot_table;
@@ -61,6 +71,7 @@ class Digispot_Crawl_Cron {
     public function init() {
         require_once __DIR__ . '/class-crawl-events.php';
         add_action( 'digispot_crawl_verify', array( $this, 'verify_pending' ) );
+        add_action( 'digispot_crawl_verify', array( $this, 'resolve_origins' ), 20 );
         add_action( 'digispot_crawl_maintain', array( $this, 'maintain' ) );
         // One-shot after the module is enabled, so verification works on day one.
         add_action( 'digispot_crawl_bootstrap_ranges', array( $this, 'refresh_ranges' ) );
@@ -77,9 +88,15 @@ class Digispot_Crawl_Cron {
     /**
      * Resolve a batch of pending hot rows. Groups by (bot_id, ip) so each IP is
      * verified once even if it hit many URLs.
+     *
+     * @param int  $limit      Rows to resolve (0 = VERIFY_BATCH).
+     * @param bool $local_only Inside a request (the admin list): only published-range
+     *                         checks, no DNS / ASN lookups and no table maintenance;
+     *                         the every-minute cron does the rest.
      */
-    public function verify_pending() {
+    public function verify_pending( $limit = 0, $local_only = false ) {
         global $wpdb;
+        $limit = $limit > 0 ? (int) $limit : self::VERIFY_BATCH;
 
         require_once __DIR__ . '/crawler-dictionary.php';
         require_once __DIR__ . '/class-crawl-verifier.php';
@@ -90,14 +107,18 @@ class Digispot_Crawl_Cron {
                 "SELECT DISTINCT bot_id, ip FROM {$this->hot_table}
                  WHERE verification = 'pending' AND ip IS NOT NULL AND ip <> ''
                  LIMIT %d",
-                self::VERIFY_BATCH
+                $limit
             ),
             ARRAY_A
         );
         // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
         if ( empty( $rows ) ) {
+            if ( $local_only ) {
+                return;
+            }
             // Also clear rows with no IP (can't verify) so they don't linger pending.
             $wpdb->query( "UPDATE {$this->hot_table} SET verification = 'claimed' WHERE verification = 'pending' AND (ip IS NULL OR ip = '')" );
+            $this->keep_bounded();
             return;
         }
 
@@ -108,9 +129,27 @@ class Digispot_Crawl_Cron {
         }
 
         $verifier = new Digispot_Crawl_Verifier();
+        $started  = microtime( true );
         foreach ( $rows as $r ) {
-            $hint    = isset( $hints[ $r['bot_id'] ] ) ? $hints[ $r['bot_id'] ] : 'none';
-            $verdict = $verifier->verify( $r['bot_id'], $hint, $r['ip'] );
+            // Slow DNS can't hold a PHP worker for minutes: the rest waits a tick.
+            if ( microtime( true ) - $started > self::VERIFY_BUDGET ) {
+                break;
+            }
+            // Same crawler IP already judged on another row (bot_ip index): reuse it.
+            $verdict = $wpdb->get_var(
+                $wpdb->prepare(
+                    "SELECT verification FROM {$this->hot_table} WHERE bot_id = %s AND ip = %s AND verification <> 'pending' LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                    $r['bot_id'],
+                    $r['ip']
+                )
+            );
+            if ( ! $verdict ) {
+                $hint = isset( $hints[ $r['bot_id'] ] ) ? $hints[ $r['bot_id'] ] : 'none';
+                if ( $local_only && ( 'dns' === $hint || 0 === strpos( $hint, 'asn:' ) ) ) {
+                    continue; // Network lookup: left for the cron.
+                }
+                $verdict = $verifier->verify( $r['bot_id'], $hint, $r['ip'] );
+            }
 
             $wpdb->query(
                 $wpdb->prepare(
@@ -122,44 +161,66 @@ class Digispot_Crawl_Cron {
                 )
             );
         }
+
+        // Keep the hot table inside its window and cap all day, not only at the daily run.
+        if ( ! $local_only ) {
+            $this->keep_bounded();
+        }
+    }
+
+    /**
+     * Every-minute bound on the hot tables: roll rows past the detail window
+     * into daily counts, then enforce the row caps. One index probe each when
+     * there is nothing to do; at most 10 s of chunked work when there is.
+     * The referrals table is included: any visitor can add rows to it with a
+     * crafted utm_source, so a daily-only cap would leave it open for a day.
+     */
+    public function keep_bounded() {
+        $deadline = microtime( true ) + 10;
+        $this->drain_hot( 'day < %s', array( gmdate( 'Y-m-d', time() - ( self::HOT_DAYS * DAY_IN_SECONDS ) ) ), $deadline );
+        $this->evict_hot_overflow( $deadline );
+        $this->evict_referral_overflow( $deadline );
+    }
+
+    /** Resolve the origin (ASN, owner, country, published range) of new crawler IPs. */
+    public function resolve_origins() {
+        require_once __DIR__ . '/class-ip-intel.php';
+        ( new Digispot_Ip_Intel() )->resolve_pending();
     }
 
     // ---- 2. IP-range refresh -----------------------------------------------
 
     /**
-     * Fetch & cache Google/Bing published CIDR ranges. Best-effort: a failed
-     * fetch leaves the previous cache intact (never wipes good data).
+     * Fetch & cache every published crawler CIDR list. Best-effort per list: a
+     * failed fetch keeps that list's previous cache (never wipes good data).
      */
     public function refresh_ranges() {
         $current = get_option( Digispot_Crawl_Verifier::OPT_RANGES, array() );
-        if ( ! is_array( $current ) ) {
-            $current = array();
-        }
+        $lists   = isset( $current['lists'] ) && is_array( $current['lists'] ) ? $current['lists'] : array();
+        $sources = digispot_ip_range_sources();
 
-        $google = $this->fetch_google_ranges();
-        if ( ! empty( $google ) ) {
-            $current['google'] = $google;
+        foreach ( $sources as $id => $src ) {
+            $cidrs = $this->fetch_cidr_list( $src['url'] );
+            if ( ! empty( $cidrs ) ) {
+                $lists[ $id ] = array_values( array_unique( $cidrs ) );
+            }
         }
-        $bing = $this->fetch_cidr_list( $this->bing_range_url );
-        if ( ! empty( $bing ) ) {
-            $current['bing'] = $bing;
-        }
-        $current['fetched_at'] = current_time( 'mysql' );
+        // Lists dropped from the registry go too.
+        $lists = array_intersect_key( $lists, $sources );
 
-        update_option( Digispot_Crawl_Verifier::OPT_RANGES, $current, false );
-    }
-
-    private function fetch_google_ranges() {
-        $all = array();
-        foreach ( $this->google_range_urls as $url ) {
-            $all = array_merge( $all, $this->fetch_cidr_list( $url ) );
-        }
-        return array_values( array_unique( $all ) );
+        update_option(
+            Digispot_Crawl_Verifier::OPT_RANGES,
+            array(
+                'lists'      => $lists,
+                'fetched_at' => current_time( 'mysql' ),
+            ),
+            false
+        );
     }
 
     /**
-     * Fetch a Google/Bing-style {prefixes:[{ipv4Prefix|ipv6Prefix}]} JSON doc
-     * and return a flat CIDR list.
+     * Fetch a {prefixes:[{ipv4Prefix|ipv6Prefix}]} JSON doc (the shape every
+     * vendor in the registry uses) and return a flat CIDR list.
      */
     private function fetch_cidr_list( $url ) {
         $resp = wp_remote_get( $url, array( 'timeout' => 10 ) );
@@ -191,60 +252,27 @@ class Digispot_Crawl_Cron {
         global $wpdb;
         require_once __DIR__ . '/class-crawl-events.php';
 
-        $cutoff = gmdate( 'Y-m-d', time() - ( self::HOT_DAYS * DAY_IN_SECONDS ) );
+        $cutoff   = gmdate( 'Y-m-d', time() - ( self::HOT_DAYS * DAY_IN_SECONDS ) );
+        $deadline = microtime( true ) + self::DELETE_BUDGET;
 
-        // Aggregate the soon-to-expire hot rows per (bot, day) and upsert into daily.
-        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is a class property from $wpdb->prefix; values bound via prepare(); the LIKE pattern is a fixed literal, not user input.
-        $agg = $wpdb->get_results(
-            $wpdb->prepare(
-                "SELECT bot_id, category, day,
-                        SUM(hits) AS hits,
-                        SUM(CASE WHEN verification LIKE 'verified_%' THEN hits ELSE 0 END) AS verified_hits,
-                        SUM(CASE WHEN verification = 'spoofed' THEN hits ELSE 0 END) AS spoofed_hits,
-                        COUNT(*) AS unique_paths
-                 FROM {$this->hot_table} WHERE day < %s
-                 GROUP BY bot_id, category, day",
-                $cutoff
-            ),
-            ARRAY_A
-        );
-        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
-
-        foreach ( (array) $agg as $r ) {
-            $wpdb->query(
-                $wpdb->prepare(
-                    "INSERT INTO {$this->daily_table}
-                       (bot_id, category, traffic_type, day, hits, verified_hits, spoofed_hits, unique_paths)
-                     VALUES (%s, %s, 'crawl', %s, %d, %d, %d, %d)
-                     ON DUPLICATE KEY UPDATE
-                       hits = hits + VALUES(hits),
-                       verified_hits = verified_hits + VALUES(verified_hits),
-                       spoofed_hits = spoofed_hits + VALUES(spoofed_hits),
-                       unique_paths = unique_paths + VALUES(unique_paths)",
-                    $r['bot_id'],
-                    $r['category'],
-                    $r['day'],
-                    (int) $r['hits'],
-                    (int) $r['verified_hits'],
-                    (int) $r['spoofed_hits'],
-                    (int) $r['unique_paths']
-                )
-            );
-        }
-
-        // Delete the rolled-up hot rows.
-        $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->hot_table} WHERE day < %s", $cutoff ) );
+        // Hot rows past the detail window → per (bot, day) counts, in chunks.
+        $this->drain_hot( 'day < %s', array( $cutoff ), $deadline );
 
         // Same roll-up for AI-referral hot rows → daily (traffic_type='referral',
         // bot_id holds the platform id, category 'referral').
-        $this->decay_referrals( $cutoff );
+        $this->drain_referrals( 'day < %s', array( $cutoff ), $deadline );
 
         // Expire daily rows beyond the retention window — nothing kept past this.
         $daily_cutoff = gmdate( 'Y-m-d', time() - ( self::DAILY_DAYS * DAY_IN_SECONDS ) );
-        $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->daily_table} WHERE day < %s", $daily_cutoff ) );
+        do {
+            $n = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->daily_table} WHERE day < %s LIMIT %d", $daily_cutoff, self::CHUNK ) ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+        } while ( self::CHUNK === $n && microtime( true ) < $deadline );
 
-        $this->enforce_hot_cap();
-        $this->enforce_referral_cap();
+        $this->evict_hot_overflow();
+        $this->evict_referral_overflow();
+
+        require_once __DIR__ . '/class-ip-intel.php';
+        ( new Digispot_Ip_Intel() )->prune();
 
         // Tier 0: drop raw rows past the short window + re-assert the row cap.
         // (The cap is also enforced on write, so this is the backstop, not the
@@ -253,77 +281,112 @@ class Digispot_Crawl_Cron {
     }
 
     /**
-     * Roll referral hot rows older than HOT_DAYS into the shared daily table as
-     * traffic_type='referral' (per platform/day counts), then delete them. Same
-     * retention guarantee as crawls: detail decays into counts, counts expire.
+     * Roll matching hot rows into per (bot, day) counts and delete them, CHUNK
+     * rows per statement until done or past $deadline. Each chunk is rolled up
+     * and deleted by id, so a pass cut short never counts a row twice.
+     *
+     * @param string $where    WHERE clause with placeholders.
+     * @param array  $params   Placeholder values.
+     * @param float  $deadline microtime() to stop at.
      */
-    private function decay_referrals( $cutoff ) {
+    private function drain_hot( $where, array $params, $deadline ) {
         global $wpdb;
-
-        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is a class property from $wpdb->prefix; values bound via prepare(); the LIKE pattern is a fixed literal, not user input.
-        $agg = $wpdb->get_results(
-            $wpdb->prepare(
-                "SELECT platform, day, SUM(hits) AS hits, COUNT(*) AS unique_paths
-                 FROM {$this->referral_table} WHERE day < %s
-                 GROUP BY platform, day",
-                $cutoff
-            ),
-            ARRAY_A
-        );
-        // phpcs:enable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery
-
-        foreach ( (array) $agg as $r ) {
-            $wpdb->query(
-                $wpdb->prepare(
-                    "INSERT INTO {$this->daily_table}
-                       (bot_id, category, traffic_type, day, hits, verified_hits, spoofed_hits, unique_paths)
-                     VALUES (%s, 'referral', 'referral', %s, %d, 0, 0, %d)
-                     ON DUPLICATE KEY UPDATE
-                       hits = hits + VALUES(hits),
-                       unique_paths = unique_paths + VALUES(unique_paths)",
-                    $r['platform'],
-                    $r['day'],
-                    (int) $r['hits'],
-                    (int) $r['unique_paths']
-                )
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter, WordPress.DB.PreparedSQLPlaceholders.LikeWildcardsInQuery -- table name is a class property from $wpdb->prefix; $where is a literal from this class; values bound via prepare(); the LIKE pattern is a fixed literal.
+        do {
+            $ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$this->hot_table} WHERE {$where} ORDER BY id LIMIT %d", array_merge( $params, array( self::CHUNK ) ) ) ) );
+            if ( ! $ids ) {
+                break;
+            }
+            $in  = implode( ',', $ids );
+            $agg = $wpdb->get_results(
+                "SELECT bot_id, category, day,
+                        SUM(hits) AS hits,
+                        SUM(CASE WHEN verification LIKE 'verified_%' THEN hits ELSE 0 END) AS verified_hits,
+                        SUM(CASE WHEN verification = 'spoofed' THEN hits ELSE 0 END) AS spoofed_hits,
+                        COUNT(*) AS unique_paths
+                 FROM {$this->hot_table} WHERE id IN ({$in})
+                 GROUP BY bot_id, category, day",
+                ARRAY_A
             );
-        }
-
-        $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->referral_table} WHERE day < %s", $cutoff ) );
+            foreach ( (array) $agg as $r ) {
+                $wpdb->query(
+                    $wpdb->prepare(
+                        "INSERT INTO {$this->daily_table}
+                           (bot_id, category, traffic_type, day, hits, verified_hits, spoofed_hits, unique_paths)
+                         VALUES (%s, %s, 'crawl', %s, %d, %d, %d, %d)
+                         ON DUPLICATE KEY UPDATE
+                           hits = hits + VALUES(hits),
+                           verified_hits = verified_hits + VALUES(verified_hits),
+                           spoofed_hits = spoofed_hits + VALUES(spoofed_hits),
+                           unique_paths = unique_paths + VALUES(unique_paths)",
+                        $r['bot_id'],
+                        $r['category'],
+                        $r['day'],
+                        (int) $r['hits'],
+                        (int) $r['verified_hits'],
+                        (int) $r['spoofed_hits'],
+                        (int) $r['unique_paths']
+                    )
+                );
+            }
+            $wpdb->query( "DELETE FROM {$this->hot_table} WHERE id IN ({$in})" );
+        } while ( self::CHUNK === count( $ids ) && microtime( true ) < $deadline );
+        // phpcs:enable
     }
 
-    /** Second bound on the referrals hot table (mirrors enforce_hot_cap). */
-    private function enforce_referral_cap() {
+    /** drain_hot() for the AI-referral hot table (per platform/day counts). */
+    private function drain_referrals( $where, array $params, $deadline ) {
         global $wpdb;
-        $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$this->referral_table}" );
-        if ( $count <= self::MAX_HOT_ROWS ) {
-            return;
-        }
-        $overflow = $count - self::MAX_HOT_ROWS;
-        $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$this->referral_table} ORDER BY last_seen ASC LIMIT %d",
-                $overflow
-            )
-        );
+        // phpcs:disable WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, PluginCheck.Security.DirectDB.UnescapedDBParameter -- table name is a class property from $wpdb->prefix; $where is a literal from this class; values bound via prepare().
+        do {
+            $ids = array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT id FROM {$this->referral_table} WHERE {$where} ORDER BY id LIMIT %d", array_merge( $params, array( self::CHUNK ) ) ) ) );
+            if ( ! $ids ) {
+                break;
+            }
+            $in  = implode( ',', $ids );
+            $agg = $wpdb->get_results( "SELECT platform, day, SUM(hits) AS hits, COUNT(*) AS unique_paths FROM {$this->referral_table} WHERE id IN ({$in}) GROUP BY platform, day", ARRAY_A );
+            foreach ( (array) $agg as $r ) {
+                $wpdb->query(
+                    $wpdb->prepare(
+                        "INSERT INTO {$this->daily_table}
+                           (bot_id, category, traffic_type, day, hits, verified_hits, spoofed_hits, unique_paths)
+                         VALUES (%s, 'referral', 'referral', %s, %d, 0, 0, %d)
+                         ON DUPLICATE KEY UPDATE
+                           hits = hits + VALUES(hits),
+                           unique_paths = unique_paths + VALUES(unique_paths)",
+                        $r['platform'],
+                        $r['day'],
+                        (int) $r['hits'],
+                        (int) $r['unique_paths']
+                    )
+                );
+            }
+            $wpdb->query( "DELETE FROM {$this->referral_table} WHERE id IN ({$in})" );
+        } while ( self::CHUNK === count( $ids ) && microtime( true ) < $deadline );
+        // phpcs:enable
     }
 
     /**
-     * Second bound on the hot table: if it somehow exceeds the cap (e.g. a huge
-     * bot storm within the 7-day window), drop the least-recently-seen rows.
+     * Second bound on the hot table: past the cap, the least-recently-seen rows
+     * are rolled into the daily counts (trends stay complete) and removed.
+     * Cheap when under the cap: one index probe at the cap offset.
      */
-    private function enforce_hot_cap() {
+    public function evict_hot_overflow( $deadline = 0.0 ) {
         global $wpdb;
-        $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$this->hot_table}" );
-        if ( $count <= self::MAX_HOT_ROWS ) {
-            return;
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+        $edge = $wpdb->get_var( $wpdb->prepare( "SELECT last_seen FROM {$this->hot_table} ORDER BY last_seen DESC LIMIT 1 OFFSET %d", self::max_hot_rows() ) );
+        if ( null !== $edge ) {
+            $this->drain_hot( 'last_seen <= %s', array( $edge ), $deadline > 0 ? $deadline : microtime( true ) + self::DELETE_BUDGET );
         }
-        $overflow = $count - self::MAX_HOT_ROWS;
-        $wpdb->query(
-            $wpdb->prepare(
-                "DELETE FROM {$this->hot_table} ORDER BY last_seen ASC LIMIT %d",
-                $overflow
-            )
-        );
+    }
+
+    /** Same bound for the referrals hot table. */
+    private function evict_referral_overflow( $deadline = 0.0 ) {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix.
+        $edge = $wpdb->get_var( $wpdb->prepare( "SELECT last_seen FROM {$this->referral_table} ORDER BY last_seen DESC LIMIT 1 OFFSET %d", self::max_hot_rows() ) );
+        if ( null !== $edge ) {
+            $this->drain_referrals( 'last_seen <= %s', array( $edge ), $deadline > 0 ? $deadline : microtime( true ) + self::DELETE_BUDGET );
+        }
     }
 }

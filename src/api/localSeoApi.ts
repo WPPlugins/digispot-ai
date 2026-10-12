@@ -1,5 +1,6 @@
-import type { LocalSEOFormData } from '../components/local-seo/types'
-import { getAPIBase, getDefaultHeaders } from './apiConfig'
+import type { LocalSEOFormData, BusinessTypeOption, DetectedBusiness } from '../components/local-seo/types'
+import { getApi } from './getApi'
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface ApiResponse<T = any> {
   success: boolean
@@ -8,34 +9,52 @@ interface ApiResponse<T = any> {
   errors?: any
   id?: number
   action?: string
+  businessTypes?: BusinessTypeOption[]
+}
+
+/** First message of each server validation error, e.g. {city: 'City is required'}. */
+function validationMessage(errors: Record<string, unknown>): string {
+  const parts = Object.values(errors).flatMap((v) => (typeof v === 'string' ? [v] : v && typeof v === 'object' ? Object.values(v as Record<string, unknown>).filter((x): x is string => typeof x === 'string') : []))
+  return parts.length ? parts.join(' ') : __('Validation errors occurred', 'digispot-ai')
 }
 
 class LocalSEOApi {
-  private async fetchWithAuth(url: string, options: RequestInit = {}): Promise<Response> {
-    const defaultOptions: RequestInit = {
-      headers: {
-        'Content-Type': 'application/json',
-        'X-WP-Nonce': (window as any).digispotAiData?.nonce || '',
-      },
-      credentials: 'same-origin',
-      ...options,
-    }
-
+  private async fetchWithAuth(endpoint: string, options: RequestInit = {}): Promise<Response> {
+    const init: RequestInit = { credentials: 'same-origin', ...options }
     if (options.body && typeof options.body === 'object') {
-      defaultOptions.body = JSON.stringify(options.body)
+      init.body = JSON.stringify(options.body)
     }
+    return getApi(endpoint, init)
+  }
 
-    return fetch(url, defaultOptions)
+  /** Locations plus the business-type picker list (one request). */
+  async list(): Promise<{ profiles: LocalSEOFormData[]; businessTypes: BusinessTypeOption[] }> {
+    const response = await this.fetchWithAuth(`/local-seo`, { method: 'GET' })
+    if (!response.ok) {
+      throw new Error(sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
+    }
+    const result: ApiResponse<LocalSEOFormData[]> = await response.json()
+    return { profiles: result.data || [], businessTypes: result.businessTypes || [] }
+  }
+
+  /** Business details found on this site (previous SEO plugin, structured data, links, WooCommerce, WordPress). */
+  async detect(): Promise<DetectedBusiness> {
+    const response = await this.fetchWithAuth(`/local-seo/detect`, { method: 'GET' })
+    if (!response.ok) {
+      throw new Error(sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
+    }
+    const result = await response.json()
+    return { fields: result.fields && !Array.isArray(result.fields) ? result.fields : {}, sources: result.sources || [] }
   }
 
   async get(): Promise<LocalSEOFormData[]> {
     try {
-      const response = await this.fetchWithAuth(`${getAPIBase()}/local-seo`, {
+      const response = await this.fetchWithAuth(`/local-seo`, {
         method: 'GET',
       })
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
+        throw new Error(sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
       }
 
       const result: ApiResponse<LocalSEOFormData[]> = await response.json()
@@ -43,7 +62,7 @@ class LocalSEOApi {
       if (result.success) {
         return result.data || []
       } else {
-        throw new Error(result.message || 'Failed to fetch data')
+        throw new Error(result.message || __('Failed to fetch data', 'digispot-ai'))
       }
     } catch (error) {
       console.error('Error fetching local SEO data:', error)
@@ -53,7 +72,7 @@ class LocalSEOApi {
 
   async save(data: LocalSEOFormData): Promise<ApiResponse> {
     try {
-      const response = await this.fetchWithAuth(`${getAPIBase()}/local-seo`, {
+      const response = await this.fetchWithAuth(`/local-seo`, {
         method: 'POST',
         body: JSON.stringify(data),
       })
@@ -62,9 +81,9 @@ class LocalSEOApi {
 
       if (!response.ok) {
         if (result.errors) {
-          throw new Error('Validation errors occurred')
+          throw new Error(validationMessage(result.errors))
         }
-        throw new Error(result.message || `HTTP error! status: ${response.status}`)
+        throw new Error(result.message || sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
       }
 
       return result
@@ -76,13 +95,13 @@ class LocalSEOApi {
 
   async delete(id?: number): Promise<ApiResponse> {
     try {
-      const url = id ? `${getAPIBase()}/local-seo?id=${id}` : `${getAPIBase()}/local-seo`
+      const url = id ? `/local-seo?id=${id}` : `/local-seo`
       const response = await this.fetchWithAuth(url, {
         method: 'DELETE',
       })
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
+        throw new Error(sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
       }
 
       const result: ApiResponse = await response.json()
@@ -95,7 +114,7 @@ class LocalSEOApi {
 
   async setSiteSchema(id: number): Promise<ApiResponse> {
     try {
-      const response = await this.fetchWithAuth(`${getAPIBase()}/local-seo/set-site-schema`, {
+      const response = await this.fetchWithAuth(`/local-seo/set-site-schema`, {
         method: 'POST',
         body: JSON.stringify({ id }),
       })
@@ -103,7 +122,7 @@ class LocalSEOApi {
       const result: ApiResponse = await response.json()
 
       if (!response.ok) {
-        throw new Error(result.message || `HTTP error! status: ${response.status}`)
+        throw new Error(result.message || sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
       }
 
       return result
@@ -115,12 +134,12 @@ class LocalSEOApi {
 
   async getCurrentSiteSchemaId(): Promise<number | null> {
     try {
-      const response = await this.fetchWithAuth(`${getAPIBase()}/local-seo/site-schema-id`, {
+      const response = await this.fetchWithAuth(`/local-seo/site-schema-id`, {
         method: 'GET',
       })
 
       if (!response.ok) {
-        throw new Error(`HTTP error! status: ${response.status}`)
+        throw new Error(sprintf(_x('HTTP error! status: %s', '%s: status', 'digispot-ai'), response.status))
       }
 
       const result: ApiResponse<{ id: number | null }> = await response.json()
@@ -128,7 +147,7 @@ class LocalSEOApi {
       if (result.success) {
         return result.data?.id || null
       } else {
-        throw new Error(result.message || 'Failed to fetch site schema ID')
+        throw new Error(result.message || __('Failed to fetch site schema ID', 'digispot-ai'))
       }
     } catch (error) {
       console.error('Error fetching site schema ID:', error)

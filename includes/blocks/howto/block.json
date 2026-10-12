@@ -1,0 +1,28 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/howto",
+	"title": "How-to",
+	"category": "text",
+	"icon": "editor-ol",
+	"description": "Step-by-step instructions with total time, marked up as HowTo schema.",
+	"keywords": [ "how to", "steps", "instructions", "tutorial", "schema" ],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"title": { "type": "string", "default": "" },
+		"description": { "type": "string", "default": "" },
+		"totalTime": { "type": "string", "default": "" },
+		"steps": { "type": "array", "default": [ { "name": "", "text": "" } ] },
+		"headingLevel": { "type": "number", "default": 3 }
+	},
+	"supports": {
+		"html": false,
+		"anchor": true,
+		"align": [ "wide", "full" ],
+		"color": { "text": true, "background": true, "link": true },
+		"spacing": { "margin": true, "padding": true },
+		"typography": { "fontSize": true }
+	},
+	"editorScript": "file:./index.js",
+	"style": "file:./style.css"
+}

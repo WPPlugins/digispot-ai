@@ -80,8 +80,12 @@ class Digispot_Elementor_Integration {
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/class-template-patterns.php';
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/class-site-context-provider.php';
 
-        // UI Components (Panel, Top Bar, Inline Controls, Page Generator Modal)
-        require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/ui-components/class-elementor-panel.php';
+        // UI Components (Top Bar, Inline Controls, Page Generator Modal). The
+        // separate "DigiSpot AI" panel tab (class-elementor-panel.php) was
+        // retired in 1.0.1 — its real actions (rephrase, rewrite
+        // heading, expand, alt text) already live in inline-controls.js;
+        // the SEO score + fixes now live in the in-builder dock
+        // (includes/builders/class-builder-panel.php) instead of a separate tab.
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/ui-components/class-elementor-top-bar.php';
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/ui-components/class-elementor-inline-controls.php';
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/elementor-integration/ui-components/class-elementor-page-generator-modal.php';
@@ -158,7 +162,8 @@ class Digispot_Elementor_Integration {
      * Permission check for generation
      */
     public function check_generate_permission() {
-        return current_user_can('edit_pages');
+        // Creates pages and spends AI actions: needs page editing plus access to the SEO tools.
+        return current_user_can('edit_pages') && current_user_can(Digispot_Role_Manager::AREA_WORKSPACE);
     }
 
     /**
@@ -311,7 +316,7 @@ class Digispot_Elementor_Integration {
         if (!$pattern) {
             return new WP_Error(
                 'pattern_not_found',
-                'Pattern not found: ' . $pattern_id,
+                sprintf( /* translators: %s: pattern id */ __( 'Pattern not found: %s', 'digispot-ai' ), $pattern_id ),
                 array('status' => 404)
             );
         }
@@ -324,18 +329,10 @@ class Digispot_Elementor_Integration {
      */
     public function add_admin_menu() {
         // Page Generator now lives as a tab under the "AI SEO" section
-        // (/ai-seo/page-generator). Keep the slug registered so a direct
-        // ?page=digispot-ai-page-generator deep-link still boots the SPA,
-        // but hide the standalone menu row to avoid a duplicate entry.
-        add_submenu_page(
-            'digispot-ai',
-            'AI Page Generator',
-            'AI Page Generator',
-            'edit_pages',
-            'digispot-ai-page-generator',
-            array($this, 'render_admin_page')
-        );
-        remove_submenu_page('digispot-ai', 'digispot-ai-page-generator');
+        // (/ai-seo/page-generator). digispot-ai-page-generator is already
+        // registered hidden by the main plugin's own legacy-slug list
+        // (class-digispot-ai.php), so a direct ?page= deep-link still boots
+        // the SPA without this class registering (and re-hiding) it again.
     }
 
     /**

@@ -64,7 +64,7 @@ class Digispot_404_Monitor {
             KEY hits (hits)
         ) {$charset_collate};";
 
-        dbDelta( $sql );
+        Digispot_Database_Helper::delta( $sql );
     }
 
     /**
@@ -75,9 +75,7 @@ class Digispot_404_Monitor {
             return;
         }
 
-        $uri = isset( $_SERVER['REQUEST_URI'] )
-            ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) )
-            : '';
+        $uri = isset( $_SERVER['REQUEST_URI'] ) ? (string) wp_unslash( $_SERVER['REQUEST_URI'] ) : ''; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned in normalize_path().
 
         $path = $this->normalize_path( $uri );
         if ( '' === $path || $this->is_ignorable( $path ) ) {
@@ -125,8 +123,11 @@ class Digispot_404_Monitor {
         if ( ! is_string( $path ) || '' === $path ) {
             return '';
         }
+        // Decoded and sanitized the same way redirects store paths, so a
+        // logged non-English address can become a working redirect.
+        $path = Digispot_Redirects_Manager::clean_path( $path );
         $path = '/' . trim( $path, '/' );
-        return $path;
+        return '/' === $path ? '' : $path;
     }
 
     /**
@@ -217,8 +218,10 @@ class Digispot_404_Monitor {
             );
         }
 
-        // Exploit & scanner keywords
-        $exploit_keywords = '#/(laravel|_ignition|actuator|swagger|phpinfo|phpmyadmin|pma|shell|probe|cgi-bin|solr|axis|autodiscover|vendor|composer|node_modules|webdav|invoker|struts|boaform|remote|api-docs|metrics|telescope|telescope-api|debug)#i';
+        // Exploit & scanner keywords, as a whole path segment ("/vendor/…",
+        // "/phpinfo.php"), so real pages such as "/remote-work-tips" or
+        // "/vendor-list" stay "Needs review" and are never bulk-dismissed.
+        $exploit_keywords = '#/(laravel|_ignition|actuator|swagger|phpinfo|phpmyadmin|pma|shell|probe|cgi-bin|solr|axis|autodiscover|vendor|composer|node_modules|webdav|invoker|struts|boaform|remote|api-docs|metrics|telescope|telescope-api|debug)(?:/|\.|$)#i';
         if ( preg_match( $exploit_keywords, $path_lower ) ) {
             return array(
                 'category'       => 'bot_probe',

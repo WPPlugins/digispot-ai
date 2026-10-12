@@ -4,6 +4,7 @@ import type React from "react"
 
 import { useRef, useEffect } from "react"
 import { X, AlertTriangle, AlertCircle, Clock, CheckCircle } from "lucide-react"
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface TooltipProps {
   content: {
@@ -113,7 +114,7 @@ export function Tooltip({ content, children, isOpen, onClose }: TooltipProps) {
         {/* Modal Content - Even higher z-index */}
         <div
           ref={modalRef}
-          className={`relative w-full max-w-md bg-white rounded-2xl border border-gray-200 overflow-hidden transform transition-all duration-300 ${config.glowColor} animate-in fade-in-0 zoom-in-95 z-[999999]`}
+          className={`relative w-full max-w-sm bg-white rounded-2xl border border-gray-200 overflow-hidden transform transition-all duration-300 ${config.glowColor} animate-in fade-in-0 zoom-in-95 z-[999999]`}
           style={{
             boxShadow: "0 20px 40px -12px rgba(0, 0, 0, 0.25), 0 8px 16px -5px rgba(0, 0, 0, 0.15)",
             animation: "modalSlideIn 0.4s cubic-bezier(0.16, 1, 0.3, 1)",
@@ -121,10 +122,10 @@ export function Tooltip({ content, children, isOpen, onClose }: TooltipProps) {
           onClick={(e) => e.stopPropagation()}
         >
           {/* Compact Header */}
-          <div className="px-4 py-3 bg-gradient-to-r from-slate-50 via-white to-slate-50 border-b border-gray-100 relative">
+          <div className="px-4 py-3 bg-gradient-to-r from-gray-50 via-white to-gray-50 border-b border-gray-100 relative">
             <div className="flex items-start justify-between">
               <div className="flex-1 pr-3">
-                <h3 className="text-sm font-bold text-slate-900 leading-tight mb-2">{content.title}</h3>
+                <h3 className="text-sm font-bold text-gray-900 leading-tight mb-2">{content.title}</h3>
                 <div
                   className={`inline-flex items-center px-2 py-1 rounded-full text-xs font-bold ${config.color} text-white ${config.glowColor} border border-white/20`}
                 >
@@ -143,7 +144,7 @@ export function Tooltip({ content, children, isOpen, onClose }: TooltipProps) {
 
           {/* Compact Content */}
           <div className="p-4">
-            <p className="text-xs text-slate-700 leading-relaxed mb-3">{content.description}</p>
+            <p className="text-xs text-gray-700 leading-relaxed mb-3">{content.description}</p>
 
             <div
               className={`p-3 rounded-lg ${config.bgColor} border ${config.borderColor} mb-3 ${config.shadowColor} shadow-sm`}
@@ -152,28 +153,28 @@ export function Tooltip({ content, children, isOpen, onClose }: TooltipProps) {
                 <div className={`p-1 rounded-md ${config.color} mr-2 ${config.glowColor}`}>
                   <Icon className="h-3 w-3 text-white" />
                 </div>
-                <p className={`text-xs font-bold ${config.textColor} uppercase tracking-wide`}>SEO Impact</p>
+                <p className={`text-sm font-semibold ${config.textColor}`}>{__('SEO Impact', 'digispot-ai')}</p>
               </div>
               <p className={`text-xs ${config.textColor} font-medium leading-relaxed`}>{content.impact.description}</p>
             </div>
 
-            <div className="bg-gradient-to-r from-gray-50 to-slate-50 rounded-lg p-3 border border-gray-200">
+            <div className="bg-gradient-to-r from-gray-50 to-gray-50 rounded-lg p-3 border border-gray-200">
               <div className="flex items-center mb-2">
-                <div className="p-1 bg-slate-600 rounded-md mr-2">
+                <div className="p-1 bg-gray-600 rounded-md mr-2">
                   <AlertTriangle className="h-3 w-3 text-white" />
                 </div>
-                <p className="text-xs font-bold text-slate-800 uppercase tracking-wide">Consequences</p>
+                <p className="text-sm font-semibold text-gray-800">{__('Consequences', 'digispot-ai')}</p>
               </div>
               <ul className="space-y-1">
                 {content.consequences.slice(0, 3).map((consequence, index) => (
-                  <li key={index} className="flex items-start text-xs text-slate-700">
-                    <div className="w-1 h-1 bg-slate-400 rounded-full mt-1.5 mr-2 flex-shrink-0"></div>
+                  <li key={index} className="flex items-start text-xs text-gray-700">
+                    <div className="w-1 h-1 bg-gray-400 rounded-full mt-1.5 mr-2 flex-shrink-0"></div>
                     <span className="leading-relaxed font-medium">{consequence}</span>
                   </li>
                 ))}
                 {content.consequences.length > 3 && (
-                  <li className="text-xs text-slate-500 italic mt-1">
-                    +{content.consequences.length - 3} more potential issues...
+                  <li className="text-xs text-gray-500 italic mt-1">
+                    {sprintf(_x('+%s more potential issues...', '%s: consequences count', 'digispot-ai'), content.consequences.length - 3)}
                   </li>
                 )}
               </ul>
@@ -181,13 +182,13 @@ export function Tooltip({ content, children, isOpen, onClose }: TooltipProps) {
           </div>
 
           {/* Compact Footer */}
-          <div className="px-4 py-2 bg-gradient-to-r from-gray-50 to-slate-50 border-t border-gray-100">
+          <div className="px-4 py-2 bg-gradient-to-r from-gray-50 to-gray-50 border-t border-gray-100">
             <div className="flex justify-end">
               <button
                 onClick={onClose}
-                className="px-4 py-1.5 bg-gradient-to-r from-slate-600 to-slate-700 text-white text-xs font-semibold rounded-lg hover:from-slate-700 hover:to-slate-800 transition-all duration-200 shadow-md hover:shadow-lg transform hover:scale-105"
+                className="px-4 py-1.5 bg-gradient-to-r from-gray-600 to-gray-700 text-white text-xs font-semibold rounded-lg hover:from-gray-700 hover:to-gray-800 transition-all duration-200 shadow-md hover:shadow-lg transform hover:scale-105"
               >
-                Got it!
+                {__('Got it!', 'digispot-ai')}
               </button>
             </div>
           </div>

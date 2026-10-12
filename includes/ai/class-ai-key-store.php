@@ -66,6 +66,67 @@ class Digispot_AI_Key_Store {
         return '' !== self::get( $provider );
     }
 
+    // ---- Digispot managed account key (ext_…) ------------------------------
+    // Released 1.0.0 kept this key in plaintext in `digispot_ext_key`. It now lives
+    // encrypted in `digispot_ext_key_enc`; the old option is migrated on first read and
+    // then removed. Keeping the new value out of the old option means a rollback to
+    // 1.0.0 sees "not connected" (reconnect) instead of sending an encrypted blob as a
+    // Bearer token.
+
+    const MANAGED_OPTION_LEGACY = 'digispot_ext_key';
+    const MANAGED_OPTION        = 'digispot_ext_key_enc';
+    const MANAGED_CONST         = 'DIGISPOT_EXT_KEY';
+    const ENC_PREFIX            = 'enc1:';
+
+    public static function get_managed(): string {
+        if ( defined( self::MANAGED_CONST ) && constant( self::MANAGED_CONST ) ) {
+            return (string) constant( self::MANAGED_CONST );
+        }
+        $blob = (string) get_option( self::MANAGED_OPTION, '' );
+        if ( '' !== $blob ) {
+            return self::decrypt( $blob );
+        }
+        $legacy = (string) get_option( self::MANAGED_OPTION_LEGACY, '' );
+        if ( '' === $legacy ) {
+            return '';
+        }
+        $plain = 0 === strpos( $legacy, self::ENC_PREFIX ) ? self::decrypt( substr( $legacy, strlen( self::ENC_PREFIX ) ) ) : $legacy;
+        if ( '' !== $plain ) {
+            self::set_managed( $plain ); // migrate: encrypted copy in, plaintext out
+        }
+        return $plain;
+    }
+
+    public static function set_managed( string $key ): void {
+        $key = trim( $key );
+        delete_option( self::MANAGED_OPTION_LEGACY );
+        if ( '' === $key ) {
+            delete_option( self::MANAGED_OPTION );
+            return;
+        }
+        update_option( self::MANAGED_OPTION, self::encrypt( $key ), false );
+    }
+
+    /**
+     * A key is stored but can no longer be decrypted — almost always because the site's
+     * AUTH_KEY/AUTH_SALT changed. The UI says so instead of silently showing "No key".
+     */
+    public static function unreadable( string $provider ): bool {
+        if ( 'digispot' === $provider ) {
+            if ( defined( self::MANAGED_CONST ) && constant( self::MANAGED_CONST ) ) {
+                return false;
+            }
+            $blob = (string) get_option( self::MANAGED_OPTION, '' );
+            return '' !== $blob && '' === self::decrypt( $blob );
+        }
+        $const = self::const_for( $provider );
+        if ( defined( $const ) && constant( $const ) ) {
+            return false;
+        }
+        $keys = get_option( self::OPTION, array() );
+        return is_array( $keys ) && ! empty( $keys[ $provider ] ) && '' === self::decrypt( (string) $keys[ $provider ] );
+    }
+
     /** Masked form for the settings UI: ••••••••last4. */
     public static function masked( string $provider ): string {
         $key = self::get( $provider );

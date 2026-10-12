@@ -7,9 +7,14 @@
  * duplicating the list) means a newly-tracked crawler is added once.
  *
  * Each entry: id, name, ua (substring matched case-insensitively against the
- * request User-Agent), category (search/social/ai/seo/archive), and an optional
- * `verify` hint telling the verifier which IP-range/reverse-DNS provider backs
- * this bot (google | bing | dns | none).
+ * request User-Agent), category (search/social/ai/seo/archive), and a `verify`
+ * hint telling the verifier how to confirm the bot is genuine:
+ *   - a range-set id from digispot_ip_range_sources() (google, bing, openai_gptbot…)
+ *     → the IP must sit inside that vendor's published CIDR list;
+ *   - `asn:<number>` → the IP must be announced by that network (vendors such as
+ *     Meta document ASN verification instead of publishing ranges);
+ *   - `dns` → reverse + forward DNS against the vendor's hostnames;
+ *   - `none` → no public verification method, the UA is accepted as claimed.
  *
  * Matching is a plain case-insensitive substring test — fast and allocation-free
  * on the request path (see Digispot_Crawl_Logger::match_crawler).
@@ -41,31 +46,34 @@ function digispot_crawler_dictionary() {
         // --- Search engines ---------------------------------------------------
         array( 'id' => 'googlebot',    'name' => 'Googlebot',                   'ua' => 'Googlebot',          'category' => 'search',  'verify' => 'google' ),
         array( 'id' => 'bingbot',      'name' => 'Bingbot',                     'ua' => 'bingbot',            'category' => 'search',  'verify' => 'bing' ),
-        array( 'id' => 'duckduckbot',  'name' => 'DuckDuckBot',                 'ua' => 'DuckDuckBot',        'category' => 'search',  'verify' => 'dns' ),
-        array( 'id' => 'applebot',     'name' => 'Applebot',                    'ua' => 'Applebot',           'category' => 'search',  'verify' => 'dns' ),
+        array( 'id' => 'duckduckbot',  'name' => 'DuckDuckBot',                 'ua' => 'DuckDuckBot',        'category' => 'search',  'verify' => 'duckduckbot' ),
+        array( 'id' => 'applebot',     'name' => 'Applebot',                    'ua' => 'Applebot',           'category' => 'search',  'verify' => 'applebot' ),
         array( 'id' => 'yandexbot',    'name' => 'YandexBot',                   'ua' => 'YandexBot',          'category' => 'search',  'verify' => 'dns' ),
 
         // --- Social ----------------------------------------------------------
-        array( 'id' => 'facebookbot',  'name' => 'Facebook/Instagram/WhatsApp', 'ua' => 'facebookexternalhit', 'category' => 'social', 'verify' => 'none' ),
+        array( 'id' => 'facebookbot',  'name' => 'Facebook/Instagram/WhatsApp', 'ua' => 'facebookexternalhit', 'category' => 'social', 'verify' => 'asn:32934' ),
         array( 'id' => 'twitterbot',   'name' => 'Twitter/X',                   'ua' => 'Twitterbot',         'category' => 'social',  'verify' => 'none' ),
         array( 'id' => 'linkedinbot',  'name' => 'LinkedIn',                    'ua' => 'LinkedInBot',        'category' => 'social',  'verify' => 'none' ),
-        array( 'id' => 'bytespider',   'name' => 'TikTok/ByteDance',            'ua' => 'Bytespider',         'category' => 'social',  'verify' => 'none' ),
 
         // --- AI crawlers -----------------------------------------------------
         // Google-Extended (Gemini training) is verified by Google's ranges too.
-        array( 'id' => 'gptbot',           'name' => 'GPTBot',             'ua' => 'GPTBot',             'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'oaisearchbot',     'name' => 'OAI-SearchBot',      'ua' => 'OAI-SearchBot',      'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'chatgptuser',      'name' => 'ChatGPT-User',       'ua' => 'ChatGPT-User',       'category' => 'ai', 'verify' => 'none' ),
+        array( 'id' => 'gptbot',           'name' => 'GPTBot',             'ua' => 'GPTBot',             'category' => 'ai', 'verify' => 'openai_gptbot' ),
+        array( 'id' => 'oaisearchbot',     'name' => 'OAI-SearchBot',      'ua' => 'OAI-SearchBot',      'category' => 'ai', 'verify' => 'openai_searchbot' ),
+        array( 'id' => 'chatgptuser',      'name' => 'ChatGPT-User',       'ua' => 'ChatGPT-User',       'category' => 'ai', 'verify' => 'openai_chatgpt_user' ),
         array( 'id' => 'claudebot',        'name' => 'ClaudeBot',          'ua' => 'ClaudeBot',          'category' => 'ai', 'verify' => 'none' ),
         array( 'id' => 'claudeuser',       'name' => 'Claude-User',        'ua' => 'Claude-User',        'category' => 'ai', 'verify' => 'none' ),
+        array( 'id' => 'claudesearchbot',  'name' => 'Claude-SearchBot',   'ua' => 'Claude-SearchBot',   'category' => 'ai', 'verify' => 'none' ),
+        array( 'id' => 'bytespider',       'name' => 'Bytespider (ByteDance)', 'ua' => 'Bytespider',       'category' => 'ai', 'verify' => 'none' ),
         array( 'id' => 'googleextended',   'name' => 'Google-Extended',    'ua' => 'Google-Extended',    'category' => 'ai', 'verify' => 'google' ),
-        array( 'id' => 'appleboteextended','name' => 'Applebot-Extended',  'ua' => 'Applebot-Extended',  'category' => 'ai', 'verify' => 'dns' ),
-        array( 'id' => 'metaexternalagent','name' => 'Meta-ExternalAgent', 'ua' => 'meta-externalagent', 'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'ccbot',            'name' => 'CCBot',              'ua' => 'CCBot',              'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'perplexitybot',    'name' => 'PerplexityBot',      'ua' => 'PerplexityBot',      'category' => 'ai', 'verify' => 'none' ),
+        array( 'id' => 'appleboteextended','name' => 'Applebot-Extended',  'ua' => 'Applebot-Extended',  'category' => 'ai', 'verify' => 'applebot' ),
+        array( 'id' => 'metaexternalagent','name' => 'Meta-ExternalAgent', 'ua' => 'meta-externalagent', 'category' => 'ai', 'verify' => 'asn:32934' ),
+        array( 'id' => 'ccbot',            'name' => 'CCBot',              'ua' => 'CCBot',              'category' => 'ai', 'verify' => 'ccbot' ),
+        array( 'id' => 'perplexitybot',    'name' => 'PerplexityBot',      'ua' => 'PerplexityBot',      'category' => 'ai', 'verify' => 'perplexity_bot' ),
+        array( 'id' => 'perplexityuser',   'name' => 'Perplexity-User',    'ua' => 'Perplexity-User',    'category' => 'ai', 'verify' => 'perplexity_user' ),
+        array( 'id' => 'mistraluser',      'name' => 'MistralAI-User',     'ua' => 'MistralAI-User',     'category' => 'ai', 'verify' => 'mistral_user' ),
 
         // --- SEO tools -------------------------------------------------------
-        array( 'id' => 'ahrefsbot',    'name' => 'AhrefsBot',  'ua' => 'AhrefsBot',  'category' => 'seo',     'verify' => 'none' ),
+        array( 'id' => 'ahrefsbot',    'name' => 'AhrefsBot',  'ua' => 'AhrefsBot',  'category' => 'seo',     'verify' => 'ahrefs' ),
         array( 'id' => 'semrushbot',   'name' => 'SemrushBot', 'ua' => 'SemrushBot', 'category' => 'seo',     'verify' => 'none' ),
 
         // --- Archive ---------------------------------------------------------
@@ -73,6 +81,98 @@ function digispot_crawler_dictionary() {
     );
 
     return $cache;
+}
+
+/**
+ * Published crawler IP-range lists — the documented "where genuine crawlers come
+ * from" registry. Every entry is a vendor-hosted JSON file in the shared
+ * {prefixes:[{ipv4Prefix|ipv6Prefix}]} shape, fetched daily by
+ * Digispot_Crawl_Cron::refresh_ranges() into the digispot_crawl_ip_ranges option.
+ *
+ * `set` groups lists that verify the same bots (a dictionary `verify` hint names
+ * a set); `label` names the specific list so the IP insight can say *which*
+ * Google crawler range an address sits in, not just "Google".
+ *
+ * @return array<string, array{set:string, operator:string, label:string, url:string, docs:string}>
+ */
+function digispot_ip_range_sources() {
+    static $cache = null;
+    if ( null !== $cache ) {
+        return $cache;
+    }
+
+    $google_docs = 'https://developers.google.com/search/docs/crawling-indexing/verifying-googlebot';
+    $openai_docs = 'https://platform.openai.com/docs/bots';
+    $pplx_docs   = 'https://docs.perplexity.ai/guides/bots';
+
+    $cache = array(
+        'google_googlebot'     => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Googlebot (common crawlers)', 'url' => 'https://developers.google.com/static/search/apis/ipranges/googlebot.json', 'docs' => $google_docs ),
+        'google_special'       => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google special-case crawlers', 'url' => 'https://developers.google.com/static/search/apis/ipranges/special-crawlers.json', 'docs' => $google_docs ),
+        'google_user_fetchers' => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers', 'url' => 'https://developers.google.com/static/search/apis/ipranges/user-triggered-fetchers.json', 'docs' => $google_docs ),
+        'google_user_fetchers_google' => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers (Google-owned)', 'url' => 'https://developers.google.com/static/search/apis/ipranges/user-triggered-fetchers-google.json', 'docs' => $google_docs ),
+        'bing'                 => array( 'set' => 'bing', 'operator' => 'Microsoft', 'label' => 'Bingbot', 'url' => 'https://www.bing.com/toolbox/bingbot.json', 'docs' => 'https://www.bing.com/webmasters/help/how-to-verify-bingbot-3905dc26' ),
+        'openai_gptbot'        => array( 'set' => 'openai_gptbot', 'operator' => 'OpenAI', 'label' => 'GPTBot', 'url' => 'https://openai.com/gptbot.json', 'docs' => $openai_docs ),
+        'openai_searchbot'     => array( 'set' => 'openai_searchbot', 'operator' => 'OpenAI', 'label' => 'OAI-SearchBot', 'url' => 'https://openai.com/searchbot.json', 'docs' => $openai_docs ),
+        'openai_chatgpt_user'  => array( 'set' => 'openai_chatgpt_user', 'operator' => 'OpenAI', 'label' => 'ChatGPT-User', 'url' => 'https://openai.com/chatgpt-user.json', 'docs' => $openai_docs ),
+        'perplexity_bot'       => array( 'set' => 'perplexity_bot', 'operator' => 'Perplexity', 'label' => 'PerplexityBot', 'url' => 'https://www.perplexity.ai/perplexitybot.json', 'docs' => $pplx_docs ),
+        'perplexity_user'      => array( 'set' => 'perplexity_user', 'operator' => 'Perplexity', 'label' => 'Perplexity-User', 'url' => 'https://www.perplexity.ai/perplexity-user.json', 'docs' => $pplx_docs ),
+        'applebot'             => array( 'set' => 'applebot', 'operator' => 'Apple', 'label' => 'Applebot', 'url' => 'https://search.developer.apple.com/applebot.json', 'docs' => 'https://support.apple.com/en-us/119829' ),
+        'duckduckbot'          => array( 'set' => 'duckduckbot', 'operator' => 'DuckDuckGo', 'label' => 'DuckDuckBot', 'url' => 'https://duckduckgo.com/duckduckbot.json', 'docs' => 'https://duckduckgo.com/duckduckgo-help-pages/results/duckduckbot' ),
+        'ccbot'                => array( 'set' => 'ccbot', 'operator' => 'Common Crawl', 'label' => 'CCBot', 'url' => 'https://index.commoncrawl.org/ccbot.json', 'docs' => 'https://commoncrawl.org/ccbot' ),
+        'ahrefs'               => array( 'set' => 'ahrefs', 'operator' => 'Ahrefs', 'label' => 'AhrefsBot', 'url' => 'https://api.ahrefs.com/v3/public/crawler-ip-ranges', 'docs' => 'https://help.ahrefs.com/en/articles/78658-what-is-the-list-of-your-ip-ranges' ),
+        'mistral_user'         => array( 'set' => 'mistral_user', 'operator' => 'Mistral AI', 'label' => 'MistralAI-User', 'url' => 'https://mistral.ai/mistralai-user-ips.json', 'docs' => 'https://docs.mistral.ai/robots' ),
+    );
+
+    return $cache;
+}
+
+/**
+ * Well-known cloud / hosting networks (ASN → provider). A crawler UA arriving
+ * from one of these without matching its vendor's published ranges is almost
+ * always a scraper renting a server — the single most useful origin hint after
+ * "is it in the official list". Numbers confirmed against Team Cymru's AS names.
+ *
+ * @return array<int, string>
+ */
+function digispot_hosting_asns() {
+    return array(
+        16509  => 'Amazon Web Services',
+        14618  => 'Amazon Web Services',
+        396982 => 'Google Cloud',
+        8075   => 'Microsoft (Azure)',
+        31898  => 'Oracle Cloud',
+        45102  => 'Alibaba Cloud',
+        132203 => 'Tencent Cloud',
+        14061  => 'DigitalOcean',
+        16276  => 'OVHcloud',
+        24940  => 'Hetzner',
+        63949  => 'Akamai / Linode',
+        20473  => 'Vultr',
+        51167  => 'Contabo',
+        36352  => 'ColoCrossing',
+        212238 => 'Datacamp',
+        9009   => 'M247',
+        13335  => 'Cloudflare',
+    );
+}
+
+/**
+ * Case-insensitive substring match of a user agent against the dictionary.
+ * Shared by the crawl log and crawl cleanup (which counts only crawler hits).
+ *
+ * @param string $ua Raw User-Agent header.
+ * @return array|null Matched crawler entry, or null.
+ */
+function digispot_match_crawler( string $ua ): ?array {
+    if ( '' === $ua ) {
+        return null;
+    }
+    foreach ( digispot_crawler_dictionary() as $crawler ) {
+        if ( false !== stripos( $ua, $crawler['ua'] ) ) {
+            return $crawler;
+        }
+    }
+    return null;
 }
 
 /**
@@ -113,7 +213,7 @@ function digispot_referral_platforms() {
         'chatgpt'    => array(
             'label' => 'ChatGPT',
             'color' => '#10A37F',
-            'hosts' => array( 'chatgpt.com', 'chat.openai.com', 'openai.com' ),
+            'hosts' => array( 'chatgpt.com', 'chat.openai.com' ), // Not openai.com: its blog and docs are not ChatGPT answers.
             'utm'   => array( 'chatgpt', 'openai' ),
         ),
         'claude'     => array(
@@ -137,7 +237,7 @@ function digispot_referral_platforms() {
         'copilot'    => array(
             'label' => 'Copilot',
             'color' => '#0078D4',
-            'hosts' => array( 'copilot.microsoft.com' ),
+            'hosts' => array( 'copilot.microsoft.com', 'copilot.cloud.microsoft', 'm365.cloud.microsoft' ),
             'utm'   => array( 'copilot' ),
         ),
         'google_ai'  => array(
@@ -149,8 +249,8 @@ function digispot_referral_platforms() {
         'other_ai'   => array(
             'label' => 'Other AI',
             'color' => '#6B7280',
-            'hosts' => array( 'you.com', 'search.brave.com', 'kagi.com' ),
-            'utm'   => array( 'you.com', 'brave', 'kagi' ),
+            'hosts' => array( 'you.com', 'search.brave.com', 'kagi.com', 'chat.deepseek.com', 'grok.com', 'meta.ai', 'chat.mistral.ai' ),
+            'utm'   => array( 'you.com', 'brave', 'kagi', 'deepseek', 'grok', 'mistral' ),
         ),
     );
 

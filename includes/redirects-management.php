@@ -39,6 +39,20 @@ class Digispot_Redirects_Manager {
     const REGEX_MAX_RULES    = 100;   // evaluate at most this many regex rules
     const REGEX_BACKTRACK_LIMIT = 100000; // PCRE backtrack ceiling per match
 
+    /** Table version: 1.0.1 adds starts_at, ends_at, group_name, note (ensure_schema()). */
+    const DB_VERSION = '1.0.1';
+    const DB_OPTION  = 'digispot_redirects_db';
+
+    /** Computed states for the list (status + time window). */
+    const STATES = array( 'active', 'scheduled', 'expired', 'paused' );
+
+    /** @var int|null Test clock (Unix time); null = time(). */
+    public static $clock = null;
+
+    /** Redirect suggestions (unpublished products, …): option, autoload off. */
+    const SUGGESTIONS_OPTION = 'digispot_redirect_suggestions';
+    const SUGGESTIONS_MAX    = 200;
+
     /**
      * Database table name
      */
@@ -81,44 +95,96 @@ class Digispot_Redirects_Manager {
             hits int(11) NOT NULL DEFAULT 0,
             last_hit datetime NULL,
             created_at datetime DEFAULT CURRENT_TIMESTAMP,
+            starts_at datetime NULL,
+            ends_at datetime NULL,
+            group_name varchar(60) NOT NULL DEFAULT '',
+            note varchar(255) NOT NULL DEFAULT '',
             PRIMARY KEY (id),
             UNIQUE KEY old_url (old_url),
             KEY status (status),
             KEY match_type (match_type),
-            KEY hits (hits)
+            KEY hits (hits),
+            KEY group_name (group_name)
         ) {$charset_collate};";
 
         require_once(ABSPATH . 'wp-admin/includes/upgrade.php');
-        dbDelta($sql);
+        Digispot_Database_Helper::delta($sql);
 
         Digispot_Logger::info('Redirects table created/updated successfully');
     }
 
     /**
-     * Execute redirect if URL matches
+     * Add the 1.0.1 columns to a table created by 1.0.0 (dbDelta, additive
+     * only). Runs on init until the stored version matches.
      */
-    public function execute_redirect() {
+    public static function ensure_schema() {
+        if ( get_option( self::DB_OPTION ) === self::DB_VERSION ) {
+            return;
+        }
         global $wpdb;
+        $manager = new self();
+        $manager->create_table();
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+        if ( $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $manager->table_name, 'group_name' ) ) ) {
+            self::pause_collapsed_home_redirects( $manager->table_name );
+            update_option( self::DB_OPTION, self::DB_VERSION, false );
+        }
+    }
 
-        // Get current request URI (sanitized)
-        $current_url = isset( $_SERVER['REQUEST_URI'] )
-            ? sanitize_text_field( wp_unslash( $_SERVER['REQUEST_URI'] ) )
-            : '/';
+    /**
+     * 1.0.0 turned a non-Latin slug into "/" when a post's address changed,
+     * so the slug-change redirect sent the home page to that post. Pause
+     * (never delete) "/" redirects that point at one of the site's posts;
+     * the owner can switch one back on from the Redirects screen.
+     */
+    private static function pause_collapsed_home_redirects( $table ) {
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+        $rows = $wpdb->get_results( "SELECT id, new_url FROM `{$table}` WHERE old_url = '/' AND status = 'active' AND match_type = 'exact'" );
+        foreach ( (array) $rows as $row ) {
+            $post_id = url_to_postid( (string) $row->new_url );
+            if ( $post_id > 0 && (int) get_option( 'page_on_front' ) !== $post_id ) {
+                $wpdb->update( $table, array( 'status' => 'inactive' ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+            }
+        }
+    }
 
-        // Remove query parameters for matching
-        $current_path = wp_parse_url($current_url, PHP_URL_PATH);
-        
-        // Normalize the path (remove trailing slash for consistency)
-        $current_path = rtrim($current_path, '/');
+    /** The scheduling columns exist (matching only filters by them once they do). */
+    public static function schema_ready() {
+        return get_option( self::DB_OPTION ) === self::DB_VERSION;
+    }
+
+    public static function now() {
+        return null === self::$clock ? time() : (int) self::$clock;
+    }
+
+    /**
+     * The redirect that applies to a path right now, or null. Exact matches
+     * first (indexed), then a bounded list of regex rules in id order. Only
+     * active redirects inside their start/end window count; the window is
+     * checked here on every request, so no scheduled task is needed.
+     *
+     * @param string $current_path Request path without the query string.
+     * @return object|null {id, new_url, redirect_type}
+     */
+    public function find_match($current_path) {
+        $current_path = rtrim((string) $current_path, '/');
         if (empty($current_path)) {
             $current_path = '/';
+        }
+        $window = '';
+        $args   = array();
+        if (self::schema_ready()) {
+            $now    = gmdate('Y-m-d H:i:s', self::now());
+            $window = ' AND (starts_at IS NULL OR starts_at <= %s) AND (ends_at IS NULL OR ends_at > %s)';
+            $args   = array($now, $now);
         }
 
         // 1. Exact match first (fast, indexed).
         $redirect = Digispot_Database_Helper::safe_get_row(
-            "SELECT id, new_url, redirect_type, match_type FROM %i WHERE (old_url = %s OR old_url = %s) AND status = 'active' AND match_type = 'exact' LIMIT 1",
+            "SELECT id, new_url, redirect_type, match_type FROM %i WHERE (old_url = %s OR old_url = %s) AND status = 'active' AND match_type = 'exact'" . $window . ' LIMIT 1',
             $this->table_name,
-            array($current_path, $current_path . '/')
+            array_merge(array($current_path, $current_path . '/'), $args)
         );
 
         // 2. Fall back to regex redirects, evaluated in id order. Bounded to
@@ -126,9 +192,9 @@ class Digispot_Redirects_Manager {
         // regex entirely, and only the first N active patterns are evaluated.
         if (!$redirect && strlen($current_path) <= self::REGEX_MAX_PATH_LEN) {
             $regex_rows = Digispot_Database_Helper::safe_get_results(
-                "SELECT id, old_url, new_url, redirect_type FROM %i WHERE status = 'active' AND match_type = 'regex' ORDER BY id ASC LIMIT %d",
+                "SELECT id, old_url, new_url, redirect_type FROM %i WHERE status = 'active' AND match_type = 'regex'" . $window . ' ORDER BY id ASC LIMIT %d',
                 $this->table_name,
-                array(self::REGEX_MAX_RULES)
+                array_merge($args, array(self::REGEX_MAX_RULES))
             );
             foreach ((array) $regex_rows as $row) {
                 $matched = $this->regex_match($row->old_url, $current_path, $row->new_url);
@@ -139,6 +205,17 @@ class Digispot_Redirects_Manager {
                 }
             }
         }
+        return ($redirect && !is_wp_error($redirect)) ? $redirect : null;
+    }
+
+    /**
+     * Execute redirect if URL matches
+     */
+    public function execute_redirect() {
+        // Request path, decoded so non-English addresses match how they are
+        // stored (sanitize_text_field() alone strips the %XX octets).
+        $raw = isset( $_SERVER['REQUEST_URI'] ) ? wp_unslash( $_SERVER['REQUEST_URI'] ) : '/'; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- cleaned by clean_path().
+        $redirect = $this->find_match(self::clean_path((string) wp_parse_url((string) $raw, PHP_URL_PATH)));
 
         if ($redirect) {
             $redirect_type = intval($redirect->redirect_type);
@@ -202,8 +279,19 @@ class Digispot_Redirects_Manager {
             return false;
         }
 
-        // Substitute backreferences from the target template.
-        $resolved = @preg_replace($delimited, $target, $path);
+        // Build the target from the captures ($0, $1…). preg_replace() on the
+        // path kept the unmatched rest of the path around an unanchored match
+        // ("/a/https://x.com/b"), so the target is filled in directly.
+        $captures = array();
+        @preg_match($delimited, $path, $captures);
+        $resolved = preg_replace_callback(
+            '/\$(\d{1,2})|\$\{(\d{1,2})\}/',
+            static function ($m) use ($captures) {
+                $n = isset($m[2]) && '' !== $m[2] ? (int) $m[2] : (int) $m[1];
+                return isset($captures[$n]) ? $captures[$n] : '';
+            },
+            (string) $target
+        );
 
         // phpcs:ignore Squiz.PHP.DiscouragedFunctions.Discouraged -- temporarily caps PCRE backtracking for admin regex rules; prior values restored.
         ini_set('pcre.backtrack_limit', $prev_backtrack);
@@ -227,28 +315,313 @@ class Digispot_Redirects_Manager {
     /**
      * Get all redirects with formatted data for frontend
      */
-    public function get_redirects($limit = 50, $offset = 0) {
+    public function get_redirects($limit = 50, $offset = 0, array $filters = array()) {
+        $where = array('1=1');
+        $args  = array();
+        if (self::schema_ready()) {
+            if (isset($filters['group']) && '' !== (string) $filters['group']) {
+                $where[] = 'group_name = %s';
+                $args[]  = self::clean_group($filters['group']);
+            }
+            $now = gmdate('Y-m-d H:i:s', self::now());
+            switch ($filters['state'] ?? '') {
+                case 'paused':
+                    $where[] = "status <> 'active'";
+                    break;
+                case 'scheduled':
+                    $where[] = "status = 'active' AND starts_at IS NOT NULL AND starts_at > %s";
+                    $args[]  = $now;
+                    break;
+                case 'expired':
+                    $where[] = "status = 'active' AND ends_at IS NOT NULL AND ends_at <= %s";
+                    $args[]  = $now;
+                    break;
+                case 'active':
+                    $where[] = "status = 'active' AND (starts_at IS NULL OR starts_at <= %s) AND (ends_at IS NULL OR ends_at > %s)";
+                    $args[]  = $now;
+                    $args[]  = $now;
+                    break;
+            }
+        }
+        // Screen filters: raw status, HTTP code, and a search over source and target.
+        if (in_array($filters['status'] ?? '', array('active', 'inactive'), true)) {
+            $where[] = 'active' === $filters['status'] ? "status = 'active'" : "status <> 'active'";
+        }
+        if (!empty($filters['type']) && in_array((int) $filters['type'], array_merge(self::LOCATION_CODES, self::NO_LOCATION_CODES), true)) {
+            $where[] = 'redirect_type = %d';
+            $args[]  = (int) $filters['type'];
+        }
+        $search = trim((string) ($filters['search'] ?? ''));
+        if ('' !== $search) {
+            global $wpdb;
+            $like    = '%' . $wpdb->esc_like(substr($search, 0, 200)) . '%';
+            $where[] = '(old_url LIKE %s OR new_url LIKE %s)';
+            $args[]  = $like;
+            $args[]  = $like;
+        }
+        $clause = implode(' AND ', $where);
+
         $results = Digispot_Database_Helper::safe_get_results(
-            "SELECT * FROM %i ORDER BY created_at DESC LIMIT %d OFFSET %d",
+            "SELECT * FROM %i WHERE {$clause} ORDER BY created_at DESC LIMIT %d OFFSET %d",
             $this->table_name,
-            array($limit, $offset)
+            array_merge($args, array($limit, $offset))
         );
 
-        $total = Digispot_Database_Helper::safe_get_var(
-            "SELECT COUNT(*) FROM %i",
-            $this->table_name
-        );
+        $total = $args
+            ? Digispot_Database_Helper::safe_get_var("SELECT COUNT(*) FROM %i WHERE {$clause}", $this->table_name, $args)
+            : Digispot_Database_Helper::safe_get_var("SELECT COUNT(*) FROM %i WHERE {$clause}", $this->table_name);
 
         // Format data for frontend
         $formatted_redirects = array();
-        foreach ($results as $redirect) {
+        foreach ((array) $results as $redirect) {
             $formatted_redirects[] = $this->format_redirect_for_frontend($redirect);
         }
 
+        // Whole-table figures for the summary cards (not the filtered page).
+        $summary = Digispot_Database_Helper::safe_get_row(
+            "SELECT COUNT(*) AS total, SUM(status = 'active') AS active, COALESCE(SUM(hits), 0) AS hits FROM %i",
+            $this->table_name,
+            array(),
+            ARRAY_A
+        );
+
         return array(
             'redirects' => $formatted_redirects,
-            'total' => intval($total)
+            'total' => intval($total),
+            'groups' => $this->groups(),
+            'summary' => array(
+                'total'  => (int) ($summary['total'] ?? 0),
+                'active' => (int) ($summary['active'] ?? 0),
+                'hits'   => (int) ($summary['hits'] ?? 0),
+            ),
         );
+    }
+
+    /** Groups in use with their redirect counts (1.0.1). */
+    public function groups() {
+        if (!self::schema_ready()) {
+            return array();
+        }
+        $rows = Digispot_Database_Helper::safe_get_results(
+            "SELECT group_name, COUNT(*) AS n FROM %i WHERE group_name <> '' GROUP BY group_name ORDER BY group_name ASC",
+            $this->table_name
+        );
+        $out = array();
+        foreach ((array) $rows as $row) {
+            $out[] = array('name' => (string) $row->group_name, 'count' => (int) $row->n);
+        }
+        return $out;
+    }
+
+    public static function clean_group($group) {
+        return function_exists('mb_substr') ? mb_substr(sanitize_text_field((string) $group), 0, 60) : substr(sanitize_text_field((string) $group), 0, 60);
+    }
+
+    /** One row as an object, or null. */
+    public function get_row($id) {
+        $row = Digispot_Database_Helper::safe_get_row("SELECT * FROM %i WHERE id = %d", $this->table_name, array((int) $id));
+        return ($row && !is_wp_error($row)) ? $row : null;
+    }
+
+    /** Row id for an exact source path, 0 if none. */
+    public function id_for_source($old_url, $match_type = 'exact') {
+        $source = 'regex' === $match_type ? sanitize_text_field((string) $old_url) : $this->sanitize_url_path((string) $old_url);
+        return (int) Digispot_Database_Helper::safe_get_var("SELECT id FROM %i WHERE old_url = %s", $this->table_name, array($source));
+    }
+
+    /** Whether source → target would loop (exposed for imports). */
+    public function loops($old_url, $new_url, $exclude_id = null) {
+        return $this->would_create_loop($old_url, $new_url, $exclude_id);
+    }
+
+    /** The path form a source takes when stored (exposed for imports). */
+    public function normalise_source($old_url, $match_type = 'exact') {
+        return 'regex' === $match_type ? sanitize_text_field((string) $old_url) : $this->sanitize_url_path((string) $old_url);
+    }
+
+    /**
+     * active | scheduled | expired | paused, from status and the window.
+     *
+     * @param object $row Table row.
+     */
+    public static function state($row) {
+        if ('active' !== ($row->status ?? 'active')) {
+            return 'paused';
+        }
+        $now = self::now();
+        if (!empty($row->starts_at) && strtotime($row->starts_at . ' UTC') > $now) {
+            return 'scheduled';
+        }
+        if (!empty($row->ends_at) && strtotime($row->ends_at . ' UTC') <= $now) {
+            return 'expired';
+        }
+        return 'active';
+    }
+
+    /**
+     * A date from a form or CSV as UTC 'Y-m-d H:i:s'. Values without a
+     * time zone are read in the site's time zone. '' → null.
+     *
+     * @return string|null|WP_Error
+     */
+    public static function parse_date($value) {
+        $value = trim((string) $value);
+        if ('' === $value) {
+            return null;
+        }
+        try {
+            $has_zone = (bool) preg_match('/(Z|[+-]\d{2}:?\d{2})$/i', $value);
+            $date     = new DateTimeImmutable($value, $has_zone ? new DateTimeZone('UTC') : wp_timezone());
+        } catch (\Throwable $e) {
+            return new WP_Error('invalid_date', __( 'The date could not be read. Use a format like 2026-12-01 09:00.', 'digispot-ai' ), array('status' => 400));
+        }
+        return $date->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d H:i:s');
+    }
+
+    /**
+     * Validate start/end: end after start; an end already in the past is
+     * refused when creating.
+     *
+     * @return array{starts_at:?string,ends_at:?string}|WP_Error
+     */
+    public static function validate_window($starts, $ends, $creating = false) {
+        $s = self::parse_date($starts);
+        $e = self::parse_date($ends);
+        foreach (array($s, $e) as $d) {
+            if (is_wp_error($d)) {
+                return $d;
+            }
+        }
+        if ($s && $e && strtotime($e . ' UTC') <= strtotime($s . ' UTC')) {
+            return new WP_Error('invalid_window', __( 'The end date must be after the start date.', 'digispot-ai' ), array('status' => 400));
+        }
+        if ($creating && $e && strtotime($e . ' UTC') <= self::now()) {
+            return new WP_Error('invalid_window', __( 'The end date is already in the past.', 'digispot-ai' ), array('status' => 400));
+        }
+        return array('starts_at' => $s, 'ends_at' => $e);
+    }
+
+    /**
+     * Save the 1.0.1 fields present in $extras (starts_at, ends_at, group, note).
+     *
+     * @return true|WP_Error
+     */
+    public function set_extras($id, array $extras, $creating = false) {
+        if (!self::schema_ready()) {
+            return true;
+        }
+        global $wpdb;
+        $data = array();
+        if (array_key_exists('starts_at', $extras) || array_key_exists('ends_at', $extras)) {
+            $current = $this->get_row($id);
+            $window  = self::validate_window(
+                array_key_exists('starts_at', $extras) ? $extras['starts_at'] : ($current->starts_at ?? '') . ($current && $current->starts_at ? 'Z' : ''),
+                array_key_exists('ends_at', $extras) ? $extras['ends_at'] : ($current->ends_at ?? '') . ($current && $current->ends_at ? 'Z' : ''),
+                $creating
+            );
+            if (is_wp_error($window)) {
+                return $window;
+            }
+            $data = $window;
+        }
+        if (array_key_exists('group', $extras)) {
+            $data['group_name'] = self::clean_group($extras['group']);
+        }
+        if (array_key_exists('note', $extras)) {
+            $data['note'] = function_exists('mb_substr') ? mb_substr(sanitize_text_field((string) $extras['note']), 0, 255) : substr(sanitize_text_field((string) $extras['note']), 0, 255);
+        }
+        if (!$data) {
+            return true;
+        }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+        if (false === $wpdb->update($this->table_name, $data, array('id' => (int) $id))) {
+            return new WP_Error('database_error', __( 'Failed to update redirect', 'digispot-ai' ), array('status' => 500));
+        }
+        $this->schedule_cache_purges($id);
+        return true;
+    }
+
+    /**
+     * Best effort: purge the source URL from page caches when the window
+     * opens and closes (a cached page cannot start redirecting by itself).
+     * Matching never depends on this.
+     */
+    private function schedule_cache_purges($id) {
+        $row = $this->get_row($id);
+        if (!$row || 'regex' === $row->match_type) {
+            return;
+        }
+        foreach (array($row->starts_at, $row->ends_at) as $when) {
+            $ts = $when ? strtotime($when . ' UTC') : 0;
+            if ($ts > time()) {
+                wp_schedule_single_event($ts + 5, 'digispot_redirect_window_purge', array(home_url($row->old_url)));
+            }
+        }
+    }
+
+    /** Cron target for schedule_cache_purges(). */
+    public static function purge_window_url($url) {
+        if (class_exists('Digispot_Cache_Purger')) {
+            Digispot_Cache_Purger::purge_url((string) $url);
+        }
+    }
+
+    /**
+     * Bulk action on selected redirects: enable | pause | delete | group.
+     *
+     * @param int[]  $ids
+     * @param string $action
+     * @param string $group  For 'group'.
+     * @return array{updated:int}|WP_Error
+     */
+    public function bulk(array $ids, $action, $group = '') {
+        global $wpdb;
+        $ids = array_values(array_filter(array_map('intval', $ids)));
+        if (!$ids) {
+            return new WP_Error('no_ids', __( 'Select at least one redirect.', 'digispot-ai' ), array('status' => 400));
+        }
+        $in = implode(',', array_fill(0, count($ids), '%d'));
+        if ('enable' === $action) {
+            // One by one, so two paused halves of a loop can't both come on.
+            $updated = 0;
+            $looped  = 0;
+            foreach ($ids as $id) {
+                if ($this->activation_loops($id)) {
+                    $looped++;
+                    continue;
+                }
+                $n = $wpdb->update($this->table_name, array('status' => 'active'), array('id' => $id), array('%s'), array('%d')); // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
+                $updated += (int) $n;
+            }
+            return array('updated' => $updated, 'skipped_loops' => $looped);
+        }
+        switch ($action) {
+            case 'pause':
+                $sql  = "UPDATE %i SET status = %s WHERE id IN ($in)";
+                $args = array_merge(array('enable' === $action ? 'active' : 'inactive'), $ids);
+                break;
+            case 'group':
+                if (!self::schema_ready()) {
+                    return new WP_Error('not_ready', __( 'Groups are not available yet. Reload the page and try again.', 'digispot-ai' ), array('status' => 409));
+                }
+                $sql  = "UPDATE %i SET group_name = %s WHERE id IN ($in)";
+                $args = array_merge(array(self::clean_group($group)), $ids);
+                break;
+            case 'delete':
+                $sql  = "DELETE FROM %i WHERE id IN ($in)";
+                $args = $ids;
+                break;
+            default:
+                return new WP_Error('bad_action', __( 'Unknown bulk action.', 'digispot-ai' ), array('status' => 400));
+        }
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.NotPrepared -- placeholders built above.
+        $n = $wpdb->query($wpdb->prepare(str_replace('%i', '`' . esc_sql($this->table_name) . '`', $sql), ...$args));
+        return false === $n ? new WP_Error('database_error', __( 'The change could not be saved.', 'digispot-ai' ), array('status' => 500)) : array('updated' => (int) $n);
+    }
+
+    /** Public wrapper for the REST layer and imports. */
+    public function format_row($redirect) {
+        return $this->format_redirect_for_frontend($redirect);
     }
 
     /**
@@ -270,12 +643,19 @@ class Digispot_Redirects_Manager {
             'matchType' => $match_type,
             'status' => $redirect->status,
             'hits' => intval($redirect->hits),
-            'lastHit' => $redirect->last_hit ? $redirect->last_hit . 'Z' : null, // Add Z for ISO format
-            'createdAt' => $redirect->created_at . 'Z', // Add Z for ISO format
+            // Stored in site time (current_time('mysql')): send real UTC ISO dates.
+            'lastHit' => $redirect->last_hit ? get_gmt_from_date($redirect->last_hit, 'Y-m-d\TH:i:s\Z') : null,
+            'createdAt' => $redirect->created_at ? get_gmt_from_date($redirect->created_at, 'Y-m-d\TH:i:s\Z') : null,
             'scheme' => isset($parsed_source['scheme']) ? strtoupper($parsed_source['scheme']) : 'HTTPS',
             'host' => isset($parsed_source['host']) ? $parsed_source['host'] : wp_parse_url(home_url(), PHP_URL_HOST),
             'path' => $redirect->old_url,
-            'statusMessage' => $this->get_status_message($redirect->redirect_type)
+            'statusMessage' => $this->get_status_message($redirect->redirect_type),
+            // 1.0.1: schedule, group and note; state = active | scheduled | expired | paused.
+            'startsAt' => !empty($redirect->starts_at) ? $redirect->starts_at . 'Z' : null,
+            'endsAt' => !empty($redirect->ends_at) ? $redirect->ends_at . 'Z' : null,
+            'group' => (string) ($redirect->group_name ?? ''),
+            'note' => (string) ($redirect->note ?? ''),
+            'state' => self::state($redirect),
         );
     }
 
@@ -331,28 +711,33 @@ class Digispot_Redirects_Manager {
 
         // Validate redirect type (Location codes + 410/451).
         if (!in_array($redirect_type, array_merge(self::LOCATION_CODES, self::NO_LOCATION_CODES), true)) {
-            return new WP_Error('invalid_redirect_type', 'Invalid redirect type provided', array('status' => 400));
+            return new WP_Error('invalid_redirect_type', __( 'Invalid redirect type provided', 'digispot-ai' ), array('status' => 400));
         }
 
         // Validate a usable source.
         if (empty($old_url)) {
-            return new WP_Error('missing_urls', 'A source URL or pattern is required', array('status' => 400));
+            return new WP_Error('missing_urls', __( 'A source URL or pattern is required', 'digispot-ai' ), array('status' => 400));
         }
         // A target is required for Location redirects; not for 410/451.
         if (!$no_location && empty($new_url)) {
-            return new WP_Error('missing_urls', 'A target URL is required for this redirect type', array('status' => 400));
+            return new WP_Error('missing_urls', __( 'A target URL is required for this redirect type', 'digispot-ai' ), array('status' => 400));
         }
 
         // Validate a regex source compiles before storing it.
         if ($is_regex && false === @preg_match('#' . str_replace('#', '\\#', $old_url) . '#i', '')) {
-            return new WP_Error('invalid_regex', 'The redirect pattern is not a valid regular expression', array('status' => 400));
+            return new WP_Error('invalid_regex', __( 'The redirect pattern is not a valid regular expression', 'digispot-ai' ), array('status' => 400));
         }
 
         // Loop prevention + chain consolidation only apply to exact Location
         // redirects (regex/410/451 have no single resolvable target to chain).
         if (!$is_regex && !$no_location) {
             if ($this->would_create_loop($old_url, $new_url)) {
-                return new WP_Error('redirect_loop', 'This redirect would create a loop', array('status' => 400));
+                return new WP_Error('redirect_loop', __( 'This redirect would create a loop', 'digispot-ai' ), array('status' => 400));
+            }
+            // Refuse a duplicate before re-pointing other rows, so a failed
+            // create never leaves the chain fix half done.
+            if ($this->id_for_source($old_url)) {
+                return new WP_Error('duplicate_redirect', __( 'A redirect for this URL already exists', 'digispot-ai' ), array('status' => 409));
             }
             $this->consolidate_redirect_chains($old_url, $new_url);
         }
@@ -376,10 +761,10 @@ class Digispot_Redirects_Manager {
         if ($result === false) {
             // Check if it's a duplicate entry
             if ($wpdb->last_error && strpos($wpdb->last_error, 'Duplicate entry') !== false) {
-                return new WP_Error('duplicate_redirect', 'A redirect for this URL already exists', array('status' => 409));
+                return new WP_Error('duplicate_redirect', __( 'A redirect for this URL already exists', 'digispot-ai' ), array('status' => 409));
             }
             
-            return new WP_Error('database_error', 'Failed to create redirect', array('status' => 500));
+            return new WP_Error('database_error', __( 'Failed to create redirect', 'digispot-ai' ), array('status' => 500));
         }
 
         // Get the created redirect and format it
@@ -390,6 +775,89 @@ class Digispot_Redirects_Manager {
         );
 
         return $this->format_redirect_for_frontend($created_redirect);
+    }
+
+    /**
+     * Insert a redirect on behalf of an importer.
+     *
+     * Validates like create_redirect(), but never rewrites other rows (no
+     * chain consolidation: an import must not change existing customer
+     * redirects), keeps the source plugin's hit count, and reports a
+     * duplicate source instead of erroring.
+     *
+     * @param string $old_url    Source path (exact) or pattern (regex).
+     * @param string $new_url    Target; ignored for 410/451.
+     * @param int    $type       HTTP status.
+     * @param string $match_type exact | regex.
+     * @param int    $hits       Hit count carried over from the source.
+     * @return string 'inserted' | 'exists' | 'invalid'
+     */
+    public function import_redirect($old_url, $new_url, $type, $match_type, $hits = 0) {
+        global $wpdb;
+
+        $type        = intval($type);
+        $is_regex    = ('regex' === $match_type);
+        $no_location = in_array($type, self::NO_LOCATION_CODES, true);
+
+        if (!in_array($type, array_merge(self::LOCATION_CODES, self::NO_LOCATION_CODES), true)) {
+            return 'invalid';
+        }
+
+        if ($is_regex) {
+            // Patterns are stored as authored (sanitize_text_field would strip
+            // percent-encoded spans); only control characters are removed.
+            $old_url = trim((string) preg_replace('/[\x00-\x1F\x7F]/', '', (string) $old_url));
+            if ('' === $old_url || false === @preg_match('#' . str_replace('#', '\\#', $old_url) . '#i', '')) { // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- compile check only.
+                return 'invalid';
+            }
+        } else {
+            $old_url = $this->sanitize_url_path((string) $old_url);
+        }
+
+        $new_url = trim((string) $new_url);
+        if ($no_location) {
+            $new_url = '';
+        } else {
+            if ('' !== $new_url && !preg_match('#^(https?:)?//#i', $new_url) && '/' !== $new_url[0]) {
+                $new_url = '/' . $new_url; // relative target stored without its leading slash
+            }
+            $new_url = esc_url_raw($new_url);
+            if ('' === $new_url) {
+                return 'invalid';
+            }
+        }
+
+        if ('' === $old_url || strlen($old_url) > 500 || strlen($new_url) > 500) {
+            return 'invalid';
+        }
+
+        $exists = Digispot_Database_Helper::safe_get_var(
+            "SELECT id FROM %i WHERE old_url = %s",
+            $this->table_name,
+            array($old_url)
+        );
+        if ($exists) {
+            return 'exists';
+        }
+
+        $result = $wpdb->insert(
+            $this->table_name,
+            array(
+                'old_url'       => $old_url,
+                'new_url'       => $new_url,
+                'redirect_type' => $type,
+                'match_type'    => $is_regex ? 'regex' : 'exact',
+                'status'        => 'active',
+                'hits'          => max(0, intval($hits)),
+                'created_at'    => current_time('mysql'),
+            ),
+            array('%s', '%s', '%d', '%s', '%s', '%d', '%s')
+        );
+
+        if (false === $result) {
+            return ($wpdb->last_error && false !== strpos($wpdb->last_error, 'Duplicate entry')) ? 'exists' : 'invalid';
+        }
+        return 'inserted';
     }
 
     /**
@@ -421,10 +889,13 @@ class Digispot_Redirects_Manager {
         );
 
         if (!$current_status) {
-            return new WP_Error('redirect_not_found', 'Redirect not found', array('status' => 404));
+            return new WP_Error('redirect_not_found', __( 'Redirect not found', 'digispot-ai' ), array('status' => 404));
         }
 
         $new_status = ($current_status === 'active') ? 'inactive' : 'active';
+        if ('active' === $new_status && $this->activation_loops((int) $id)) {
+            return new WP_Error('redirect_loop', __( 'Turning this redirect on would create a loop with another active redirect.', 'digispot-ai' ), array('status' => 400));
+        }
 
         $result = $wpdb->update(
             $this->table_name,
@@ -435,7 +906,7 @@ class Digispot_Redirects_Manager {
         );
 
         if ($result === false) {
-            return new WP_Error('database_error', 'Failed to toggle redirect status', array('status' => 500));
+            return new WP_Error('database_error', __( 'Failed to toggle redirect status', 'digispot-ai' ), array('status' => 500));
         }
 
         // Return updated redirect
@@ -466,16 +937,16 @@ class Digispot_Redirects_Manager {
 
         // Validate redirect type (Location codes + 410/451).
         if (!in_array($redirect_type, array_merge(self::LOCATION_CODES, self::NO_LOCATION_CODES), true)) {
-            return new WP_Error('invalid_redirect_type', 'Invalid redirect type provided', array('status' => 400));
+            return new WP_Error('invalid_redirect_type', __( 'Invalid redirect type provided', 'digispot-ai' ), array('status' => 400));
         }
         if (empty($old_url)) {
-            return new WP_Error('missing_urls', 'A source URL or pattern is required', array('status' => 400));
+            return new WP_Error('missing_urls', __( 'A source URL or pattern is required', 'digispot-ai' ), array('status' => 400));
         }
         if (!$no_location && empty($new_url)) {
-            return new WP_Error('missing_urls', 'A target URL is required for this redirect type', array('status' => 400));
+            return new WP_Error('missing_urls', __( 'A target URL is required for this redirect type', 'digispot-ai' ), array('status' => 400));
         }
         if ($is_regex && false === @preg_match('#' . str_replace('#', '\\#', $old_url) . '#i', '')) {
-            return new WP_Error('invalid_regex', 'The redirect pattern is not a valid regular expression', array('status' => 400));
+            return new WP_Error('invalid_regex', __( 'The redirect pattern is not a valid regular expression', 'digispot-ai' ), array('status' => 400));
         }
 
         // Get the current redirect before updating
@@ -488,7 +959,7 @@ class Digispot_Redirects_Manager {
         // Loop prevention + chain consolidation only apply to exact Location redirects.
         if (!$is_regex && !$no_location) {
             if ($this->would_create_loop($old_url, $new_url, $id)) {
-                return new WP_Error('redirect_loop', 'This redirect would create a loop', array('status' => 400));
+                return new WP_Error('redirect_loop', __( 'This redirect would create a loop', 'digispot-ai' ), array('status' => 400));
             }
             if ($current_redirect && $current_redirect->new_url !== $new_url) {
                 $this->consolidate_redirect_chains($old_url, $new_url);
@@ -509,7 +980,7 @@ class Digispot_Redirects_Manager {
         );
 
         if ($result === false) {
-            return new WP_Error('database_error', 'Failed to update redirect', array('status' => 500));
+            return new WP_Error('database_error', __( 'Failed to update redirect', 'digispot-ai' ), array('status' => 500));
         }
 
         // Return the formatted row (same shape as create_redirect) so callers
@@ -529,11 +1000,29 @@ class Digispot_Redirects_Manager {
     }
 
     /**
+     * A request or stored path in one form: percent-decoded UTF-8, then
+     * sanitized. Matching, storage and the 404 log all use it, so
+     * "/caf%C3%A9-menu" and "/café-menu" are the same path and a non-English
+     * address never collapses to "/".
+     */
+    public static function clean_path($path) {
+        $decoded = rawurldecode((string) $path);
+        // Broken encodings (not valid UTF-8 once decoded) stay encoded, so
+        // sanitize_text_field() drops them instead of storing "\u{FFFD}".
+        if ('' === wp_check_invalid_utf8($decoded)) {
+            $decoded = (string) $path;
+        }
+        return sanitize_text_field($decoded);
+    }
+
+    /**
      * Sanitize URL path for old_url
      */
     private function sanitize_url_path($url) {
         // Remove protocol and domain if present
-        $url = preg_replace('#^https?://[^/]+#', '', $url);
+        $url = preg_replace('#^https?://[^/]+#', '', (string) $url);
+        $had_path = '' !== trim((string) $url, "/ \t\n\r");
+        $url = self::clean_path($url);
         
         // Ensure it starts with /
         if (!empty($url) && $url[0] !== '/') {
@@ -546,8 +1035,24 @@ class Digispot_Redirects_Manager {
             $url = '/';
         }
         
-        // Sanitize
-        return sanitize_text_field($url);
+        // Something that wasn't the home page must never turn into "/".
+        if ('/' === $url && $had_path) {
+            return '';
+        }
+        return $url;
+    }
+
+    /** Would switching this (exact, Location-sending) redirect on close a loop? */
+    private function activation_loops($id) {
+        $row = Digispot_Database_Helper::safe_get_row(
+            "SELECT old_url, new_url, redirect_type, match_type FROM %i WHERE id = %d",
+            $this->table_name,
+            array((int) $id)
+        );
+        if (!$row || 'regex' === ($row->match_type ?? 'exact') || in_array((int) $row->redirect_type, self::NO_LOCATION_CODES, true)) {
+            return false;
+        }
+        return $this->would_create_loop($row->old_url, $row->new_url, (int) $id);
     }
 
     /**
@@ -555,6 +1060,12 @@ class Digispot_Redirects_Manager {
      */
     private function would_create_loop($old_url, $new_url, $exclude_id = null) {
         global $wpdb;
+
+        // A target on another host (a domain move) can't loop back here.
+        $target_host = wp_parse_url((string) $new_url, PHP_URL_HOST);
+        if ($target_host && strtolower((string) $target_host) !== strtolower((string) wp_parse_url(home_url(), PHP_URL_HOST))) {
+            return false;
+        }
 
         // Parse the new URL to get just the path
         $new_path = wp_parse_url($new_url, PHP_URL_PATH);
@@ -618,57 +1129,83 @@ class Digispot_Redirects_Manager {
     }
 
     /**
+     * Redirects that point at $old_url, which creating $old_url → $new_url
+     * re-points to $new_url (chain consolidation). Read-only, so a dry run or
+     * an approval preview can show them before anything changes.
+     *
+     * @return array[] id, source, target (current), new_target.
+     */
+    public function chain_redirects_to_repoint($old_url, $new_url) {
+        $old_url = $this->sanitize_url_path($old_url);
+        $rows    = array();
+        foreach ($this->redirects_pointing_at($old_url) as $redirect) {
+            $rows[] = array(
+                'id'         => (int) $redirect->id,
+                'source'     => (string) $redirect->old_url,
+                'target'     => (string) $redirect->new_url,
+                'new_target' => (string) esc_url_raw($new_url),
+            );
+        }
+        return $rows;
+    }
+
+    /**
+     * Rows whose target resolves to exactly $old_url (path match, so /blog
+     * never matches /blog-post).
+     */
+    private function redirects_pointing_at($old_url) {
+        $rows = Digispot_Database_Helper::safe_get_results(
+            "SELECT id, old_url, new_url FROM %i WHERE (new_url = %s OR new_url = %s)",
+            $this->table_name,
+            array($old_url, $old_url . '/')
+        );
+        $out = array();
+        foreach ((array) $rows as $redirect) {
+            $path = wp_parse_url($redirect->new_url, PHP_URL_PATH);
+            if (!$path) {
+                $path = $redirect->new_url;
+            }
+            if ($this->sanitize_url_path($path) === $old_url) {
+                $out[] = $redirect;
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Consolidate redirect chains when creating new redirects
      * When creating A→C, if there are existing redirects B→A, update them to B→C
      */
     private function consolidate_redirect_chains($old_url, $new_url) {
         global $wpdb;
 
-        // Parse new URL to get path
-        $new_path = wp_parse_url($new_url, PHP_URL_PATH);
-        if (!$new_path) {
-            $new_path = $new_url;
-        }
-        $new_path = $this->sanitize_url_path($new_path);
-
-        // Find all redirects that point TO the old_url
-        // If we're creating A→C, and there's B→A, we want to update B→A to B→C
-        // FIXED: Use exact match instead of LIKE to prevent matching partial paths
-        // (e.g., /blog should NOT match /blog-post)
-        $redirects_to_update = Digispot_Database_Helper::safe_get_results(
-            "SELECT id, old_url, new_url FROM %i WHERE (new_url = %s OR new_url = %s)",
-            $this->table_name,
-            array($old_url, $old_url . '/')
-        );
+        $redirects_to_update = $this->redirects_pointing_at($old_url);
 
         $updated_count = 0;
         foreach ($redirects_to_update as $redirect) {
-            // Parse the redirect's new_url to get just the path
-            $redirect_new_path = wp_parse_url($redirect->new_url, PHP_URL_PATH);
-            if (!$redirect_new_path) {
-                $redirect_new_path = $redirect->new_url;
-            }
-            $redirect_new_path = $this->sanitize_url_path($redirect_new_path);
+            $before_row = Digispot_Database_Helper::safe_get_row('SELECT * FROM %i WHERE id = %d', $this->table_name, array((int) $redirect->id), ARRAY_A);
+            // Update this redirect to point to our new destination
+            $update_result = $wpdb->update(
+                $this->table_name,
+                array('new_url' => $new_url),
+                array('id' => $redirect->id),
+                array('%s'),
+                array('%d')
+            );
 
-            // Check if this redirect's destination matches our old_url
-            if ($redirect_new_path === $old_url) {
-                // Update this redirect to point to our new destination
-                $update_result = $wpdb->update(
-                    $this->table_name,
-                    array('new_url' => $new_url),
-                    array('id' => $redirect->id),
-                    array('%s'),
-                    array('%d')
-                );
-
-                if ($update_result !== false) {
-                    $updated_count++;
-                    Digispot_Logger::debug('Consolidated redirect chain', array(
-                        'redirect_id' => $redirect->id,
-                        'old_chain' => $redirect->old_url . '→' . $redirect->new_url,
-                        'new_chain' => $redirect->old_url . '→' . $new_url
-                    ));
+            if ($update_result !== false) {
+                $updated_count++;
+                // In the change history like any edit, so undoing the run (or an
+                // import) puts the old target back.
+                if (class_exists('Digispot_Fix_Log_Recorder') && is_array($before_row)) {
+                    $after_row = Digispot_Database_Helper::safe_get_row('SELECT * FROM %i WHERE id = %d', $this->table_name, array((int) $redirect->id), ARRAY_A);
+                    Digispot_Fix_Log_Recorder::record('redirect', (int) $redirect->id, '@redirect', 'update', $before_row, $after_row);
                 }
+                Digispot_Logger::debug('Consolidated redirect chain', array(
+                    'redirect_id' => $redirect->id,
+                    'old_chain' => $redirect->old_url . '→' . $redirect->new_url,
+                    'new_chain' => $redirect->old_url . '→' . $new_url
+                ));
             }
         }
 
@@ -712,8 +1249,13 @@ class Digispot_Redirects_Manager {
      * Auto-create redirect when post/page slug changes
      */
     public function maybe_create_redirect_on_slug_change($post_id, $post_after, $post_before) {
-        // Only handle published posts and pages
-        if (!in_array($post_after->post_type, array('post', 'page'))) {
+        /**
+         * Post types whose slug changes get an automatic 301 from the old URL.
+         *
+         * @param string[] $post_types Default post, page and product.
+         */
+        $post_types = (array) apply_filters('digispot_slug_redirect_post_types', array('post', 'page', 'product'));
+        if (!in_array($post_after->post_type, $post_types, true)) {
             return;
         }
 
@@ -750,6 +1292,10 @@ class Digispot_Redirects_Manager {
 
         $old_path = $this->sanitize_url_path($old_path);
         $new_path = $this->sanitize_url_path($new_path);
+        
+        if (empty($old_path) || '/' === $old_path) {
+            return;
+        }
 
         global $wpdb;
 
@@ -873,6 +1419,7 @@ class Digispot_Redirects_Manager {
         // Temporarily filter the post to use old slug
         add_filter('post_link', array($this, 'filter_permalink_with_old_slug'), 10, 2);
         add_filter('page_link', array($this, 'filter_permalink_with_old_slug'), 10, 2);
+        add_filter('post_type_link', array($this, 'filter_permalink_with_old_slug'), 999, 2);
         $this->_temp_old_post = $old_post;
 
         $old_url = get_permalink($post);
@@ -880,6 +1427,7 @@ class Digispot_Redirects_Manager {
         // Remove filters and cleanup
         remove_filter('post_link', array($this, 'filter_permalink_with_old_slug'), 10);
         remove_filter('page_link', array($this, 'filter_permalink_with_old_slug'), 10);
+        remove_filter('post_type_link', array($this, 'filter_permalink_with_old_slug'), 999);
         unset($this->_temp_old_post);
 
         return $old_url;
@@ -893,7 +1441,8 @@ class Digispot_Redirects_Manager {
      * @return string Modified permalink
      */
     public function filter_permalink_with_old_slug($permalink, $post) {
-        if (isset($this->_temp_old_post) && $post->ID === $this->_temp_old_post->ID) {
+        $post = get_post($post); // page_link passes an ID.
+        if ($post && isset($this->_temp_old_post) && $post->ID === $this->_temp_old_post->ID) {
             // Replace the current slug with the old slug in the permalink
             $current_slug = $post->post_name;
             $old_slug = $this->_temp_old_post->post_name;
@@ -905,5 +1454,141 @@ class Digispot_Redirects_Manager {
             }
         }
         return $permalink;
+    }
+
+    /* ------------------------------------------------ redirect suggestions */
+
+    /**
+     * Record a redirect for a URL that just stopped working (e.g. a product
+     * moved to the trash), or create it straight away when $create is true.
+     * One open record per post; a newer one replaces it.
+     *
+     * @param array $s      {post_id, title, source (path), target (URL), reason}.
+     * @param bool  $create Create the 301 now instead of suggesting it.
+     * @return array The stored record.
+     */
+    public static function suggest(array $s, $create = false) {
+        $manager = new self();
+        $record  = array(
+            'id'          => substr(md5((int) $s['post_id'] . '|' . $s['source'] . '|' . microtime()), 0, 12),
+            'post_id'     => (int) $s['post_id'],
+            'title'       => sanitize_text_field((string) $s['title']),
+            'source'      => $manager->sanitize_url_path((string) $s['source']),
+            'target'      => esc_url_raw((string) $s['target']),
+            'reason'      => sanitize_text_field((string) $s['reason']),
+            'status'      => 'pending',
+            'redirect_id' => 0,
+            'created'     => gmdate('c'),
+        );
+        if ('' === $record['source'] || '' === $record['target']) {
+            return array();
+        }
+
+        // Someone already redirects this URL: nothing to suggest.
+        global $wpdb;
+        $existing = $wpdb->get_var($wpdb->prepare('SELECT id FROM %i WHERE old_url = %s', $manager->table_name, $record['source']));
+        if ($existing) {
+            return array();
+        }
+
+        if ($create) {
+            $created = $manager->create_redirect($record['source'], $record['target'], 301);
+            if (is_wp_error($created)) {
+                return array();
+            }
+            $record['status']      = 'auto';
+            $record['redirect_id'] = (int) $created['id'];
+        }
+
+        $list = array_values(array_filter(self::all_suggestions(), static function ($row) use ($record) {
+            return !('pending' === $row['status'] && $row['post_id'] === $record['post_id']);
+        }));
+        array_unshift($list, $record);
+        self::store_suggestions($list);
+        return $record;
+    }
+
+    /** Every stored record (pending, accepted, auto), newest first. */
+    public static function all_suggestions() {
+        $list = get_option(self::SUGGESTIONS_OPTION, array());
+        return is_array($list) ? array_values(array_filter($list, 'is_array')) : array();
+    }
+
+    /** Open suggestions, newest first. */
+    public static function pending_suggestions() {
+        return array_values(array_filter(self::all_suggestions(), static function ($row) {
+            return 'pending' === $row['status'];
+        }));
+    }
+
+    private static function store_suggestions(array $list) {
+        if (count($list) > self::SUGGESTIONS_MAX) {
+            // Drop the oldest settled records first, then the oldest pending ones.
+            $pending = array_values(array_filter($list, static function ($r) { return 'pending' === $r['status']; }));
+            $settled = array_values(array_filter($list, static function ($r) { return 'pending' !== $r['status']; }));
+            $settled = array_slice($settled, 0, max(0, self::SUGGESTIONS_MAX - count($pending)));
+            $list    = array_slice(array_merge($pending, $settled), 0, self::SUGGESTIONS_MAX);
+        }
+        update_option(self::SUGGESTIONS_OPTION, $list, false);
+    }
+
+    /**
+     * Accept a suggestion: create its 301 (optionally to another target).
+     *
+     * @return array|WP_Error The created redirect.
+     */
+    public static function accept_suggestion($id, $target = '') {
+        $list = self::all_suggestions();
+        foreach ($list as $i => $row) {
+            if ($row['id'] !== $id || 'pending' !== $row['status']) {
+                continue;
+            }
+            $manager = new self();
+            $created = $manager->create_redirect($row['source'], '' !== $target ? $target : $row['target'], 301);
+            if (is_wp_error($created)) {
+                return $created;
+            }
+            $list[$i]['status']      = 'accepted';
+            $list[$i]['redirect_id'] = (int) $created['id'];
+            self::store_suggestions($list);
+            return $created;
+        }
+        return new WP_Error('digispot_suggestion_not_found', __('That suggestion no longer exists.', 'digispot-ai'), array('status' => 404));
+    }
+
+    public static function dismiss_suggestion($id) {
+        $list = self::all_suggestions();
+        $kept = array_values(array_filter($list, static function ($row) use ($id) {
+            return $row['id'] !== $id;
+        }));
+        if (count($kept) === count($list)) {
+            return false;
+        }
+        self::store_suggestions($kept);
+        return true;
+    }
+
+    /**
+     * The post is live again: drop its open suggestion and delete the
+     * redirects created from its records (they would now hide the live page)
+     * while they still point where we set them.
+     */
+    public static function forget_suggestions_for($post_id) {
+        $list = self::all_suggestions();
+        $kept = array();
+        $manager = new self();
+        global $wpdb;
+        foreach ($list as $row) {
+            if ((int) $row['post_id'] !== (int) $post_id) {
+                $kept[] = $row;
+                continue;
+            }
+            if (!empty($row['redirect_id'])) {
+                $wpdb->delete($manager->table_name, array('id' => (int) $row['redirect_id'], 'old_url' => $row['source']), array('%d', '%s'));
+            }
+        }
+        if (count($kept) !== count($list)) {
+            self::store_suggestions($kept);
+        }
     }
 } 

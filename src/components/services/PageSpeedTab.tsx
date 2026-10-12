@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { Zap, RefreshCw, Settings, Cloud, AlertCircle, Smartphone, Monitor, Info } from 'lucide-react';
 import { getPageSpeedSnapshot, type PageSpeedSnapshot } from '../../api/googleApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 type Strategy = 'mobile' | 'desktop';
 
@@ -27,10 +28,10 @@ function vitalStatus(
 
   const good = (ok: boolean, mid: boolean) =>
     ok
-      ? { label: 'Good', className: 'bg-emerald-50 text-emerald-700' }
+      ? { label: __('Good', 'digispot-ai'), className: 'bg-emerald-50 text-emerald-700' }
       : mid
-        ? { label: 'Needs work', className: 'bg-amber-50 text-amber-700' }
-        : { label: 'Poor', className: 'bg-red-50 text-red-700' };
+        ? { label: __('Needs work', 'digispot-ai'), className: 'bg-amber-50 text-amber-700' }
+        : { label: __('Poor', 'digispot-ai'), className: 'bg-red-50 text-red-700' };
 
   switch (metric) {
     case 'lcp':
@@ -64,8 +65,8 @@ function formatVital(
 
 function formatSavings(ms: number | null | undefined): string {
   if (ms == null || ms <= 0) return '';
-  if (ms >= 1000) return `Est. ${(ms / 1000).toFixed(1)}s`;
-  return `Est. ${Math.round(ms)}ms`;
+  if (ms >= 1000) return sprintf(_x('Est. %ss', '%s: ms', 'digispot-ai'), (ms / 1000).toFixed(1));
+  return sprintf(_x('Est. %sms', '%s: ms', 'digispot-ai'), Math.round(ms));
 }
 
 interface PageSpeedTabProps {
@@ -74,7 +75,7 @@ interface PageSpeedTabProps {
 
 /**
  * Homepage lab dashboard for WordPress.
- * Full CrUX / multi-URL → Digispot Cloud (#/seo-audit/web-vitals).
+ * Full CrUX / multi-URL → Digispot AI (#/performance/web-vitals).
  */
 const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
   const [strategy, setStrategy] = useState<Strategy>('mobile');
@@ -94,12 +95,12 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
         const data = await getPageSpeedSnapshot(strategy, force);
         setSnapshot(data);
         if (data.status === 'no_key') {
-          setError(data.message || 'PageSpeed API key is not configured.');
+          setError(data.message || __('PageSpeed API key is not configured.', 'digispot-ai'));
         } else if (data.status !== 'ok') {
-          setError(data.message || 'PageSpeed request failed.');
+          setError(data.message || __('PageSpeed request failed.', 'digispot-ai'));
         }
       } catch (err) {
-        setError(err instanceof Error ? err.message : 'Failed to load PageSpeed snapshot.');
+        setError(err instanceof Error ? err.message : __('Failed to load PageSpeed snapshot.', 'digispot-ai'));
         setSnapshot(null);
       } finally {
         setLoading(false);
@@ -117,17 +118,25 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
       <div className="space-y-4">
         <div className="border border-gray-200 rounded-lg p-6 text-center">
           <Zap size={48} className="mx-auto text-gray-400 mb-3" />
-          <h3 className="text-base font-semibold text-gray-900 mb-2">PageSpeed Insights</h3>
+          <h3 className="text-base font-semibold text-gray-900 mb-2">{__('PageSpeed Insights', 'digispot-ai')}</h3>
           <p className="text-sm text-gray-600 mb-4">
-            Add a Google PageSpeed API key to see homepage performance, Core Web Vitals, and top fixes.
+            {__('See homepage performance, Core Web Vitals, and top fixes. Free with a connected Digispot account — or bring your own Google PageSpeed API key.', 'digispot-ai')}
           </p>
-          <Link
-            to="/settings/pagespeed"
-            className="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 bg-white hover:bg-gray-50"
-          >
-            <Settings size={16} className="mr-2" />
-            Configure in Settings → PageSpeed
-          </Link>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <Link
+              to="/settings/cloud"
+              className="inline-flex items-center px-4 py-2 text-sm font-semibold rounded-lg text-white bg-brand-500 hover:bg-brand-600"
+            >
+              {__('Connect Digispot (free)', 'digispot-ai')}
+            </Link>
+            <Link
+              to="/settings/pagespeed"
+              className="inline-flex items-center px-4 py-2 border border-gray-300 text-sm font-medium rounded-lg text-gray-700 bg-white hover:bg-gray-50"
+            >
+              <Settings size={16} className="mr-2" />
+              {__('Use my own API key', 'digispot-ai')}
+            </Link>
+          </div>
         </div>
         <CloudUpsell />
       </div>
@@ -135,7 +144,6 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
   }
 
   const score = snapshot?.performance_score ?? null;
-  const ok = snapshot?.status === 'ok';
   const opportunities = snapshot?.opportunities ?? [];
 
   return (
@@ -145,10 +153,10 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
             <div>
               <h3 className="text-sm font-semibold text-gray-900 flex items-center gap-2">
                 <Zap size={16} className="text-brand-500" />
-                Homepage PageSpeed
+                {__('Homepage PageSpeed', 'digispot-ai')}
               </h3>
               <p className="text-2xs text-gray-500 mt-1">
-                Lab snapshot for your WordPress homepage. Not a live visitor score.
+                {__('Lab snapshot for your WordPress homepage. Not a live visitor score.', 'digispot-ai')}
               </p>
               {snapshot?.url && (
                 <p className="text-2xs text-gray-400 mt-1 font-mono truncate max-w-md">{snapshot.url}</p>
@@ -163,7 +171,7 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
                     strategy === 'mobile' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'
                   }`}
                 >
-                  <Smartphone size={12} /> Mobile
+                  <Smartphone size={12} /> {__('Mobile', 'digispot-ai')}
                 </button>
                 <button
                   type="button"
@@ -172,7 +180,7 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
                     strategy === 'desktop' ? 'bg-gray-900 text-white' : 'text-gray-600 hover:bg-gray-50'
                   }`}
                 >
-                  <Monitor size={12} /> Desktop
+                  <Monitor size={12} /> {__('Desktop', 'digispot-ai')}
                 </button>
               </div>
               <button
@@ -182,7 +190,7 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
                 className="text-xs py-1.5 px-3 border border-gray-300 text-gray-700 bg-white rounded-lg hover:bg-gray-50 flex items-center disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap shadow-xs font-medium"
               >
                 <RefreshCw size={12} className={`mr-1.5 ${loading ? 'animate-spin' : ''}`} />
-                {loading ? 'Running…' : 'Refresh'}
+                {loading ? __('Running…', 'digispot-ai') : __('Refresh', 'digispot-ai')}
               </button>
             </div>
           </div>
@@ -190,8 +198,7 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
           <div className="flex items-start gap-2 rounded-md border border-gray-200 bg-gray-50 px-3 py-2">
             <Info size={14} className="text-gray-500 mt-0.5 shrink-0" />
             <p className="text-2xs text-gray-600 leading-relaxed">
-              Lab scores naturally move a few points each run (network, CPU, cache). Use Refresh sparingly —
-              results are cached for about an hour. Stable field monitoring is on Digispot Cloud.
+              {__('Lab scores naturally move a few points each run (network, CPU, cache). Use Refresh sparingly — results are cached for about an hour. Stable field monitoring is on Digispot AI.', 'digispot-ai')}
             </p>
           </div>
 
@@ -202,13 +209,13 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
             </div>
           )}
 
-          {loading && !ok ? (
+          {loading && !snapshot ? (
             <div className="py-10 text-center text-xs text-gray-500">
               <RefreshCw size={20} className="mx-auto mb-2 animate-spin text-brand-500" />
-              Analyzing homepage…
+              {__('Analyzing homepage…', 'digispot-ai')}
             </div>
-          ) : ok ? (
-            <>
+          ) : snapshot ? (
+            <div className={loading ? 'opacity-60 transition-opacity pointer-events-none' : ''}>
               <div className="flex flex-wrap items-center gap-5">
                 <div
                   className={`w-20 h-20 rounded-full border-4 flex items-center justify-center ${scoreRing(score)}`}
@@ -218,32 +225,39 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
                   </span>
                 </div>
                 <div>
-                  <p className="text-sm font-semibold text-gray-900">Performance score</p>
+                  <p className="text-sm font-semibold text-gray-900">{__('Performance score', 'digispot-ai')}</p>
                   <p className="text-2xs text-gray-500 mt-0.5">
-                    {snapshot?.cached ? 'Cached result' : 'Fresh lab run'}
+                    {snapshot?.stale != null
+                      ? __('Last measurement', 'digispot-ai')
+                      : snapshot?.cached ? __('Cached result', 'digispot-ai') : __('Fresh lab run', 'digispot-ai')}
                     {snapshot?.fetched_at
                       ? ` · ${new Date(snapshot.fetched_at).toLocaleString()}`
                       : ''}
                   </p>
+                  {snapshot?.stale != null && (
+                    <p className="mt-0.5 text-2xs text-amber-700">
+                      {__('PageSpeed Insights did not answer just now, so this is the last result. Digispot measures again in the background.', 'digispot-ai')}
+                    </p>
+                  )}
                 </div>
               </div>
 
               <div>
                 <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                  Core Web Vitals
+                  {__('Core Web Vitals', 'digispot-ai')}
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                   {(
                     [
-                      { key: 'lcp' as const, title: 'LCP', hint: 'Largest Contentful Paint' },
-                      { key: 'inp' as const, title: 'INP', hint: 'Interaction to Next Paint' },
-                      { key: 'cls' as const, title: 'CLS', hint: 'Cumulative Layout Shift' },
+                      { key: 'lcp' as const, title: 'LCP', hint: __('Largest Contentful Paint', 'digispot-ai') },
+                      { key: 'inp' as const, title: 'INP', hint: __('Interaction to Next Paint', 'digispot-ai') },
+                      { key: 'cls' as const, title: 'CLS', hint: __('Cumulative Layout Shift', 'digispot-ai') },
                     ] as const
                   ).map((m) => {
                     const value = snapshot?.[m.key] ?? null;
                     const status = vitalStatus(m.key, value);
                     return (
-                      <div key={m.key} className="rounded-lg border border-gray-200 bg-white p-3">
+                      <div key={m.key} className="bg-white border border-gray-200 rounded-card shadow-card p-3">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-2xs font-semibold text-gray-500 uppercase">{m.title}</span>
                           <span className={`text-2xs font-medium px-1.5 py-0.5 rounded ${status.className}`}>
@@ -262,21 +276,21 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
 
               <div>
                 <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                  Lab load metrics
+                  {__('Lab load metrics', 'digispot-ai')}
                 </p>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {(
                     [
                       { key: 'fcp' as const, title: 'FCP' },
-                      { key: 'tbt' as const, title: 'TBT' },
-                      { key: 'si' as const, title: 'Speed Index' },
-                      { key: 'tti' as const, title: 'TTI' },
+                      { key: 'tbt' as const, title: __('TBT', 'digispot-ai') },
+                      { key: 'si' as const, title: __('Speed Index', 'digispot-ai') },
+                      { key: 'tti' as const, title: __('TTI', 'digispot-ai') },
                     ] as const
                   ).map((m) => {
                     const value = snapshot?.[m.key] ?? null;
                     const status = vitalStatus(m.key, value);
                     return (
-                      <div key={m.key} className="rounded-lg border border-gray-200 bg-white p-3">
+                      <div key={m.key} className="bg-white border border-gray-200 rounded-card shadow-card p-3">
                         <div className="flex items-center justify-between gap-1">
                           <span className="text-2xs font-semibold text-gray-500 uppercase">{m.title}</span>
                           <span className={`text-2xs font-medium px-1.5 py-0.5 rounded ${status.className}`}>
@@ -295,9 +309,9 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
               {opportunities.length > 0 && (
                 <div>
                   <p className="text-2xs font-semibold text-gray-500 uppercase tracking-wide mb-2">
-                    Top opportunities
+                    {__('Top opportunities', 'digispot-ai')}
                   </p>
-                  <ul className="divide-y divide-gray-100 rounded-lg border border-gray-200 bg-white">
+                  <ul className="divide-y divide-gray-100 bg-white border border-gray-200 rounded-card shadow-card">
                     {opportunities.map((op) => (
                       <li key={op.id} className="flex items-start justify-between gap-3 px-3 py-2.5">
                         <div className="min-w-0">
@@ -314,12 +328,12 @@ const PageSpeedTab: React.FC<PageSpeedTabProps> = ({ keyConfigured }) => {
                   </ul>
                 </div>
               )}
-            </>
+            </div>
           ) : null}
 
           <div className="flex justify-end pt-4 border-t border-gray-100">
             <Link to="/settings/pagespeed" className="text-sm font-medium text-brand-600 hover:text-brand-700">
-              Manage API Key in Settings
+              {__('Manage API Key in Settings', 'digispot-ai')}
             </Link>
           </div>
         </div>
@@ -334,17 +348,17 @@ const CloudUpsell: React.FC = () => (
     <div className="flex items-start gap-2.5">
       <Cloud size={18} className="text-brand-500 mt-0.5 shrink-0" />
       <div>
-        <p className="text-xs font-semibold text-gray-900">Full Core Web Vitals</p>
+        <p className="text-xs font-semibold text-gray-900">{__('Full Core Web Vitals', 'digispot-ai')}</p>
         <p className="text-2xs text-gray-500 mt-0.5">
-          Field (CrUX) data, multi-URL monitoring, and history live on Digispot Cloud.
+          {__('Field (CrUX) data, multi-URL monitoring, and history live on Digispot AI.', 'digispot-ai')}
         </p>
       </div>
     </div>
     <Link
-      to="/seo-audit/web-vitals"
+      to="/performance/web-vitals"
       className="inline-flex items-center justify-center rounded-md border border-brand-200 bg-brand-50 px-3 py-1.5 text-xs font-semibold text-brand-700 hover:bg-brand-100 whitespace-nowrap"
     >
-      Open Web Vitals (Cloud)
+      {__('Open Core Web Vitals', 'digispot-ai')}
     </Link>
   </div>
 );

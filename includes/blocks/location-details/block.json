@@ -1,0 +1,69 @@
+{
+	"$schema": "https://schemas.wp.org/trunk/block.json",
+	"apiVersion": 3,
+	"name": "digispot/location-details",
+	"title": "Location details",
+	"category": "widgets",
+	"icon": "location",
+	"description": "Your business name, address, phone, email, opening hours and a directions link, from Local SEO.",
+	"keywords": [
+		"address",
+		"contact",
+		"phone",
+		"location"
+	],
+	"textdomain": "digispot-ai",
+	"attributes": {
+		"locationId": {
+			"type": "number",
+			"default": 0
+		},
+		"showName": {
+			"type": "boolean",
+			"default": true
+		},
+		"showAddress": {
+			"type": "boolean",
+			"default": true
+		},
+		"showPhone": {
+			"type": "boolean",
+			"default": true
+		},
+		"showEmail": {
+			"type": "boolean",
+			"default": true
+		},
+		"showHours": {
+			"type": "boolean",
+			"default": false
+		},
+		"showOpenNow": {
+			"type": "boolean",
+			"default": true
+		},
+		"showDirections": {
+			"type": "boolean",
+			"default": true
+		}
+	},
+	"supports": {
+		"html": false,
+		"align": [
+			"wide",
+			"full"
+		],
+		"color": {
+			"text": true,
+			"background": true,
+			"link": true
+		},
+		"spacing": {
+			"padding": true
+		},
+		"typography": {
+			"fontSize": true
+		}
+	},
+	"editorScript": "file:./index.js"
+}

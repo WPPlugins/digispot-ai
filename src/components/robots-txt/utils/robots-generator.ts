@@ -1,10 +1,18 @@
 import type { Crawler, SitemapEntry, PathRule } from "../types/RobotsTypes"
 
+/**
+ * "Crawl-delay: N" for a crawler given its own delay above 1 second, else ''
+ * (same rule as the server: no blanket delay, which only slows Bing).
+ */
+function delayLine(crawler: Crawler): string {
+  return crawler.crawlDelay && crawler.crawlDelay > 1 ? `Crawl-delay: ${crawler.crawlDelay}\n` : ''
+}
+
 export function generateRobotsTxt(
   crawlers: Crawler[] = [],
   sitemaps: SitemapEntry[] = [],
-  pathRules: PathRule[] = [],
-  globalCrawlDelay: number[] = [1],
+  _pathRules: PathRule[] = [],
+  _globalCrawlDelay: number[] = [1],
   mode: 'permissive' | 'restrictive' = 'permissive',
 ): string {
   let robotsContent = ""
@@ -30,13 +38,13 @@ export function generateRobotsTxt(
 
     if (enabledCrawlers.length > 0) {
       enabledCrawlers.forEach((crawler) => {
-        const crawlDelay = crawler.crawlDelay || globalCrawlDelay[0] || 1
         robotsContent += `User-agent: ${crawler.userAgent}\n`
         robotsContent += 'Allow: /\n'
         standardDisallowPaths.forEach((path) => {
           robotsContent += `Disallow: ${path}\n`
         })
-        robotsContent += `Crawl-delay: ${crawlDelay}\n\n`
+        robotsContent += 'Allow: /wp-admin/admin-ajax.php\n'
+        robotsContent += `${delayLine(crawler)}\n`
       })
     }
 
@@ -57,19 +65,17 @@ export function generateRobotsTxt(
     }
 
     // Now add specific rules for enabled crawlers with custom settings
-    const enabledWithCustom = enabledCrawlers.filter((c) =>
-      c.crawlDelay && c.crawlDelay !== globalCrawlDelay[0]
-    )
+    const enabledWithCustom = enabledCrawlers.filter((c) => delayLine(c) !== '')
 
     if (enabledWithCustom.length > 0) {
       enabledWithCustom.forEach((crawler) => {
-        const crawlDelay = crawler.crawlDelay || globalCrawlDelay[0] || 1
         robotsContent += `User-agent: ${crawler.userAgent}\n`
         robotsContent += 'Allow: /\n'
         standardDisallowPaths.forEach((path) => {
           robotsContent += `Disallow: ${path}\n`
         })
-        robotsContent += `Crawl-delay: ${crawlDelay}\n\n`
+        robotsContent += 'Allow: /wp-admin/admin-ajax.php\n'
+        robotsContent += `${delayLine(crawler)}\n`
       })
     }
 
@@ -79,7 +85,7 @@ export function generateRobotsTxt(
     standardDisallowPaths.forEach((path) => {
       robotsContent += `Disallow: ${path}\n`
     })
-    robotsContent += `Crawl-delay: ${globalCrawlDelay[0] || 1}\n\n`
+    robotsContent += 'Allow: /wp-admin/admin-ajax.php\n\n'
   }
 
   // Add sitemaps

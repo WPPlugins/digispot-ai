@@ -5,6 +5,7 @@ import {
   performancePathWithTab,
   type GooglePerformanceTab,
 } from '../lib/googlePerformanceTabs';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 export interface GoogleServicesStatus {
   gsc: boolean;
@@ -26,15 +27,15 @@ interface ServiceConfig {
 const SERVICES: ServiceConfig[] = [
   {
     key: 'gsc',
-    label: 'Search Console',
-    shortLabel: 'GSC',
+    label: __('Search Console', 'digispot-ai'),
+    shortLabel: __('GSC', 'digispot-ai'),
     tab: 'search-console',
     icon: <Search size={13} />,
     accent: 'blue',
   },
   {
     key: 'analytics',
-    label: 'Analytics',
+    label: __('Analytics', 'digispot-ai'),
     shortLabel: 'GA4',
     tab: 'analytics',
     icon: <BarChart3 size={13} />,
@@ -88,7 +89,7 @@ const GoogleConnectionPills: React.FC<GoogleConnectionPillsProps> = ({
   }
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" role="list" aria-label="Google service connections">
+    <div className="flex flex-wrap items-center gap-1.5" role="list" aria-label={__('Google service connections', 'digispot-ai')}>
       {SERVICES.map((service) => {
         const connected = status[service.key];
         const styles = accentStyles[service.accent];
@@ -103,8 +104,8 @@ const GoogleConnectionPills: React.FC<GoogleConnectionPillsProps> = ({
             }
             title={
               connected
-                ? `${service.label} connected — open in Performance`
-                : `Set up ${service.label} under Performance`
+                ? sprintf(_x('%s connected — open in Performance', '%s: label', 'digispot-ai'), service.label)
+                : sprintf(_x('Set up %s under Performance', '%s: label', 'digispot-ai'), service.label)
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
               connected ? styles.connected : styles.idle
@@ -131,11 +132,11 @@ const GoogleConnectionPills: React.FC<GoogleConnectionPillsProps> = ({
             </span>
             <span
               className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                connected ? 'bg-emerald-500' : 'bg-gray-300'
+                connected ? 'bg-emerald-500' : 'bg-red-500'
               }`}
               aria-hidden
             />
-            <span className="sr-only">{connected ? 'Connected' : 'Not connected'}</span>
+            <span className="sr-only">{connected ? __('Connected', 'digispot-ai') : __('Not connected', 'digispot-ai')}</span>
           </button>
         );
       })}

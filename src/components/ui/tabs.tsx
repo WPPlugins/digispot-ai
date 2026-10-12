@@ -4,6 +4,29 @@ import * as React from "react"
 
 import { cn } from "../../lib/utils"
 
+/*
+ * Navigation levels, one look per level across the plugin:
+ *  1. Header: the main sections.
+ *  2. Section tabs (SectionShell): underlined tabs on a full-width rule.
+ *  3. View tabs inside a page (Keywords views, Google views, Redirects): viewTabListClass / viewTabClass.
+ *  4. Small filters and toggles (1/2/3 words, 7/28/90 days, Mobile/Desktop): filterTabListClass /
+ *     filterTabClass, which TabsList / TabsTrigger below also use.
+ */
+export const viewTabListClass = 'inline-flex max-w-full flex-wrap items-center gap-1 rounded-lg border border-gray-200 bg-gray-100 p-1'
+export function viewTabClass(active: boolean): string {
+  return cn(
+    'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-3 py-1.5 text-sm font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40',
+    active ? 'bg-white text-gray-900 shadow-sm ring-1 ring-gray-200' : 'text-gray-600 hover:bg-white/60 hover:text-gray-900'
+  )
+}
+export const filterTabListClass = 'inline-flex items-center gap-0.5 rounded-md border border-gray-200 bg-gray-100 p-0.5'
+export function filterTabClass(active: boolean): string {
+  return cn(
+    'inline-flex items-center gap-1 whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40',
+    active ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+  )
+}
+
 // Context for managing tab state
 interface TabsContextValue {
   value?: string
@@ -15,6 +38,7 @@ const TabsContext = React.createContext<TabsContextValue | null>(null)
 const useTabsContext = () => {
   const context = React.useContext(TabsContext)
   if (!context) {
+    // eslint-disable-next-line digispot-i18n/no-untranslated -- developer error, never shown
     throw new Error('Tabs components must be used within a Tabs component')
   }
   return context
@@ -73,7 +97,7 @@ const TabsList = React.forwardRef<HTMLDivElement, TabsListProps>(
       role="tablist"
       className={cn(
         // Compact WP-native segmented control: a subtle inset track holding pills.
-        "inline-flex h-8 items-center justify-center gap-0.5 rounded-md bg-gray-100 p-0.5 text-gray-500",
+        filterTabListClass,
         className
       )}
       {...props}
@@ -122,7 +146,8 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
         onClick={handleClick}
         onKeyDown={handleKeyDown}
         className={cn(
-          "inline-flex items-center justify-center whitespace-nowrap rounded px-2.5 py-1 text-xs font-medium transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40 disabled:pointer-events-none disabled:opacity-50 data-[state=active]:bg-white data-[state=active]:text-gray-900 data-[state=active]:shadow-sm data-[state=inactive]:hover:text-gray-700",
+          filterTabClass(isActive),
+          "justify-center disabled:pointer-events-none disabled:opacity-50",
           className
         )}
         {...props}

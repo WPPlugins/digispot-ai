@@ -1,22 +1,19 @@
+import type { TimePeriod } from '../TimePeriodSelector';
 import React, { useState, useEffect } from 'react';
-import { PieChart, Pie, Cell, ResponsiveContainer, Legend, Tooltip } from 'recharts';
+import { PieChart, Pie, Cell, ResponsiveContainer, Tooltip } from 'recharts';
 import { Smartphone, AlertCircle, RefreshCw } from 'lucide-react';
 import * as googleApi from '../../api/googleApi';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../../lib/i18n';
 
 interface DeviceBreakdownChartProps {
-  window?: '7d' | '14d' | '30d' | '90d';
+  window?: TimePeriod;
 }
 
 const COLORS = {
   mobile: '#3b82f6',    // blue
   desktop: '#10b981',   // green
   tablet: '#f59e0b',    // amber
-};
-
-const DEVICE_ICONS = {
-  mobile: '📱',
-  desktop: '💻',
-  tablet: '📱',
 };
 
 const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
@@ -41,7 +38,7 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
       setTotalClicks(response.total_clicks);
       setTotalImpressions(response.total_impressions);
     } catch (err: any) {
-      setError(err.message || 'Failed to load device breakdown');
+      setError(err.message || __('Failed to load device breakdown', 'digispot-ai'));
     } finally {
       setLoading(false);
     }
@@ -49,10 +46,10 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
 
   if (loading) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="flex items-center justify-center h-64">
           <RefreshCw className="animate-spin text-blue-600" size={32} />
-          <span className="ml-3 text-gray-600">Loading device data...</span>
+          <span className="ml-3 text-gray-600">{__('Loading device data...', 'digispot-ai')}</span>
         </div>
       </div>
     );
@@ -60,7 +57,7 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
 
   if (error) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="flex items-center text-red-600">
           <AlertCircle size={20} className="mr-2" />
           <span>{error}</span>
@@ -71,11 +68,9 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
 
   if (data.length === 0 || totalClicks === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
+      <div className="bg-white rounded-card border border-gray-200 shadow-card p-6">
         <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          No device data for the last {parseInt(window, 10)} days yet. This clears once Search
-          Console has synced clicks for this window — try a shorter window or check back after
-          the next sync.
+          {sprintf(_x('No device data for the last %s days yet. This clears once Search Console has synced clicks for this window — try a shorter window or check back after the next sync.', '%s: number of days', 'digispot-ai'), parseInt(window, 10))}
         </div>
       </div>
     );
@@ -89,13 +84,13 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
   }));
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200 p-4">
+    <div className="bg-white rounded-card border border-gray-200 shadow-card p-4">
       <div className="flex items-center justify-between mb-3">
         <div className="flex items-center gap-2">
           <Smartphone size={16} className="text-gray-600" />
-          <h3 className="text-sm font-semibold text-gray-900">Device Breakdown</h3>
+          <h3 className="text-sm font-semibold text-gray-900">{__('Device Breakdown', 'digispot-ai')}</h3>
         </div>
-        <div className="text-xs text-gray-500">Last {parseInt(window, 10)} days</div>
+        <div className="text-xs text-gray-500">{sprintf(_x('Last %s days', '%s: number of days', 'digispot-ai'), parseInt(window, 10))}</div>
       </div>
 
       {/* Donut Chart + Legend Layout */}
@@ -115,7 +110,7 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
                 stroke="white"
                 strokeWidth={2}
               >
-                {chartData.map((entry, index) => {
+                {chartData.map((_entry, index) => {
                   const deviceType = data[index].device as keyof typeof COLORS;
                   return <Cell key={`cell-${index}`} fill={COLORS[deviceType]} />;
                 })}
@@ -158,7 +153,6 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
       {/* Device Stats Compact Row */}
       <div className="grid grid-cols-3 gap-3 mt-4 pt-3 border-t border-gray-100">
         {data.map((device, idx) => {
-          const deviceType = device.device as keyof typeof COLORS;
           return (
             <div key={idx} className="text-center">
               <div className="text-xs text-gray-500 mb-0.5">{device.label}</div>
@@ -166,7 +160,7 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
                 {(device.clicks ?? 0).toLocaleString()}
               </div>
               <div className="text-xs text-gray-500">
-                {device.percentage.toFixed(1)}% of clicks
+                {sprintf(_x('%s%% of clicks', '%s: percentage', 'digispot-ai'), device.percentage.toFixed(1))}
               </div>
             </div>
           );
@@ -176,11 +170,11 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
       {/* Summary Row */}
       <div className="grid grid-cols-2 gap-4 mt-3 pt-3 border-t border-gray-100">
         <div className="text-center">
-          <div className="text-xs text-gray-500 mb-0.5">Total Clicks</div>
+          <div className="text-xs text-gray-500 mb-0.5">{__('Total Clicks', 'digispot-ai')}</div>
           <div className="text-base font-bold text-gray-900">{(totalClicks ?? 0).toLocaleString()}</div>
         </div>
         <div className="text-center">
-          <div className="text-xs text-gray-500 mb-0.5">Total Impressions</div>
+          <div className="text-xs text-gray-500 mb-0.5">{__('Total Impressions', 'digispot-ai')}</div>
           <div className="text-base font-bold text-gray-900">{(totalImpressions ?? 0).toLocaleString()}</div>
         </div>
       </div>
@@ -188,9 +182,7 @@ const DeviceBreakdownChart: React.FC<DeviceBreakdownChartProps> = ({
       {/* Insights */}
       <div className="mt-3 p-2.5 bg-blue-50 rounded-lg">
         <div className="text-xs text-blue-900">
-          <strong>Insight:</strong>{' '}
-          {data.sort((a, b) => b.percentage - a.percentage)[0]?.label} devices generate{' '}
-          {data.sort((a, b) => b.percentage - a.percentage)[0]?.percentage.toFixed(1)}% of your search traffic.
+          {interpolate(sprintf(_x('<strong>Insight:</strong> %1$s devices generate %2$s%% of your search traffic.', '%1$s: label, %2$s: percentage', 'digispot-ai'), data.sort((a, b) => b.percentage - a.percentage)[0]?.label, data.sort((a, b) => b.percentage - a.percentage)[0]?.percentage.toFixed(1)), { strong: (c) => <strong>{c}</strong> })}
         </div>
       </div>
     </div>

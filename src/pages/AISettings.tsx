@@ -1,17 +1,25 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   Sparkles, Check, Loader2, AlertCircle, KeyRound, ShieldCheck, Cpu, Zap, CircleDot,
-  ExternalLink, type LucideIcon,
+  type LucideIcon,
 } from 'lucide-react';
 import {
-  getProviders, selectProvider, saveKey, validateProvider, connectDigispot,
-  type AIProvider, type AIProvidersState,
+  getProviders, selectProvider, saveKey, validateProvider, connectDigispot, getDigispotUsage,
+  type AIProvider, type AIProvidersState, type DigispotUsage,
 } from '../api/aiSettingsApi';
 import { PageHeader } from '../components/ui/page-header';
+import { InfoTooltip } from '../components/ui/info-tooltip';
+import { Button } from '../components/ui/button';
+import { AppSelect } from '../components/ui/app-select';
 import AppNotice from '../components/ui/app-notice';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
+import { digispotAppUrl } from '../lib/digispotAppUrl';
 
 /** Where users create the ext_… key used by managed Digispot AI. */
-const DIGISPOT_EXTENSION_KEY_URL = 'https://app.digispot.ai/settings/chrome-extension';
+const DIGISPOT_EXTENSION_KEY_URL = digispotAppUrl('/settings/connected-apps/wordpress', 'ai_settings', 'connect_key');
+const DIGISPOT_LOGIN_URL = digispotAppUrl('/', 'ai_settings', 'signin');
+const DIGISPOT_BILLING_URL = digispotAppUrl('/settings/billing', 'ai_settings');
 
 const PROVIDER_ICON: Record<string, LucideIcon> = {
   digispot: Sparkles,
@@ -33,6 +41,7 @@ const AISettings: React.FC = () => {
   const [keyInput, setKeyInput] = useState('');
   const [digispotKey, setDigispotKey] = useState('');
   const [validation, setValidation] = useState<{ valid: boolean; msg?: string } | null>(null);
+  const [usage, setUsage] = useState<DigispotUsage | null>(null);
 
   const load = async () => {
     setLoading(true); setError(null);
@@ -45,6 +54,12 @@ const AISettings: React.FC = () => {
   };
 
   useEffect(() => { load(); }, []);
+  // Credits are the managed plan's currency: show them whenever Digispot is connected.
+  const digispotConnected = !!state?.providers.find((p) => p.is_digispot)?.configured;
+  useEffect(() => {
+    if (!digispotConnected) { setUsage(null); return; }
+    getDigispotUsage().then(setUsage).catch(() => setUsage(null));
+  }, [digispotConnected]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 3000); return () => clearTimeout(t); }, [toast]);
   useEffect(() => { setKeyInput(''); setValidation(null); }, [activeId]);
 
@@ -60,7 +75,7 @@ const AISettings: React.FC = () => {
     try {
       await selectProvider(p.id, p.selected_model);
       setState((s) => (s ? { ...s, selected: p.id } : s));
-      flash('ok', `${p.label} is now the active AI provider.`);
+      flash('ok', sprintf(_x('%s is now the active AI provider.', '%s: label', 'digispot-ai'), p.label));
     } catch (e: any) { flash('err', e.message); }
     finally { setBusy(null); }
   };
@@ -82,7 +97,7 @@ const AISettings: React.FC = () => {
       const r = await saveKey(p.id, keyInput.trim());
       setState((s) => s ? { ...s, providers: s.providers.map((x) => x.id === p.id ? { ...x, configured: r.configured, masked_key: r.masked_key } : x) } : s);
       setKeyInput('');
-      flash('ok', `${p.label} key saved.`);
+      flash('ok', sprintf(_x('%s key saved.', '%s: label', 'digispot-ai'), p.label));
     } catch (e: any) { flash('err', e.message); }
     finally { setBusy(null); }
   };
@@ -100,9 +115,15 @@ const AISettings: React.FC = () => {
     setBusy('connect');
     try {
       const r = await connectDigispot(digispotKey.trim());
-      setState((s) => s ? { ...s, providers: s.providers.map((x) => x.is_digispot ? { ...x, configured: r.connected } : x) } : s);
+      setState((s) => s ? {
+        ...s,
+        selected: r.selected ?? s.selected,
+        providers: s.providers.map((x) => x.is_digispot ? { ...x, configured: r.connected, via_cloud: false } : x),
+      } : s);
       setDigispotKey('');
-      flash('ok', r.connected ? 'Digispot account connected.' : 'Digispot disconnected.');
+      flash('ok', r.connected
+        ? (r.selected === 'digispot' ? __('Digispot account connected and set as your active AI provider.', 'digispot-ai') : __('Digispot account connected.', 'digispot-ai'))
+        : __('Digispot key removed.', 'digispot-ai'));
     } catch (e: any) { flash('err', e.message); }
     finally { setBusy(null); }
   };
@@ -110,8 +131,8 @@ const AISettings: React.FC = () => {
   return (
     <div className="space-y-4 max-w-5xl">
       <PageHeader
-        title="AI Provider"
-        description="Choose Digispot managed AI (ext_…) or bring your own OpenAI, Anthropic, Gemini, or DeepSeek key."
+        title={__('AI Provider', 'digispot-ai')}
+        description={__('Choose Digispot managed AI (ext_…) or bring your own OpenAI, Anthropic, Gemini, or DeepSeek key.', 'digispot-ai')}
         icon={<Sparkles size={16} />}
       />
 
@@ -123,13 +144,13 @@ const AISettings: React.FC = () => {
         />
       )}
 
-      {loading && <div className="flex items-center gap-2 py-12 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" /> Loading providers…</div>}
+      {loading && <div className="flex items-center gap-2 py-12 text-sm text-gray-500"><Loader2 size={16} className="animate-spin" /> {__('Loading providers…', 'digispot-ai')}</div>}
       {error && !loading && (
         <AppNotice
           variant="error"
-          title="Could not load providers"
+          title={__('Could not load providers', 'digispot-ai')}
           message={error}
-          action={{ label: 'Retry', onClick: load }}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: load }}
         />
       )}
 
@@ -153,16 +174,16 @@ const AISettings: React.FC = () => {
                   <span className="min-w-0 flex-1">
                     <span className="flex flex-wrap items-center gap-1.5 text-sm font-medium text-gray-900">
                       <span className="truncate">{p.label}</span>
-                      {p.is_digispot && <span className="shrink-0 rounded bg-brand-100 px-1 py-px text-2xs font-semibold text-brand-700">Managed</span>}
-                      {p.is_digispot && <span className="shrink-0 rounded-md bg-brand-100 px-1.5 py-px text-2xs font-semibold text-brand-700">Recommended</span>}
+                      {p.is_digispot && <span className="shrink-0 rounded bg-brand-100 px-1 py-px text-2xs font-semibold text-brand-700">{__('Managed', 'digispot-ai')}</span>}
+                      {p.is_digispot && <span className="shrink-0 rounded-md bg-brand-100 px-1.5 py-px text-2xs font-semibold text-brand-700">{__('Recommended', 'digispot-ai')}</span>}
                     </span>
                     <span className="text-2xs text-gray-500">
-                      {p.is_digispot ? (p.configured ? 'Account connected' : 'Needs account key (ext_…)') : p.configured ? 'Configured' : p.requires_key ? 'No key' : 'Not connected'}
+                      {p.is_digispot ? (p.configured ? (p.via_cloud ? __('Connected via Cloud', 'digispot-ai') : __('Account connected', 'digispot-ai')) : __('Needs account key (ext_…)', 'digispot-ai')) : p.configured ? __('Configured', 'digispot-ai') : p.requires_key ? __('No key', 'digispot-ai') : __('Not connected', 'digispot-ai')}
                     </span>
                   </span>
                   {isActive && (
                     <span className="flex items-center gap-1 rounded bg-emerald-100 px-1.5 py-0.5 text-2xs font-semibold text-emerald-700">
-                      <Check size={10} /> Active
+                      <Check size={10} /> {__('Active', 'digispot-ai')}
                     </span>
                   )}
                 </button>
@@ -178,108 +199,130 @@ const AISettings: React.FC = () => {
                   <h2 className="flex items-center gap-2 text-sm font-semibold text-gray-900">
                     {React.createElement(PROVIDER_ICON[active.id] ?? Cpu, { size: 16, className: 'text-brand-500' })}
                     {active.label}
+                    <InfoTooltip content={active.is_digispot
+                      ? __('Managed mode — connect with your Digispot account key (ext_…). Digispot picks the best model per task.', 'digispot-ai')
+                      : __('Bring your own key. Requests go directly from your site to the provider.', 'digispot-ai')} />
                   </h2>
-                  <p className="mt-0.5 text-xs text-gray-500">
-                    {active.is_digispot
-                      ? 'Managed mode — connect with your Digispot account key (ext_…). Digispot picks the best model per task.'
-                      : 'Bring your own key. Requests go directly from your site to the provider.'}
-                  </p>
                 </div>
                 {state.selected !== active.id && (
-                  <button
+                  <Button
                     onClick={() => handleActivate(active)}
                     disabled={busy === 'activate' || (active.requires_key && !active.configured) || (active.is_digispot && !active.configured)}
-                    className="shrink-0 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    {busy === 'activate' ? 'Activating…' : 'Set as active'}
-                  </button>
+                    {busy === 'activate' ? __('Activating…', 'digispot-ai') : __('Set as active', 'digispot-ai')}
+                  </Button>
                 )}
               </div>
 
+              {active.key_unreadable && (
+                <div className="mt-3">
+                  <AppNotice
+                    variant="warning"
+                    title={__('Saved key can\'t be read', 'digispot-ai')}
+                    message={__('This site\'s security keys (AUTH_KEY / AUTH_SALT in wp-config.php) changed, so the stored key can no longer be decrypted. Paste the key again to reconnect.', 'digispot-ai')}
+                  />
+                </div>
+              )}
+
               {/* Digispot managed connect */}
               {active.is_digispot ? (
-                <div className="mt-4 space-y-3">
+                <div className="mt-4 space-y-4">
+                  {active.configured && usage && usage.limit > 0 && (
+                    <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-4">
+                      <div className="flex items-baseline justify-between gap-2">
+                        <p className="text-xs font-semibold text-gray-900">{__('AI actions this month', 'digispot-ai')}</p>
+                        <p className="text-2xs text-gray-500">{usage.plan ? sprintf(_x('%s plan', '%s: plan name, e.g. Starter', 'digispot-ai'), usage.plan.charAt(0) + usage.plan.slice(1).toLowerCase()) : ''}</p>
+                      </div>
+                      <p className="mt-1 text-sm tabular-nums text-gray-800">
+                        {interpolate(
+                          sprintf(_x('<b>%1$s</b> of %2$s used · <r>%3$s left</r>', '%1$s: actions used, %2$s: monthly limit, %3$s: actions left', 'digispot-ai'), usage.used.toLocaleString(), usage.limit.toLocaleString(), usage.remaining.toLocaleString()),
+                          {
+                            b: (c) => <span className="font-bold">{c}</span>,
+                            r: (c) => <span className={usage.remaining <= Math.max(5, usage.limit * 0.05) ? 'font-semibold text-amber-700' : 'text-gray-600'}>{c}</span>,
+                          },
+                        )}
+                      </p>
+                      <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-gray-200" aria-hidden>
+                        <div
+                          className={`h-full ${usage.remaining <= usage.limit * 0.05 ? 'bg-amber-500' : 'bg-brand-500'}`}
+                          style={{ width: `${Math.min(100, (usage.used / usage.limit) * 100)}%` }}
+                        />
+                      </div>
+                      <p className="mt-2 text-2xs text-gray-500">
+                        {__('Free lookups (keyword demand, Core Web Vitals, domain age, PageSpeed) don\'t use AI actions.', 'digispot-ai')}
+                        {usage.remaining === 0 && (
+                          <>
+                            {interpolate(__('Out of actions — <a>upgrade</a> or switch to your own key below.', 'digispot-ai'), { a: (c) => <a href={DIGISPOT_BILLING_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-brand-600 underline underline-offset-2">{c}</a> })}
+                          </>
+                        )}
+                      </p>
+                    </div>
+                  )}
+                  {active.configured && active.via_cloud && (
+                    <p className="text-xs text-gray-600">
+                      {interpolate(__('Connected through <span>Settings → Cloud</span>. Paste a key here only to use a different Digispot account for AI.', 'digispot-ai'), { span: (c) => <span className="font-medium">{c}</span> })}
+                    </p>
+                  )}
                   {!active.configured && (
-                    <div className="rounded-lg border border-brand-200 bg-brand-50/80 p-3.5">
-                      <p className="text-xs font-semibold text-brand-900">How to get your Digispot key</p>
-                      <ol className="mt-2 list-decimal space-y-1.5 pl-4 text-2xs leading-relaxed text-brand-900/90">
+                    <div className="rounded-xl border border-brand-200 bg-brand-50/80 p-4 shadow-xs">
+                      <p className="text-sm font-semibold text-brand-900 flex items-center gap-2"><KeyRound size={16}/> {__('How to get your Digispot key', 'digispot-ai')}</p>
+                      <ol className="mt-3 list-decimal space-y-2.5 pl-4 text-xs leading-relaxed text-brand-900/90 marker:text-brand-500 marker:font-semibold">
                         <li>
-                          Log in to{' '}
-                          <a
-                            href="https://app.digispot.ai"
+                          {interpolate(__('Log in to <a>app.digispot.ai</a>', 'digispot-ai'), { a: (c) => <a
+                            href={DIGISPOT_LOGIN_URL}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800"
-                          >
-                            app.digispot.ai
-                          </a>
+                            className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md border border-blue-200 transition-colors shadow-xs"
+                          >{c}</a> })}
                         </li>
                         <li>
-                          Open{' '}
-                          <a
+                          {interpolate(__('Go to <a>Connected Apps → WordPress</a> and generate an API key', 'digispot-ai'), { a: (c) => <a
                             href={DIGISPOT_EXTENSION_KEY_URL}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="font-semibold text-brand-700 underline underline-offset-2 hover:text-brand-800"
-                          >
-                            Settings → Chrome extension & WordPress
-                          </a>{' '}
-                          and create an API key
+                            className="inline-flex items-center gap-1 font-bold text-blue-700 bg-blue-50 hover:bg-blue-100 px-2 py-0.5 rounded-md border border-blue-200 transition-colors shadow-xs"
+                          >{c}</a> })}
                         </li>
-                        <li>Copy the key (starts with <code className="rounded bg-white/80 px-1 py-px font-mono text-brand-800">ext_</code>) and paste it below</li>
-                        <li>Click <span className="font-semibold">Connect</span>, then <span className="font-semibold">Set as active</span></li>
+                        <li>{interpolate(__('Copy the key (starts with <code>ext_</code>) and paste it below', 'digispot-ai'), { code: (c) => <code className="rounded-md border border-brand-200 bg-white/80 px-1.5 py-0.5 font-mono text-3xs text-brand-800">{c}</code> })}</li>
+                        <li>{interpolate(__('Click <span>Connect</span>, then <span2>Set as active</span2>', 'digispot-ai'), { span: (c) => <span className="font-semibold">{c}</span>, span2: (c) => <span className="font-semibold">{c}</span> })}</li>
                       </ol>
-                      <a
-                        href={DIGISPOT_EXTENSION_KEY_URL}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="mt-3 inline-flex items-center gap-1.5 rounded-md bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600"
-                      >
-                        Open Digispot key settings
-                        <ExternalLink size={12} />
-                      </a>
                     </div>
                   )}
 
-                  <label className="block text-xs font-medium text-gray-700">Digispot account key</label>
+                  <label className="block text-xs font-medium text-gray-700">{__('Digispot account key', 'digispot-ai')}</label>
                   <div className="flex gap-2">
-                    <input
-                      type="password"
-                      value={digispotKey}
-                      onChange={(e) => setDigispotKey(e.target.value)}
-                      placeholder={active.configured ? '•••••••• connected' : 'ext_…'}
-                      className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    />
-                    <button onClick={handleConnectDigispot} disabled={busy === 'connect'} className="rounded-md bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
-                      {busy === 'connect' ? '…' : active.configured ? 'Update' : 'Connect'}
-                    </button>
+                    <div className="relative flex-1">
+                      <KeyRound size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                      <input
+                        type="password"
+                        value={digispotKey}
+                        onChange={(e) => setDigispotKey(e.target.value)}
+                        placeholder={active.configured ? __('•••••••• connected', 'digispot-ai') : __('ext_…', 'digispot-ai')}
+                        className="digispot-icon-input w-full rounded-md border border-gray-300 pl-9 py-1.5 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      />
+                    </div>
+                    <Button onClick={handleConnectDigispot} disabled={busy === 'connect'}>
+                      {busy === 'connect' ? <Loader2 size={13} className="animate-spin" /> : active.configured ? __('Update', 'digispot-ai') : __('Connect', 'digispot-ai')}
+                    </Button>
                   </div>
                   <p className="text-2xs text-gray-500">
                     {active.configured ? (
                       <>
-                        Key saved encrypted. To rotate it, create a new key in{' '}
-                        <a
+                        {interpolate(__('Key saved encrypted. To rotate it, create a new key in <a>Connected Apps → WordPress</a>.', 'digispot-ai'), { a: (c) => <a
                           href={DIGISPOT_EXTENSION_KEY_URL}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="font-medium text-brand-600 underline underline-offset-2 hover:text-brand-700"
-                        >
-                          Digispot → Chrome extension & WordPress
-                        </a>
-                        .
+                        >{c}</a> })}
                       </>
                     ) : (
                       <>
-                        Keys are created in Digispot (not WordPress). Need help?{' '}
-                        <a
+                        {interpolate(__('Keys are created in Digispot (not WordPress). Need help? <a>Open key settings</a>.', 'digispot-ai'), { a: (c) => <a
                           href={DIGISPOT_EXTENSION_KEY_URL}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="font-medium text-brand-600 underline underline-offset-2 hover:text-brand-700"
-                        >
-                          Open key settings
-                        </a>
-                        .
+                        >{c}</a> })}
                       </>
                     )}
                   </p>
@@ -288,7 +331,7 @@ const AISettings: React.FC = () => {
                 <div className="mt-4 space-y-4">
                   {/* API key */}
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-gray-700">API key</label>
+                    <label className="mb-1 block text-xs font-medium text-gray-700">{__('API key', 'digispot-ai')}</label>
                     <div className="flex gap-2">
                       <div className="relative flex-1">
                         <KeyRound size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
@@ -296,38 +339,40 @@ const AISettings: React.FC = () => {
                           type="password"
                           value={keyInput}
                           onChange={(e) => setKeyInput(e.target.value)}
-                          placeholder={active.masked_key || 'Paste your API key'}
-                          className="digispot-icon-input w-full rounded-md border border-gray-300 py-1.5 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
+                          placeholder={active.masked_key || __('Paste your API key', 'digispot-ai')}
+                          className="digispot-icon-input w-full rounded-md border border-gray-300 pl-9 py-1.5 pr-3 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
                         />
                       </div>
-                      <button onClick={() => handleSaveKey(active)} disabled={busy === 'savekey' || !keyInput.trim()} className="rounded-md bg-brand-500 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-600 disabled:opacity-50">
-                        {busy === 'savekey' ? '…' : 'Save'}
-                      </button>
-                      <button onClick={() => handleValidate(active)} disabled={busy === 'validate' || (!active.configured && !keyInput.trim())} className="rounded-md border border-gray-300 px-3 py-1.5 text-xs font-semibold text-gray-700 hover:bg-gray-50 disabled:opacity-50">
-                        {busy === 'validate' ? <Loader2 size={13} className="animate-spin" /> : 'Test'}
-                      </button>
+                      <Button onClick={() => handleSaveKey(active)} disabled={busy === 'savekey' || !keyInput.trim()}>
+                        {busy === 'savekey' ? <Loader2 size={13} className="animate-spin" /> : __('Save', 'digispot-ai')}
+                      </Button>
+                      <Button variant="outline" onClick={() => handleValidate(active)} disabled={busy === 'validate' || (!active.configured && !keyInput.trim())}>
+                        {busy === 'validate' ? <Loader2 size={13} className="animate-spin" /> : __('Test', 'digispot-ai')}
+                      </Button>
                     </div>
-                    {active.configured && !keyInput && <p className="mt-1 text-2xs text-emerald-600">Key saved ({active.masked_key}). Stored encrypted.</p>}
+                    {active.configured && !keyInput && !validation && (
+                      <div className="mt-2.5 inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-700 ring-1 ring-emerald-600/20">
+                        <Check size={12} className="text-emerald-600" />
+                        {sprintf(_x('Key saved (%s) · Stored encrypted', '%s: masked key', 'digispot-ai'), active.masked_key)}
+                      </div>
+                    )}
                     {validation && (
-                      <p className={`mt-1 flex items-center gap-1 text-2xs ${validation.valid ? 'text-emerald-600' : 'text-red-600'}`}>
-                        {validation.valid ? <Check size={11} /> : <AlertCircle size={11} />}
-                        {validation.valid ? 'Key is valid.' : validation.msg || 'Validation failed.'}
-                      </p>
+                      <div className={`mt-2.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${validation.valid ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-600/20' : 'bg-red-50 text-red-700 ring-1 ring-red-600/20'}`}>
+                        {validation.valid ? <Check size={12} className={validation.valid ? 'text-emerald-600' : ''} /> : <AlertCircle size={12} className="text-red-600" />}
+                        {validation.valid ? __('Key is valid and active', 'digispot-ai') : validation.msg || __('Validation failed', 'digispot-ai')}
+                      </div>
                     )}
                   </div>
 
                   {/* Model select */}
                   <div>
-                    <label className="mb-1 block text-xs font-medium text-gray-700">Model</label>
-                    <select
+                    <label htmlFor="digispot-ai-model" className="mb-1 block text-xs font-medium text-gray-700">{__('Model', 'digispot-ai')}</label>
+                    <AppSelect
+                      id="digispot-ai-model"
                       value={active.selected_model}
-                      onChange={(e) => handleModel(active, e.target.value)}
-                      className="w-full rounded-md border border-gray-300 bg-white px-3 py-1.5 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
-                    >
-                      {active.models.map((m) => (
-                        <option key={m.id} value={m.id}>{m.name}</option>
-                      ))}
-                    </select>
+                      onChange={(v) => handleModel(active, v)}
+                      options={active.models.map((m) => ({ value: m.id, label: m.name }))}
+                    />
                   </div>
                 </div>
               )}

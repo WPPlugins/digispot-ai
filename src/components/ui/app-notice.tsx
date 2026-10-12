@@ -1,6 +1,7 @@
 import React from 'react';
 import { AlertCircle, AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { cn } from '../../lib/utils';
+import { __ } from '@wordpress/i18n';
 
 export type AppNoticeVariant = 'success' | 'error' | 'warning' | 'info';
 
@@ -87,7 +88,7 @@ export const AppNotice: React.FC<AppNoticeProps> = ({
             type="button"
             onClick={onDismiss}
             className="shrink-0 self-start rounded-md p-1 text-current opacity-60 hover:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
-            aria-label="Dismiss notice"
+            aria-label={__('Dismiss notice', 'digispot-ai')}
           >
             <X size={16} />
           </button>

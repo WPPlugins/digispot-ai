@@ -36,6 +36,13 @@ interface Digispot_Module {
     /** Whether the user is allowed to disable it (false for always-on core). */
     public function can_disable(): bool;
 
+    /**
+     * Access tier (see Digispot_Access): '' free, 'account' needs a Digispot AI account,
+     * 'credits:<pool>' spends from that Digispot AI Cloud pool. Any non-free module stays
+     * off until an account is connected; credits are enforced by the cloud per action.
+     */
+    public function requires(): string;
+
     /** Module ids this module depends on (must be enabled too). */
     public function dependencies(): array;
 

@@ -7,6 +7,8 @@ import { getCloudStatus } from '../api/cloudAPI';
 import { getProviders } from '../api/aiSettingsApi';
 import { apiJson } from '../api/getApi';
 import { useGoogleConnectionStatus } from '../hooks/useGoogleConnectionStatus';
+import AnalyticsTagCard from '../components/connections/AnalyticsTagCard';
+import { __, _x, sprintf } from '@wordpress/i18n';
 
 /**
  * Settings → Connections: one place to see the status of every external
@@ -60,16 +62,22 @@ export default function Connections() {
   const { loading: googleLoading, connectedCount: googleConnectedCount } =
     useGoogleConnectionStatus();
   const [psi, setPsi] = useState<ConnState>('unknown');
+  const [psiSource, setPsiSource] = useState<'google_key' | 'digispot' | ''>('');
 
   useEffect(() => {
-    // Digispot Cloud
+    // Digispot AI
     getCloudStatus()
       .then((s) => setCloud(s.connected ? 'connected' : 'disconnected'))
       .catch(() => setCloud('disconnected'));
 
     // PageSpeed API key lives on GET /settings as psi_api_key_configured.
-    apiJson<{ psi_api_key_configured?: boolean }>('/settings')
-      .then((d) => setPsi(d.psi_api_key_configured ? 'connected' : 'disconnected'))
+    // PageSpeed works with an own Google key or, for free, through the Digispot account.
+    apiJson<{ psi_api_key_configured?: boolean; pagespeed_available?: boolean; pagespeed_source?: 'google_key' | 'digispot' | '' }>('/settings')
+      .then((d) => {
+        const available = d.pagespeed_available ?? !!d.psi_api_key_configured;
+        setPsi(available ? 'connected' : 'disconnected');
+        setPsiSource(d.pagespeed_source ?? (d.psi_api_key_configured ? 'google_key' : ''));
+      })
       .catch(() => setPsi('disconnected'));
 
     // AI provider — connected if a provider is selected (managed or BYOK with key)
@@ -81,12 +89,12 @@ export default function Connections() {
           setAiLabel(active.label);
         } else {
           setAi('disconnected');
-          setAiLabel('Not configured');
+          setAiLabel(__('Not configured', 'digispot-ai'));
         }
       })
       .catch(() => {
         setAi('disconnected');
-        setAiLabel('Not configured');
+        setAiLabel(__('Not configured', 'digispot-ai'));
       });
 
   }, []);
@@ -95,41 +103,48 @@ export default function Connections() {
     {
       key: 'cloud',
       icon: <Cloud className="h-5 w-5 text-brand-600" />,
-      title: 'Digispot Cloud',
-      description: 'Full-site crawl audit, backlinks & AI content from the Digispot platform.',
+      title: __('Digispot AI', 'digispot-ai'),
+      description: __('Free keyword demand, real-user Core Web Vitals, domain age and PageSpeed — plus rank tracking, backlinks & AI content from the Digispot platform.', 'digispot-ai'),
       state: cloud,
-      stateLabel: cloud === 'connected' ? 'Connected' : 'Not connected',
-      goLabel: cloud === 'connected' ? 'Manage' : 'Connect',
+      stateLabel: cloud === 'connected' ? __('Connected', 'digispot-ai') : __('Not connected', 'digispot-ai'),
+      goLabel: cloud === 'connected' ? __('Manage', 'digispot-ai') : __('Connect', 'digispot-ai'),
       onGo: () => navigate('/settings/cloud'),
     },
     {
       key: 'ai',
       icon: <Sparkles className="h-5 w-5 text-brand-600" />,
-      title: 'AI Provider',
-      description: 'Powers one-click AI fixes. Use the managed Digispot AI or your own OpenAI / Anthropic / Gemini key.',
+      title: __('AI Provider', 'digispot-ai'),
+      description: __('Powers one-click AI fixes. Use the managed Digispot AI or your own OpenAI / Anthropic / Gemini key.', 'digispot-ai'),
       state: ai,
       stateLabel: aiLabel,
-      goLabel: ai === 'connected' ? 'Change' : 'Set up',
+      goLabel: ai === 'connected' ? __('Change', 'digispot-ai') : __('Set up', 'digispot-ai'),
       onGo: () => navigate('/settings/ai-provider'),
     },
     {
       key: 'google',
       icon: <Search className="h-5 w-5 text-brand-600" />,
-      title: 'Google Services',
-      description: 'Search Console & Analytics — real clicks, traffic and rankings.',
+      title: __('Google Services', 'digispot-ai'),
+      description: __('Search Console & Analytics — real clicks, traffic and rankings.', 'digispot-ai'),
       state: googleLoading ? 'unknown' : googleConnectedCount > 0 ? 'connected' : 'disconnected',
-      stateLabel: googleLoading ? 'Checking…' : `${googleConnectedCount} of 2 connected`,
-      goLabel: 'Manage',
+      stateLabel: googleLoading ? __('Checking…', 'digispot-ai') : sprintf(_x('%s of 2 connected', '%s: google connected count', 'digispot-ai'), googleConnectedCount),
+      goLabel: __('Manage', 'digispot-ai'),
       onGo: () => navigate('/performance'),
     },
     {
       key: 'pagespeed',
       icon: <Gauge className="h-5 w-5 text-brand-600" />,
-      title: 'PageSpeed',
-      description: 'A Google PageSpeed API key unlocks Core Web Vitals scoring in audits.',
+      title: __('PageSpeed', 'digispot-ai'),
+      description: __('Lab performance + Core Web Vitals in audits. Free through your Digispot account, or bring your own Google API key.', 'digispot-ai'),
       state: psi,
-      stateLabel: psi === 'connected' ? 'Key saved' : psi === 'disconnected' ? 'Not set (optional)' : 'Checking…',
-      goLabel: psi === 'connected' ? 'Change' : 'Configure',
+      stateLabel:
+        psi === 'connected'
+          ? psiSource === 'digispot'
+            ? __('Via Digispot account', 'digispot-ai')
+            : __('Key saved', 'digispot-ai')
+          : psi === 'disconnected'
+            ? __('Not set (optional)', 'digispot-ai')
+            : __('Checking…', 'digispot-ai'),
+      goLabel: psi === 'connected' ? __('Change', 'digispot-ai') : __('Configure', 'digispot-ai'),
       onGo: () => navigate('/settings/pagespeed'),
     },
   ];
@@ -137,12 +152,12 @@ export default function Connections() {
   return (
     <div className="space-y-4">
       <PageHeader
-        title="Connections"
-        description="Connect Digispot to the services it works with. Everything you hook up lives here."
+        title={__('Connections', 'digispot-ai')}
+        description={__('Connect Digispot to the services it works with. Everything you hook up lives here.', 'digispot-ai')}
         icon={<Cloud className="h-5 w-5" />}
       />
 
-      <div className="grid gap-3">
+      <div className="grid grid-cols-1 gap-3">
         {rows.map((row) => (
           <Card key={row.key}>
             <CardContent className="flex items-center gap-4 py-4">
@@ -166,6 +181,7 @@ export default function Connections() {
             </CardContent>
           </Card>
         ))}
+        <AnalyticsTagCard />
       </div>
 
       <Card className="border-dashed border-brand-200 bg-brand-50/40">
@@ -173,9 +189,9 @@ export default function Connections() {
           <div className="flex items-start gap-3">
             <Rocket className="h-5 w-5 text-brand-600 mt-0.5 shrink-0" />
             <div>
-              <p className="text-sm font-semibold text-gray-900">Setup wizard</p>
+              <p className="text-sm font-semibold text-gray-900">{__('Setup wizard', 'digispot-ai')}</p>
               <p className="text-xs text-gray-600 mt-0.5">
-                Re-run the guided setup for migration, first audit, and AI provider configuration.
+                {__('Re-run the guided setup for migration, first audit, and AI provider configuration.', 'digispot-ai')}
               </p>
             </div>
           </div>
@@ -184,7 +200,7 @@ export default function Connections() {
             onClick={() => navigate('/setup-wizard')}
             className="inline-flex flex-none items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-1.5 text-xs font-medium text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 cursor-pointer"
           >
-            Open wizard
+            {__('Open wizard', 'digispot-ai')}
             <ArrowRight className="h-3.5 w-3.5" />
           </button>
         </CardContent>

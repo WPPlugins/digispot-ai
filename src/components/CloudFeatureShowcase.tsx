@@ -5,29 +5,23 @@ import {
   Sparkles,
   ArrowUpRight,
   Globe,
-  Activity,
   ShieldCheck,
   Zap,
   CheckCircle2,
   AlertTriangle,
-  FileText,
   Layers,
-  Search,
   ExternalLink,
-  Play,
   RotateCcw,
   Check,
   Server,
   Lock,
   BarChart2,
   Cpu,
-  Smartphone,
-  Monitor,
-  Link2,
 } from 'lucide-react';
 import { Card, CardContent } from './ui/card';
-import { Button } from './ui/button';
 import { getCloudStatus, connectCloud, type CloudStatus } from '../api/cloudAPI';
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
 
 interface CloudFeatureShowcaseProps {
   feature: 'full-site-crawl' | 'core-web-vitals';
@@ -77,7 +71,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
       setConnectSuccess(true);
       setTokenInput('');
     } catch (err: unknown) {
-      setConnectError(err instanceof Error ? err.message : 'Invalid cloud token.');
+      setConnectError(err instanceof Error ? err.message : __('Invalid cloud token.', 'digispot-ai'));
     } finally {
       setConnecting(false);
     }
@@ -88,14 +82,14 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
     setScanProgress(5);
     setScanCompleted(false);
     setShowDemoPreview(true);
-    setScanStep('Initializing cloud crawler...');
+    setScanStep(__('Initializing cloud crawler...', 'digispot-ai'));
 
     const steps = [
-      { at: 20, msg: 'Resolving DNS and checking robots.txt directives...' },
-      { at: 45, msg: 'Fetching and cross-referencing XML sitemaps...' },
-      { at: 70, msg: 'Crawling internal links & checking HTTP status codes...' },
-      { at: 90, msg: 'Compiling link equity graph and detecting orphan pages...' },
-      { at: 100, msg: 'Crawl completed! 1,480 URLs analyzed in 2.4s.' },
+      { at: 20, msg: __('Resolving DNS and checking robots.txt directives...', 'digispot-ai') },
+      { at: 45, msg: __('Fetching and cross-referencing XML sitemaps...', 'digispot-ai') },
+      { at: 70, msg: __('Crawling internal links & checking HTTP status codes...', 'digispot-ai') },
+      { at: 90, msg: __('Compiling link equity graph and detecting orphan pages...', 'digispot-ai') },
+      { at: 100, msg: __('Crawl completed! 1,480 URLs analyzed in 2.4s.', 'digispot-ai') },
     ];
 
     steps.forEach(({ at, msg }) => {
@@ -115,52 +109,52 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
     {
       url: '/documentation/legacy-api-v1',
       type: '404',
-      typeLabel: '404 Broken Link',
-      status: 'Broken URL',
+      typeLabel: __('404 Broken Link', 'digispot-ai'),
+      status: __('Broken URL', 'digispot-ai'),
       depth: 2,
       inlinks: 4,
       severity: 'critical',
-      fix: 'Redirect to /documentation/api-v2',
+      fix: __('Redirect to /documentation/api-v2', 'digispot-ai'),
     },
     {
       url: '/special-promo-archive/',
       type: 'redirect',
-      typeLabel: '301 Redirect Loop',
+      typeLabel: __('301 Redirect Loop', 'digispot-ai'),
       status: '301 Moved Permanently',
       depth: 3,
       inlinks: 6,
       severity: 'warning',
-      fix: 'Update internal link to direct destination',
+      fix: __('Update internal link to direct destination', 'digispot-ai'),
     },
     {
       url: '/resources/whitepaper-download',
       type: 'orphan',
-      typeLabel: 'Orphan Page',
-      status: 'Zero Internal Links',
+      typeLabel: __('Orphan Page', 'digispot-ai'),
+      status: __('Zero Internal Links', 'digispot-ai'),
       depth: 3,
       inlinks: 0,
       severity: 'warning',
-      fix: 'Add internal link from navigation or resource hub',
+      fix: __('Add internal link from navigation or resource hub', 'digispot-ai'),
     },
     {
       url: '/case-studies/enterprise-study-04.html',
       type: '404',
-      typeLabel: '404 Not Found',
-      status: 'Broken Anchor',
+      typeLabel: __('404 Not Found', 'digispot-ai'),
+      status: __('Broken Anchor', 'digispot-ai'),
       depth: 2,
       inlinks: 2,
       severity: 'critical',
-      fix: 'Restore page or point link to /case-studies/',
+      fix: __('Restore page or point link to /case-studies/', 'digispot-ai'),
     },
     {
       url: '/blog/unlinked-press-release',
       type: 'orphan',
-      typeLabel: 'Orphan Page',
-      status: 'Zero Internal Links',
+      typeLabel: __('Orphan Page', 'digispot-ai'),
+      status: __('Zero Internal Links', 'digispot-ai'),
       depth: 4,
       inlinks: 0,
       severity: 'info',
-      fix: 'Add internal link from news index or add noindex',
+      fix: __('Add internal link from news index or add noindex', 'digispot-ai'),
     },
   ];
 
@@ -177,7 +171,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
           <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
             <div className="inline-flex items-center gap-2 rounded-full bg-blue-100/90 px-3 py-1 text-xs font-bold text-blue-800 border border-blue-200">
               <Sparkles className="h-3.5 w-3.5 text-blue-600" />
-              <span>{isCrawl ? 'DIGISPOT AI · ENTERPRISE CRAWLER' : 'DIGISPOT AI · FIELD VITALS LAB'}</span>
+              <span>{isCrawl ? __('DIGISPOT AI · ENTERPRISE CRAWLER', 'digispot-ai') : __('DIGISPOT AI · FIELD VITALS LAB', 'digispot-ai')}</span>
             </div>
 
             <div className="flex items-center gap-2">
@@ -193,11 +187,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     cloudStatus?.connected ? 'bg-emerald-500 animate-pulse' : 'bg-amber-500'
                   }`}
                 />
-                <span>{cloudStatus?.connected ? 'Cloud Connected' : 'Cloud Connection Required'}</span>
+                <span>{cloudStatus?.connected ? __('Cloud Connected', 'digispot-ai') : __('Cloud Connection Required', 'digispot-ai')}</span>
               </div>
 
               <span className="text-xs text-gray-500 font-mono hidden sm:inline-block">
-                Domain: {domain}
+                {sprintf(_x('Domain: %s', '%s: domain', 'digispot-ai'), domain)}
               </span>
             </div>
           </div>
@@ -206,13 +200,13 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <div>
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-gray-900 leading-tight">
                 {isCrawl
-                  ? 'Continuous Full-Site Crawls with Zero Server Load'
-                  : 'Real-User Core Web Vitals & Chrome UX Monitoring'}
+                  ? __('Continuous Full-Site Crawls with Zero Server Load', 'digispot-ai')
+                  : __('Real-User Core Web Vitals & Chrome UX Monitoring', 'digispot-ai')}
               </h1>
               <p className="mt-3 text-sm sm:text-base text-gray-600 leading-relaxed max-w-2xl">
                 {isCrawl
-                  ? 'Audit your entire domain from the outside in. Crawl 10,000+ pages, discover orphan URLs, detect 404 broken links, and audit link equity across your entire architecture without slowing down WordPress.'
-                  : 'Monitor LCP, INP, and CLS field diagnostics directly from Google Chrome User Experience (CrUX) reports across millions of real visitor sessions.'}
+                  ? __('Audit your entire domain from the outside in. Crawl 10,000+ pages, discover orphan URLs, detect 404 broken links, and audit link equity across your entire architecture without slowing down WordPress.', 'digispot-ai')
+                  : __('Monitor LCP, INP, and CLS field diagnostics directly from Google Chrome User Experience (CrUX) reports across millions of real visitor sessions.', 'digispot-ai')}
               </p>
 
               {/* Action Buttons */}
@@ -228,7 +222,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                   className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-all duration-150 hover:-translate-y-0.5"
                 >
                   <Cloud className="h-4 w-4" />
-                  <span>Launch on Digispot AI</span>
+                  <span>{__('Launch on Digispot AI', 'digispot-ai')}</span>
                   <ArrowUpRight className="h-4 w-4" />
                 </a>
 
@@ -248,17 +242,17 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     {isScanning ? (
                       <>
                         <RotateCcw className="h-4 w-4 animate-spin text-blue-600" />
-                        <span>Simulating Crawl ({scanProgress}%)</span>
+                        <span>{sprintf(_x('Simulating Crawl (%s%%)', '%s: scan progress', 'digispot-ai'), scanProgress)}</span>
                       </>
                     ) : showDemoPreview ? (
                       <>
                         <Check className="h-4 w-4 text-emerald-600" />
-                        <span>Hide Sample Preview</span>
+                        <span>{__('Hide Sample Preview', 'digispot-ai')}</span>
                       </>
                     ) : (
                       <>
                         <BarChart2 className="h-4 w-4 text-blue-600" />
-                        <span>View Sample Report (Demo)</span>
+                        <span>{__('View Sample Report (Demo)', 'digispot-ai')}</span>
                       </>
                     )}
                   </button>
@@ -271,10 +265,10 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               <div className="flex items-center justify-between mb-3">
                 <span className="text-xs font-bold uppercase tracking-wider text-gray-900 flex items-center gap-1.5">
                   <Server className="h-3.5 w-3.5 text-blue-600" />
-                  Cloud Infrastructure
+                  {__('Cloud Infrastructure', 'digispot-ai')}
                 </span>
                 <span className="text-3xs font-mono text-blue-700 bg-blue-50 px-2 py-0.5 rounded border border-blue-200 font-semibold">
-                  Global Proxies
+                  {__('Global Proxies', 'digispot-ai')}
                 </span>
               </div>
 
@@ -283,28 +277,28 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                   <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3">
                     <p className="text-xs font-bold text-emerald-800 flex items-center gap-1.5">
                       <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                      Domain linked to Digispot Cloud
+                      {__('Domain linked to Digispot AI', 'digispot-ai')}
                     </p>
                     <p className="text-2xs text-gray-600 mt-1">
-                      Continuous background audits are active for {cloudStatus.domain}.
+                      {sprintf(_x('Continuous background audits are active for %s.', '%s: domain', 'digispot-ai'), cloudStatus.domain)}
                     </p>
                   </div>
                   <Link
                     to="/settings/cloud"
                     className="block text-center text-xs font-medium text-blue-600 hover:text-blue-800 underline pt-1"
                   >
-                    Manage Cloud API Settings →
+                    {__('Manage Cloud API Settings →', 'digispot-ai')}
                   </Link>
                 </div>
               ) : (
                 <form onSubmit={handleConnectToken} className="space-y-2.5">
                   <p className="text-2xs text-gray-600 leading-relaxed">
-                    Connect your Digispot Cloud Token to run unlimited multi-page background audits:
+                    {__('Connect your Digispot AI Token to run unlimited multi-page background audits:', 'digispot-ai')}
                   </p>
                   <div className="flex gap-2">
                     <input
                       type="text"
-                      placeholder="Paste Cloud API Token..."
+                      placeholder={__('Paste Cloud API Token...', 'digispot-ai')}
                       value={tokenInput}
                       onChange={(e) => setTokenInput(e.target.value)}
                       className="w-full rounded-lg bg-gray-50 border border-gray-300 px-3 py-1.5 text-xs text-gray-900 placeholder-gray-400 focus:bg-white focus:border-blue-500 focus:outline-none"
@@ -314,14 +308,14 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                       disabled={connecting || !tokenInput.trim()}
                       className="shrink-0 rounded-lg bg-blue-600 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs px-3.5 py-1.5 text-xs font-semibold text-white shadow-2xs transition-all duration-150 disabled:opacity-50 cursor-pointer"
                     >
-                      {connecting ? 'Linking...' : 'Connect'}
+                      {connecting ? __('Linking...', 'digispot-ai') : __('Connect', 'digispot-ai')}
                     </button>
                   </div>
                   {connectError && (
                     <p className="text-2xs text-rose-600 font-medium">{connectError}</p>
                   )}
                   {connectSuccess && (
-                    <p className="text-2xs text-emerald-600 font-medium">Site linked successfully!</p>
+                    <p className="text-2xs text-emerald-600 font-medium">{__('Site linked successfully!', 'digispot-ai')}</p>
                   )}
                   <div className="flex items-center justify-between text-3xs text-gray-500 pt-1">
                     <a
@@ -330,7 +324,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                       rel="noopener noreferrer"
                       className="hover:text-blue-600 underline inline-flex items-center gap-0.5"
                     >
-                      <span>Need a token? Register on Digispot AI</span>
+                      <span>{__('Need a token? Register on Digispot AI', 'digispot-ai')}</span>
                       <ExternalLink className="h-2.5 w-2.5" />
                     </a>
                   </div>
@@ -359,14 +353,14 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <div className="mt-4 p-3 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-between text-xs text-emerald-800">
               <span className="flex items-center gap-1.5 font-semibold">
                 <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-                Demo Crawl Preview: 1,480 URLs analyzed, 8 broken links, 4 orphan pages. Connect Cloud to run on live site.
+                {__('Demo Crawl Preview: 1,480 URLs analyzed, 8 broken links, 4 orphan pages. Connect Cloud to run on live site.', 'digispot-ai')}
               </span>
               <button
                 type="button"
                 onClick={() => setScanCompleted(false)}
                 className="text-2xs text-emerald-700 font-semibold hover:underline"
               >
-                Dismiss
+                {__('Dismiss', 'digispot-ai')}
               </button>
             </div>
           )}
@@ -383,31 +377,31 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
 
             <div>
               <span className="inline-flex items-center gap-1.5 rounded-full px-3 py-0.5 text-xs font-semibold bg-gray-100 text-gray-700 border border-gray-200 mb-2">
-                Status: Ready to Crawl {domain}
+                {sprintf(_x('Status: Ready to Crawl %s', '%s: domain', 'digispot-ai'), domain)}
               </span>
               <h2 className="text-xl sm:text-2xl font-bold text-gray-900">
-                Continuous Full-Site Crawling Powered by Digispot Cloud
+                {__('Continuous Full-Site Crawling Powered by Digispot AI', 'digispot-ai')}
               </h2>
               <p className="text-sm text-gray-600 mt-2 leading-relaxed">
-                Connect your Digispot Cloud account above to start crawling every page, image, redirect, and internal link on <strong>{domain}</strong> with zero WordPress PHP load.
+                {interpolate(sprintf(_x('Connect your Digispot account above to start crawling every page, image, redirect, and internal link on <strong>%s</strong> with zero WordPress PHP load.', '%s: domain', 'digispot-ai'), domain), { strong: (c) => <strong>{c}</strong> })}
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-left">
               <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
                 <Globe className="h-5 w-5 text-blue-600 mb-2" />
-                <h4 className="text-xs font-bold text-gray-900">10,000+ Deep URL Crawling</h4>
-                <p className="text-2xs text-gray-500 mt-1">Crawls categories, archives, and subdomains without memory timeouts or server crashes.</p>
+                <h4 className="text-xs font-bold text-gray-900">{__('10,000+ Deep URL Crawling', 'digispot-ai')}</h4>
+                <p className="text-2xs text-gray-500 mt-1">{__('Crawls categories, archives, and subdomains without memory timeouts or server crashes.', 'digispot-ai')}</p>
               </div>
               <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
                 <AlertTriangle className="h-5 w-5 text-amber-600 mb-2" />
-                <h4 className="text-xs font-bold text-gray-900">Orphan & Broken Links</h4>
-                <p className="text-2xs text-gray-500 mt-1">Detects 404 dead-ends and unlinked pages that search engine crawlers struggle to find.</p>
+                <h4 className="text-xs font-bold text-gray-900">{__('Orphan & Broken Links', 'digispot-ai')}</h4>
+                <p className="text-2xs text-gray-500 mt-1">{__('Detects 404 dead-ends and unlinked pages that search engine crawlers struggle to find.', 'digispot-ai')}</p>
               </div>
               <div className="rounded-xl border border-gray-200 bg-white p-4 shadow-2xs">
                 <Cpu className="h-5 w-5 text-emerald-600 mb-2" />
-                <h4 className="text-xs font-bold text-gray-900">Zero Server Overhead</h4>
-                <p className="text-2xs text-gray-500 mt-1">Runs externally on Digispot distributed cloud nodes so your WordPress site stays blazing fast.</p>
+                <h4 className="text-xs font-bold text-gray-900">{__('Zero Server Overhead', 'digispot-ai')}</h4>
+                <p className="text-2xs text-gray-500 mt-1">{__('Runs externally on Digispot distributed cloud nodes so your WordPress site stays blazing fast.', 'digispot-ai')}</p>
               </div>
             </div>
 
@@ -421,7 +415,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs px-5 py-2.5 text-xs font-semibold text-white shadow-2xs transition-all duration-150 cursor-pointer"
               >
                 <Lock className="h-4 w-4" />
-                <span>Enter Cloud API Token Above</span>
+                <span>{__('Enter Cloud API Token Above', 'digispot-ai')}</span>
               </button>
               <button
                 type="button"
@@ -429,7 +423,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 className="inline-flex items-center gap-2 rounded-lg bg-white hover:bg-gray-50 border border-gray-300 px-4 py-2.5 text-xs font-semibold text-gray-700 shadow-2xs transition-colors"
               >
                 <BarChart2 className="h-4 w-4 text-blue-600" />
-                <span>Preview Sample Crawl Report (Demo)</span>
+                <span>{__('Preview Sample Crawl Report (Demo)', 'digispot-ai')}</span>
               </button>
             </div>
           </div>
@@ -443,18 +437,18 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               <div className="flex-1">
                 <div className="flex items-center justify-between">
                   <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <span>Sample Report Preview (Demonstration Data)</span>
+                    <span>{__('Sample Report Preview (Demonstration Data)', 'digispot-ai')}</span>
                   </h4>
                   <button
                     type="button"
                     onClick={() => setShowDemoPreview(false)}
                     className="text-xs font-semibold text-amber-700 hover:text-amber-900 underline"
                   >
-                    Close Preview
+                    {__('Close Preview', 'digispot-ai')}
                   </button>
                 </div>
                 <p className="text-xs text-amber-800 mt-1 leading-relaxed">
-                  The metrics and charts below (1,480 URLs, 8 broken links) are <strong>simulated demonstration data</strong> to illustrate the Cloud Crawler report layout. To run a live audit on <strong>{domain}</strong>, connect your Digispot Cloud token above.
+                  {interpolate(sprintf(_x('The metrics and charts below (1,480 URLs, 8 broken links) are <strong>simulated demonstration data</strong> to illustrate the Cloud Crawler report layout. To run a live audit on <strong2>%s</strong2>, connect your Digispot AI token above.', '%s: domain', 'digispot-ai'), domain), { strong: (c) => <strong>{c}</strong>, strong2: (c) => <strong>{c}</strong> })}
                 </p>
               </div>
             </div>
@@ -472,7 +466,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               }`}
             >
               <BarChart2 className="h-3.5 w-3.5" />
-              <span>{isCrawl ? 'Crawl Cockpit & Metrics' : 'Core Web Vitals Lab'}</span>
+              <span>{isCrawl ? __('Crawl Cockpit & Metrics', 'digispot-ai') : __('Core Web Vitals Lab', 'digispot-ai')}</span>
             </button>
 
             {isCrawl && (
@@ -486,7 +480,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 }`}
               >
                 <AlertTriangle className="h-3.5 w-3.5" />
-                <span>Detected Crawl Issues (12)</span>
+                <span>{__('Detected Crawl Issues (12)', 'digispot-ai')}</span>
               </button>
             )}
 
@@ -500,7 +494,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               }`}
             >
               <Layers className="h-3.5 w-3.5" />
-              <span>Cloud vs Local Comparison</span>
+              <span>{__('Cloud vs Local Comparison', 'digispot-ai')}</span>
             </button>
           </div>
 
@@ -512,7 +506,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <Card className="border border-gray-200/90 bg-white shadow-2xs hover:shadow-xs transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <span>{isCrawl ? (cloudStatus?.connected ? 'Total Discovered URLs' : 'Total Discovered URLs (Demo)') : 'Largest Contentful Paint'}</span>
+                  <span>{isCrawl ? (cloudStatus?.connected ? __('Total Discovered URLs', 'digispot-ai') : __('Total Discovered URLs (Demo)', 'digispot-ai')) : __('Largest Contentful Paint', 'digispot-ai')}</span>
                   <Globe className="h-4 w-4 text-blue-600" />
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
@@ -520,11 +514,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     {isCrawl ? '1,480' : '1.8s'}
                   </span>
                   <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                    {isCrawl ? '100% Crawled' : 'Good (<2.5s)'}
+                    {isCrawl ? __('100% Crawled', 'digispot-ai') : __('Good (<2.5s)', 'digispot-ai')}
                   </span>
                 </div>
                 <p className="mt-1 text-2xs text-gray-500">
-                  {isCrawl ? 'All posts, pages, custom taxonomies' : '75th percentile on mobile devices'}
+                  {isCrawl ? __('All posts, pages, custom taxonomies', 'digispot-ai') : __('75th percentile on mobile devices', 'digispot-ai')}
                 </p>
               </CardContent>
             </Card>
@@ -532,7 +526,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <Card className="border border-gray-200/90 bg-white shadow-2xs hover:shadow-xs transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <span>{isCrawl ? (cloudStatus?.connected ? 'Healthy Pages (200 OK)' : 'Healthy Pages (Demo)') : 'Interaction to Next Paint'}</span>
+                  <span>{isCrawl ? (cloudStatus?.connected ? __('Healthy Pages (200 OK)', 'digispot-ai') : __('Healthy Pages (Demo)', 'digispot-ai')) : __('Interaction to Next Paint', 'digispot-ai')}</span>
                   <CheckCircle2 className="h-4 w-4 text-emerald-600" />
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
@@ -540,11 +534,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     {isCrawl ? '1,452' : '120ms'}
                   </span>
                   <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200">
-                    {isCrawl ? '98.1%' : 'Good (<200ms)'}
+                    {isCrawl ? '98.1%' : __('Good (<200ms)', 'digispot-ai')}
                   </span>
                 </div>
                 <p className="mt-1 text-2xs text-gray-500">
-                  {isCrawl ? 'Clean canonicalized HTML responses' : 'Instant button & menu interactions'}
+                  {isCrawl ? __('Clean canonicalized HTML responses', 'digispot-ai') : __('Instant button & menu interactions', 'digispot-ai')}
                 </p>
               </CardContent>
             </Card>
@@ -552,7 +546,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <Card className="border border-gray-200/90 bg-white shadow-2xs hover:shadow-xs transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <span>{isCrawl ? (cloudStatus?.connected ? 'Broken Links (404)' : 'Broken Links (Demo)') : 'Cumulative Layout Shift'}</span>
+                  <span>{isCrawl ? (cloudStatus?.connected ? __('Broken Links (404)', 'digispot-ai') : __('Broken Links (Demo)', 'digispot-ai')) : __('Cumulative Layout Shift', 'digispot-ai')}</span>
                   <AlertTriangle className="h-4 w-4 text-rose-600" />
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
@@ -560,11 +554,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     {isCrawl ? '8' : '0.04'}
                   </span>
                   <span className="text-xs font-semibold text-rose-700 bg-rose-50 px-1.5 py-0.5 rounded border border-rose-200">
-                    {isCrawl ? 'Requires Fix' : 'Stable (<0.1)'}
+                    {isCrawl ? __('Requires Fix', 'digispot-ai') : __('Stable (<0.1)', 'digispot-ai')}
                   </span>
                 </div>
                 <p className="mt-1 text-2xs text-gray-500">
-                  {isCrawl ? 'Linked from active blog posts' : 'Zero visual jumps or banner shifts'}
+                  {isCrawl ? __('Linked from active blog posts', 'digispot-ai') : __('Zero visual jumps or banner shifts', 'digispot-ai')}
                 </p>
               </CardContent>
             </Card>
@@ -572,7 +566,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <Card className="border border-gray-200/90 bg-white shadow-2xs hover:shadow-xs transition-shadow">
               <CardContent className="p-4">
                 <div className="flex items-center justify-between text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                  <span>{isCrawl ? (cloudStatus?.connected ? 'Orphan Pages' : 'Orphan Pages (Demo)') : 'Field Data Coverage'}</span>
+                  <span>{isCrawl ? (cloudStatus?.connected ? __('Orphan Pages', 'digispot-ai') : __('Orphan Pages (Demo)', 'digispot-ai')) : __('Field Data Coverage', 'digispot-ai')}</span>
                   <ShieldCheck className="h-4 w-4 text-amber-600" />
                 </div>
                 <div className="mt-2 flex items-baseline gap-2">
@@ -580,11 +574,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                     {isCrawl ? '4' : '98%'}
                   </span>
                   <span className="text-xs font-semibold text-amber-800 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
-                    {isCrawl ? 'Unlinked' : 'Google CrUX'}
+                    {isCrawl ? __('Unlinked', 'digispot-ai') : __('Google CrUX', 'digispot-ai')}
                   </span>
                 </div>
                 <p className="mt-1 text-2xs text-gray-500">
-                  {isCrawl ? 'Present in sitemap but 0 internal links' : 'Real Google Chrome browser metrics'}
+                  {isCrawl ? __('Present in sitemap but 0 internal links', 'digispot-ai') : __('Real Google Chrome browser metrics', 'digispot-ai')}
                 </p>
               </CardContent>
             </Card>
@@ -597,12 +591,12 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 <Globe className="h-5 w-5" />
               </div>
               <h3 className="text-sm font-bold text-gray-900">
-                {isCrawl ? '10,000+ URL Deep Crawler' : 'Largest Contentful Paint (LCP)'}
+                {isCrawl ? __('10,000+ URL Deep Crawler', 'digispot-ai') : __('Largest Contentful Paint (LCP)', 'digispot-ai')}
               </h3>
               <p className="mt-1.5 text-xs text-gray-600 leading-relaxed">
                 {isCrawl
-                  ? 'Our cloud engine crawls every category, product variation, and pagination level without triggering PHP memory timeouts or slowing down your visitors.'
-                  : 'Measures when the main content of a page has loaded. Digispot Cloud breaks down server response time (TTFB), resource load delay, and render delay.'}
+                  ? __('Our cloud engine crawls every category, product variation, and pagination level without triggering PHP memory timeouts or slowing down your visitors.', 'digispot-ai')
+                  : __('Measures when the main content of a page has loaded. Digispot AI breaks down server response time (TTFB), resource load delay, and render delay.', 'digispot-ai')}
               </p>
             </div>
 
@@ -611,12 +605,12 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 <ShieldCheck className="h-5 w-5" />
               </div>
               <h3 className="text-sm font-bold text-gray-900">
-                {isCrawl ? 'Orphan & Dead-End Detection' : 'Interaction to Next Paint (INP)'}
+                {isCrawl ? __('Orphan & Dead-End Detection', 'digispot-ai') : __('Interaction to Next Paint (INP)', 'digispot-ai')}
               </h3>
               <p className="mt-1.5 text-xs text-gray-600 leading-relaxed">
                 {isCrawl
-                  ? 'Identifies high-value pages with zero internal links that search bots struggle to find, plus redirect loops and broken 404 links.'
-                  : 'Replaced FID in Google Core Web Vitals. Pinpoints JavaScript main-thread delays that cause sluggish buttons, inputs, and accordion clicks.'}
+                  ? __('Identifies high-value pages with zero internal links that search bots struggle to find, plus redirect loops and broken 404 links.', 'digispot-ai')
+                  : __('Replaced FID in Google Core Web Vitals. Pinpoints JavaScript main-thread delays that cause sluggish buttons, inputs, and accordion clicks.', 'digispot-ai')}
               </p>
             </div>
 
@@ -625,12 +619,12 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 <Zap className="h-5 w-5" />
               </div>
               <h3 className="text-sm font-bold text-gray-900">
-                {isCrawl ? 'Zero WordPress Overhead' : 'Cumulative Layout Shift (CLS)'}
+                {isCrawl ? __('Zero WordPress Overhead', 'digispot-ai') : __('Cumulative Layout Shift (CLS)', 'digispot-ai')}
               </h3>
               <p className="mt-1.5 text-xs text-gray-600 leading-relaxed">
                 {isCrawl
-                  ? 'Local crawlers kill server CPU and flood MySQL. Digispot Cloud crawls externally from distributed IP networks, keeping your site fast.'
-                  : 'Measures visual page stability. Highlights dynamically inserted ads, un-dimensioned hero images, and late-loading web fonts.'}
+                  ? __('Local crawlers kill server CPU and flood MySQL. Digispot AI crawls externally from distributed IP networks, keeping your site fast.', 'digispot-ai')
+                  : __('Measures visual page stability. Highlights dynamically inserted ads, un-dimensioned hero images, and late-loading web fonts.', 'digispot-ai')}
               </p>
             </div>
           </div>
@@ -642,22 +636,22 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 <div className="flex items-center justify-between border-b border-gray-100 pb-3 mb-4">
                   <div>
                     <h3 className="text-sm font-bold text-gray-900">
-                      Crawl Depth & Link Silo Distribution
+                      {__('Crawl Depth & Link Silo Distribution', 'digispot-ai')}
                     </h3>
                     <p className="text-2xs text-gray-500">
-                      Pages deeper than 3 clicks from the homepage receive significantly less Googlebot crawling budget.
+                      {__('Pages deeper than 3 clicks from the homepage receive significantly less Googlebot crawling budget.', 'digispot-ai')}
                     </p>
                   </div>
                   <span className="text-xs font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2.5 py-1 rounded-md">
-                    Optimal Architecture: 92%
+                    {__('Optimal Architecture: 92%', 'digispot-ai')}
                   </span>
                 </div>
 
                 <div className="space-y-3">
                   <div>
                     <div className="flex justify-between text-xs text-gray-700 font-medium mb-1">
-                      <span>Depth 1 (Homepage & Core Landing Pages)</span>
-                      <span className="font-semibold text-gray-900">24 URLs (1.6%)</span>
+                      <span>{__('Depth 1 (Homepage & Core Landing Pages)', 'digispot-ai')}</span>
+                      <span className="font-semibold text-gray-900">{__('24 URLs (1.6%)', 'digispot-ai')}</span>
                     </div>
                     <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
                       <div className="h-full bg-blue-600 rounded-full" style={{ width: '15%' }} />
@@ -666,8 +660,8 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
 
                   <div>
                     <div className="flex justify-between text-xs text-gray-700 font-medium mb-1">
-                      <span>Depth 2 (Main Categories, Services, Silos)</span>
-                      <span className="font-semibold text-gray-900">320 URLs (21.6%)</span>
+                      <span>{__('Depth 2 (Main Categories, Services, Silos)', 'digispot-ai')}</span>
+                      <span className="font-semibold text-gray-900">{__('320 URLs (21.6%)', 'digispot-ai')}</span>
                     </div>
                     <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
                       <div className="h-full bg-indigo-500 rounded-full" style={{ width: '45%' }} />
@@ -676,8 +670,8 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
 
                   <div>
                     <div className="flex justify-between text-xs text-gray-700 font-medium mb-1">
-                      <span>Depth 3 (Articles, Single Services, Products)</span>
-                      <span className="font-semibold text-gray-900">1,080 URLs (73.0%)</span>
+                      <span>{__('Depth 3 (Articles, Single Services, Products)', 'digispot-ai')}</span>
+                      <span className="font-semibold text-gray-900">{__('1,080 URLs (73.0%)', 'digispot-ai')}</span>
                     </div>
                     <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
                       <div className="h-full bg-emerald-500 rounded-full" style={{ width: '73%' }} />
@@ -686,8 +680,8 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
 
                   <div>
                     <div className="flex justify-between text-xs text-gray-700 font-medium mb-1">
-                      <span>Depth 4+ (Deep Pages — Needs Flattening)</span>
-                      <span className="text-rose-600 font-bold">56 URLs (3.8%)</span>
+                      <span>{__('Depth 4+ (Deep Pages — Needs Flattening)', 'digispot-ai')}</span>
+                      <span className="text-rose-600 font-bold">{__('56 URLs (3.8%)', 'digispot-ai')}</span>
                     </div>
                     <div className="h-2.5 w-full bg-gray-100 rounded-full overflow-hidden">
                       <div className="h-full bg-rose-500 rounded-full" style={{ width: '10%' }} />
@@ -707,10 +701,10 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-gray-100 pb-4 mb-4">
               <div>
                 <h3 className="text-sm font-bold text-gray-900">
-                  Domain-Wide Crawl Diagnostics & Broken Links
+                  {__('Domain-Wide Crawl Diagnostics & Broken Links', 'digispot-ai')}
                 </h3>
                 <p className="text-2xs text-gray-500">
-                  Issues detected across full-site external crawl runs.
+                  {__('Issues detected across full-site external crawl runs.', 'digispot-ai')}
                 </p>
               </div>
 
@@ -718,10 +712,10 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               <div className="flex items-center gap-1.5">
                 {(
                   [
-                    ['all', 'All Issues (12)'],
-                    ['404', 'Broken 404s (8)'],
-                    ['redirect', 'Redirect Loops (2)'],
-                    ['orphan', 'Orphans (2)'],
+                    ['all', __('All Issues (12)', 'digispot-ai')],
+                    ['404', __('Broken 404s (8)', 'digispot-ai')],
+                    ['redirect', __('Redirect Loops (2)', 'digispot-ai')],
+                    ['orphan', __('Orphans (2)', 'digispot-ai')],
                   ] as const
                 ).map(([key, label]) => (
                   <button
@@ -745,11 +739,11 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               <table className="w-full text-left text-xs">
                 <thead>
                   <tr className="border-b border-gray-200 text-2xs font-bold text-gray-500 uppercase tracking-wider bg-gray-50/70">
-                    <th className="py-2.5 px-3">Target URL Path</th>
-                    <th className="py-2.5 px-3">Issue Type</th>
-                    <th className="py-2.5 px-3">Crawl Depth</th>
-                    <th className="py-2.5 px-3">Internal Links</th>
-                    <th className="py-2.5 px-3 text-right">Recommended Action</th>
+                    <th className="py-2.5 px-3">{__('Target URL Path', 'digispot-ai')}</th>
+                    <th className="py-2.5 px-3">{__('Issue Type', 'digispot-ai')}</th>
+                    <th className="py-2.5 px-3">{__('Crawl Depth', 'digispot-ai')}</th>
+                    <th className="py-2.5 px-3">{__('Internal Links', 'digispot-ai')}</th>
+                    <th className="py-2.5 px-3 text-right">{__('Recommended Action', 'digispot-ai')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-100">
@@ -769,8 +763,8 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                           {issue.typeLabel}
                         </span>
                       </td>
-                      <td className="py-3 px-3 text-gray-600 font-medium">Click Depth {issue.depth}</td>
-                      <td className="py-3 px-3 text-gray-600 font-medium">{issue.inlinks} inlinks</td>
+                      <td className="py-3 px-3 text-gray-600 font-medium">{sprintf(_x('Click Depth %s', '%s: depth', 'digispot-ai'), issue.depth)}</td>
+                      <td className="py-3 px-3 text-gray-600 font-medium">{sprintf(_nx('%s inlink', '%s inlinks', issue.inlinks, '%s: number of inlinks', 'digispot-ai'), issue.inlinks)}</td>
                       <td className="py-3 px-3 text-right">
                         <a
                           href="https://digispot.ai"
@@ -796,34 +790,34 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
         <Card className="border border-gray-200/90 bg-white shadow-xs">
           <CardContent className="p-6">
             <h3 className="text-base font-bold text-gray-900 mb-1">
-              Why Digispot Cloud Beats Traditional Local Plugins
+              {__('Why Digispot AI Beats Traditional Local Plugins', 'digispot-ai')}
             </h3>
             <p className="text-xs text-gray-500 mb-6">
-              Crawling a 5,000-page WordPress site locally exhausts database buffers and can crash shared hosting. Here is why the Cloud model is the enterprise standard:
+              {__('Crawling a 5,000-page WordPress site locally exhausts database buffers and can crash shared hosting. Here is why the Cloud model is the enterprise standard:', 'digispot-ai')}
             </p>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="rounded-xl border border-gray-200 bg-gray-50/70 p-5">
                 <div className="flex items-center gap-2 text-gray-800 font-bold text-sm mb-3">
                   <Cpu className="h-5 w-5 text-gray-600" />
-                  <span>Legacy Local WP Crawlers</span>
+                  <span>{__('Legacy Local WP Crawlers', 'digispot-ai')}</span>
                 </div>
                 <ul className="space-y-2.5 text-xs text-gray-600">
                   <li className="flex items-start gap-2">
                     <span className="text-rose-500 font-bold mt-0.5">✕</span>
-                    <span>Executes PHP processes directly on your web host server</span>
+                    <span>{__('Executes PHP processes directly on your web host server', 'digispot-ai')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-rose-500 font-bold mt-0.5">✕</span>
-                    <span>Frequent execution timeouts on sites with &gt; 500 pages</span>
+                    <span>{__('Frequent execution timeouts on sites with > 500 pages', 'digispot-ai')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-rose-500 font-bold mt-0.5">✕</span>
-                    <span>Creates massive `wp_options` or MySQL table bloat</span>
+                    <span>{__('Creates massive `wp_options` or MySQL table bloat', 'digispot-ai')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <span className="text-rose-500 font-bold mt-0.5">✕</span>
-                    <span>Slows down page load speeds for live human shoppers</span>
+                    <span>{__('Slows down page load speeds for live human shoppers', 'digispot-ai')}</span>
                   </li>
                 </ul>
               </div>
@@ -831,21 +825,21 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
               <div className="rounded-xl border border-blue-200 bg-gradient-to-br from-blue-50/60 to-indigo-50/40 p-5">
                 <div className="flex items-center gap-2 text-blue-900 font-bold text-sm mb-3">
                   <Cloud className="h-5 w-5 text-blue-600" />
-                  <span>Digispot Cloud Full-Site Crawler</span>
+                  <span>{__('Digispot AI Full-Site Crawler', 'digispot-ai')}</span>
                 </div>
                 <ul className="space-y-2.5 text-xs text-gray-700">
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>External cloud workers crawl from outside your server</span>
+                    <span>{__('External cloud workers crawl from outside your server', 'digispot-ai')}</span>
                   </li>
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Zero CPU or RAM overhead on your WordPress hosting</span>
+                    <span>{__('Zero CPU or RAM overhead on your WordPress hosting', 'digispot-ai')}</span>
                   </li>
 
                   <li className="flex items-start gap-2">
                     <Check className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-                    <span>Automatic scheduled weekly re-crawls with email alert summaries</span>
+                    <span>{__('Automatic scheduled weekly re-crawls with email alert summaries', 'digispot-ai')}</span>
                   </li>
                 </ul>
               </div>
@@ -853,7 +847,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
 
             <div className="mt-6 pt-5 border-t border-gray-100 flex flex-col sm:flex-row items-center justify-between gap-3">
               <span className="text-xs text-gray-500">
-                Ready to unleash enterprise crawling on your site?
+                {__('Ready to unleash enterprise crawling on your site?', 'digispot-ai')}
               </span>
               <a
                 href="https://digispot.ai"
@@ -861,7 +855,7 @@ export const CloudFeatureShowcase: React.FC<CloudFeatureShowcaseProps> = ({ feat
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 rounded-lg bg-blue-600 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-all duration-150"
               >
-                <span>Upgrade to Digispot Cloud</span>
+                <span>{__('Upgrade to Digispot AI', 'digispot-ai')}</span>
                 <ArrowUpRight className="h-3.5 w-3.5" />
               </a>
             </div>

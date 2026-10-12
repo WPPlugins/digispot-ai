@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { Activity, ShieldCheck, ShieldAlert, Bot, RefreshCw, Trash2, Info, Sparkles, ArrowRight, Search, ListFilter, Clock, CornerUpRight, Check } from "lucide-react"
+import { Activity, ShieldCheck, ShieldAlert, Bot, RefreshCw, Trash2, Info, Sparkles, ArrowRight, Search, ListFilter, Clock, CornerUpRight, Check, Globe, ChevronDown, ExternalLink } from "lucide-react"
 import { PageHeader } from "../components/ui/page-header"
 import { Card, CardContent } from "../components/ui/card"
 import { Button } from "../components/ui/button"
@@ -10,6 +10,7 @@ import { Badge } from "../components/ui/badge"
 import { EmptyState } from "../components/ui/empty-state"
 import { SearchInput } from "../components/ui/search-input"
 import AppNotice from "../components/ui/app-notice"
+import { AppSelect } from "../components/ui/app-select"
 import {
   getCrawlLog,
   getCrawlStats,
@@ -20,6 +21,10 @@ import {
   getReferrals,
   getReferralTrends,
   getCrawlEvents,
+  getIpIntel,
+  getIpRanges,
+  type IpOrigin,
+  type IpRangesResponse,
   type CrawlHit,
   type CrawlStats,
   type TrendPoint,
@@ -30,6 +35,9 @@ import {
   type CrawlBudgetSummary,
 } from "../api/crawlLogAPI"
 import { redirectsApi } from "../api/handleRedirects"
+import { toUserApiMessage } from "../api/apiErrors"
+import { __, _x, _nx, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
 
 /**
  * Crawl Log — the two-sided AI traffic story.
@@ -46,14 +54,16 @@ const verificationBadge = (v: Verification) => {
   switch (v) {
     case "verified_google":
     case "verified_bing":
+    case "verified_ip":
+    case "verified_asn":
     case "verified_dns":
-      return <Badge className="bg-green-100 text-green-800">Verified</Badge>
+      return <Badge className="bg-green-100 text-green-800">{__('Verified', 'digispot-ai')}</Badge>
     case "spoofed":
-      return <Badge className="bg-red-100 text-red-800">Spoofed</Badge>
+      return <Badge className="bg-red-100 text-red-800">{__('Spoofed', 'digispot-ai')}</Badge>
     case "pending":
-      return <Badge className="bg-gray-100 text-gray-600">Verifying…</Badge>
+      return <Badge className="bg-gray-100 text-gray-600">{__('Verifying…', 'digispot-ai')}</Badge>
     default:
-      return <Badge className="bg-gray-100 text-gray-600">Claimed</Badge>
+      return <Badge className="bg-gray-100 text-gray-600">{__('Claimed', 'digispot-ai')}</Badge>
   }
 }
 
@@ -110,13 +120,16 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
   const [fixed, setFixed] = useState<Record<string, boolean>>({})
   const [fixError, setFixError] = useState<string | null>(null)
   const [mode, setMode] = useState<"crawls" | "referrals">(resolvedInitial)
+  // A failed read must not look like "no crawler visits": zeros are only shown for real data.
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [eventsError, setEventsError] = useState<string | null>(null)
 
   const load = () => {
     setLoading(true)
     Promise.all([
       getCrawlStats(),
       getCrawlLog({ per_page: 100, verification: filter }),
-      getCrawlTrends(30),
+      getCrawlTrends(90),
       getCrawlSettings(),
       getReferrals({ per_page: 100, platform: platformFilter }),
       getReferralTrends(30),
@@ -128,10 +141,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         setTrustProxy(set.trust_proxy)
         setReferrals(refList.items)
         setRefTrends(refT.series)
+        setLoadError(null)
       })
-      .catch(() => {
-        /* admin-gated; leave empty on error */
-      })
+      .catch((e: unknown) => setLoadError(toUserApiMessage(e)))
       .finally(() => setLoading(false))
   }
 
@@ -163,10 +175,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         setWindowHours(evt.window_hours)
         setBudget(evt.summary)
         setBotFacets(evt.bots || [])
+        setEventsError(null)
       })
-      .catch(() => {
-        /* admin-gated; leave empty on error */
-      })
+      .catch((e: unknown) => setEventsError(toUserApiMessage(e)))
       .finally(() => setEventsLoading(false))
   }
 
@@ -199,7 +210,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
       setFixPath(null)
       setFixTarget("")
     } catch (e) {
-      setFixError(e instanceof Error ? e.message : "Could not create the redirect")
+      setFixError(e instanceof Error ? e.message : __('Could not create the redirect', 'digispot-ai'))
     } finally {
       setFixBusy(false)
     }
@@ -254,28 +265,30 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
 
   return (
     <div className="space-y-4">
+      {/* The header describes the whole page and stays fixed while the tabs
+          below switch; only when embedded without the toggle (AI SEO → AI
+          Referrals) does it take the referrals title. */}
       <PageHeader
-        title={mode === "referrals" ? "AI Referrals" : "Crawl Log"}
+        title={hideModeToggle && mode === "referrals" ? __('AI Referrals', 'digispot-ai') : __('Crawl Log', 'digispot-ai')}
         description={
-          mode === "referrals"
-            ? "Humans arriving from AI answer engines (ChatGPT, Claude, Perplexity, Gemini, Copilot) after crawlers index your pages."
-            : "Which bots crawl your site, and which humans arrive from AI answer engines."
+          hideModeToggle && mode === "referrals"
+            ? __('Humans arriving from AI answer engines (ChatGPT, Claude, Perplexity, Gemini, Copilot) after crawlers index your pages.', 'digispot-ai')
+            : __('Which bots crawl your site, and which humans arrive from AI answer engines.', 'digispot-ai')
         }
-        icon={mode === "referrals" ? <Sparkles size={16} /> : <Activity size={16} />}
+        icon={hideModeToggle && mode === "referrals" ? <Sparkles size={16} /> : <Activity size={16} />}
         actions={
-          mode === "referrals" ? (
-            <Button variant="outline" size="sm" onClick={load} disabled={loading}>
-              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
-              Refresh
-            </Button>
-          ) : undefined
+          <Button variant="outline" size="sm" onClick={() => { load(); loadEvents() }} disabled={loading || eventsLoading}>
+            <RefreshCw className={`w-4 h-4 ${loading || eventsLoading ? "animate-spin" : ""}`} />
+            {__('Refresh', 'digispot-ai')}
+          </Button>
         }
       />
 
       {/* Mode toggle: bot crawls vs AI referrals. Hidden when the surrounding
           nav already scopes the view (e.g. the AI SEO → AI Referrals tab). */}
       {!hideModeToggle && (
-        <div className="flex w-fit gap-1 rounded-lg border border-gray-200 bg-gray-100 p-0.5">
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-4">
+        <div className="flex w-fit shrink-0 gap-1 rounded-lg border border-gray-200 bg-gray-100 p-0.5">
           <button
             type="button"
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
@@ -283,7 +296,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
             }`}
             onClick={() => setMode("crawls")}
           >
-            <Bot className="w-3.5 h-3.5" /> Bot Crawls
+            <Bot className="w-3.5 h-3.5" /> {__('Bot Crawls', 'digispot-ai')}
           </button>
           <button
             type="button"
@@ -292,8 +305,14 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
             }`}
             onClick={() => setMode("referrals")}
           >
-            <Sparkles className="w-3.5 h-3.5" /> AI Referrals
+            <Sparkles className="w-3.5 h-3.5" /> {__('AI Referrals', 'digispot-ai')}
           </button>
+        </div>
+        <p className="text-xs text-gray-500">
+          {mode === "referrals"
+            ? __('Humans arriving from AI answer engines (ChatGPT, Claude, Perplexity, Gemini, Copilot) after crawlers index your pages.', 'digispot-ai')
+            : __('Search, social and AI bots hitting your site — verified vs spoofed, what they request and what they get back.', 'digispot-ai')}
+        </p>
         </div>
       )}
 
@@ -314,36 +333,69 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
       {stats && stats.module_enabled === false && (
         <AppNotice
           variant="warning"
-          title="Crawl logging is turned off"
-          message="No crawler activity is being recorded. Enable the Crawl Log module in Settings → Modules to start capturing Googlebot, Bingbot, and AI crawler requests."
+          title={__('Crawl logging is turned off', 'digispot-ai')}
+          message={__('No crawler activity is being recorded. Enable the Crawl Log module in Settings → Modules to start capturing Googlebot, Bingbot, and AI crawler requests.', 'digispot-ai')}
+        />
+      )}
+
+      {(loadError || eventsError) && (
+        <AppNotice
+          variant="error"
+          title={__('Could not load the crawl log', 'digispot-ai')}
+          message={sprintf(_x('%s. The numbers below are not your real crawler activity until this loads.', '%s: error message', 'digispot-ai'), (loadError || eventsError || '').replace(/[.\s]+$/, ''))}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: () => { load(); loadEvents() } }}
         />
       )}
 
       {/* Stat cards */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <StatCard label="Crawler hits (7d)" value={stats?.totals.hits ?? 0} icon={Bot} />
-        <StatCard label="IP-verified" value={stats?.totals.verified ?? 0} icon={ShieldCheck} tone="green" />
-        <StatCard label="Spoofed" value={stats?.totals.spoofed ?? 0} icon={ShieldAlert} tone="red" />
-        <StatCard label="AI crawler hits" value={stats?.totals.ai_hits ?? 0} icon={Activity} tone="brand" />
+        <StatCard label={__('Crawler hits (7d)', 'digispot-ai')} value={stats?.totals.hits ?? 0} icon={Bot} />
+        <StatCard label={__('IP-verified', 'digispot-ai')} value={stats?.totals.verified ?? 0} icon={ShieldCheck} tone="green" />
+        <StatCard label={__('Spoofed', 'digispot-ai')} value={stats?.totals.spoofed ?? 0} icon={ShieldAlert} tone="red" />
+        <StatCard label={__('AI crawler hits', 'digispot-ai')} value={stats?.totals.ai_hits ?? 0} icon={Activity} tone="brand" />
       </div>
 
       {/* Spoofed callout */}
       {stats && stats.totals.spoofed > 0 && (
         <AppNotice
           variant="error"
-          title={`${stats.totals.spoofed} spoofed request${stats.totals.spoofed === 1 ? "" : "s"}`}
-          message="Requests claimed to be Googlebot/Bingbot but came from IPs outside the vendor's published ranges."
+          title={sprintf(_nx('%s spoofed request', '%s spoofed requests', stats.totals.spoofed, '%s: spoofed', 'digispot-ai'), stats.totals.spoofed)}
+          message={__('Requests claimed to be a known crawler but came from IPs outside the vendor\'s published ranges or network.', 'digispot-ai')}
         />
+      )}
+      {stats?.spoofed_networks && stats.spoofed_networks.length > 0 && (
+        <Card>
+          <CardContent className="py-3 space-y-2">
+            <div className="text-sm font-medium text-gray-900">{__('Where the fake crawlers come from', 'digispot-ai')}</div>
+            <p className="text-xs text-gray-500">{__('Networks sending requests with a crawler user agent that failed verification. Datacenter networks here are scrapers renting servers — block them at your firewall or CDN, not in robots.txt.', 'digispot-ai')}</p>
+            <ul className="divide-y text-sm">
+              {stats.spoofed_networks.map((n) => (
+                <li key={n.asn} className="flex items-center gap-3 py-1.5">
+                  <span className="w-5 text-center">{countryFlag(n.country)}</span>
+                  <span className="font-mono text-xs text-gray-500 w-20">{asnLabel(n.asn)}</span>
+                  <span className="flex-1 min-w-0 truncate">
+                    {n.org || __('Unknown network', 'digispot-ai')}
+                    {n.hosting && <Badge className="ml-2 bg-amber-100 text-amber-800">{__('Datacenter', 'digispot-ai')}</Badge>}
+                  </span>
+                  <span className="text-xs text-gray-500 truncate max-w-[160px]" title={n.bots.join(', ')}>{n.bots.join(', ')}</span>
+                  <span className="text-xs tabular-nums text-gray-700 w-24 text-right">
+                    {sprintf(_nx('%s hit', '%s hits', n.hits, '%s: hits', 'digispot-ai'), n.hits.toLocaleString())}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </CardContent>
+        </Card>
       )}
 
       {/* Coverage caveat */}
       <p className="flex items-start gap-1.5 text-xs text-gray-500">
         <Info className="w-3.5 h-3.5 mt-0.5 shrink-0" />
         {stats?.note ||
-          "Best-effort within PHP; requests served from a full-page cache or CDN may not reach WordPress and are not counted."}
+          __('Best-effort within PHP; requests served from a full-page cache or CDN may not reach WordPress and are not counted.', 'digispot-ai')}
       </p>
 
-      {/* View toggle + actions */}
+      {/* View toggle */}
       <div className="flex items-center justify-between">
         <div className="flex gap-1 rounded-lg border border-gray-200 bg-gray-100 p-0.5">
           <button
@@ -351,32 +403,23 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
             className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${view === "live" ? "bg-white text-gray-900 shadow-xs" : "text-gray-600 hover:text-gray-900"}`}
             onClick={() => setView("live")}
           >
-            Live requests
+            {__('Live requests', 'digispot-ai')}
           </button>
           <button
             type="button"
             className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${view === "detail" ? "bg-white text-gray-900 shadow-xs" : "text-gray-600 hover:text-gray-900"}`}
             onClick={() => setView("detail")}
           >
-            Last 7 days — by URL
+            {__('Last 7 days — by URL', 'digispot-ai')}
           </button>
           <button
             type="button"
             className={`rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${view === "trend" ? "bg-white text-gray-900 shadow-xs" : "text-gray-600 hover:text-gray-900"}`}
             onClick={() => setView("trend")}
           >
-            90-day trend
+            {__('90-day trend', 'digispot-ai')}
           </button>
         </div>
-        <Button
-          variant="outline"
-          size="sm"
-          onClick={() => { load(); loadEvents() }}
-          disabled={loading || eventsLoading}
-        >
-          <RefreshCw className={`w-4 h-4 mr-1 ${loading || eventsLoading ? "animate-spin" : ""}`} />
-          Refresh
-        </Button>
       </div>
 
       {/* Live requests (raw per-request log, tier 0) — the "what exactly happened"
@@ -391,34 +434,34 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                 <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm">
                   <div>
                     <span className="font-semibold text-gray-900">{budget.total.toLocaleString()}</span>
-                    <span className="text-gray-500"> crawler requests</span>
+                    <span className="text-gray-500"> {__('crawler requests', 'digispot-ai')}</span>
                   </div>
                   <div>
                     <span className="font-semibold text-gray-900">{budget.unique_paths.toLocaleString()}</span>
-                    <span className="text-gray-500"> unique URLs</span>
+                    <span className="text-gray-500"> {__('unique URLs', 'digispot-ai')}</span>
                   </div>
                   <div>
                     <span className={`font-semibold ${budget.error_rate >= 10 ? "text-red-600" : "text-gray-900"}`}>
                       {budget.error_rate}%
                     </span>
-                    <span className="text-gray-500"> of crawl budget hit errors</span>
+                    <span className="text-gray-500"> {__('of crawl budget hit errors', 'digispot-ai')}</span>
                   </div>
                   {budget.redirects > 0 && (
                     <div>
                       <span className="font-semibold text-gray-900">{budget.redirects.toLocaleString()}</span>
-                      <span className="text-gray-500"> redirects</span>
+                      <span className="text-gray-500"> {__('redirects', 'digispot-ai')}</span>
                     </div>
                   )}
                 </div>
                 {budget.wasted_budget.length > 0 && (
                   <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                    <span className="text-gray-500">Wasting the most crawl budget:</span>
+                    <span className="text-gray-500">{__('Wasting the most crawl budget:', 'digispot-ai')}</span>
                     {budget.wasted_budget.slice(0, 3).map((w) => (
                       <button
                         key={`${w.path}-${w.status_code}`}
                         className="rounded bg-amber-100 px-1.5 py-0.5 font-mono text-amber-900 hover:bg-amber-200"
                         onClick={() => { setSearchInput(w.path); setEventsPage(1) }}
-                        title={`${w.hits} requests returned ${w.status_code} — click to filter`}
+                        title={sprintf(_x('%1$s requests returned %2$s — click to filter', '%1$s: hits, %2$s: status code', 'digispot-ai'), w.hits, w.status_code)}
                       >
                         {w.path} <span className="opacity-70">({w.status_code} ×{w.hits})</span>
                       </button>
@@ -433,41 +476,44 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                 containerClassName="w-56"
                 value={searchInput}
                 onChange={setSearchInput}
-                placeholder="Search URL or user agent…"
+                placeholder={__('Search URL or user agent…', 'digispot-ai')}
                 className="rounded border-gray-200 py-1"
                 clearable={false}
-                aria-label="Search crawl events"
+                aria-label={__('Search crawl events', 'digispot-ai')}
               />
 
-              <select
-                value={hoursFilter}
-                onChange={(e) => { setHoursFilter(Number(e.target.value)); setEventsPage(1) }}
-                className="rounded border border-gray-200 py-1 px-1.5 text-xs text-gray-700 focus:border-brand-400 focus:outline-none"
-                aria-label="Time range"
-              >
-                <option value={0}>Last {windowHours}h (all)</option>
-                <option value={1}>Last hour</option>
-                <option value={6}>Last 6 hours</option>
-                <option value={24}>Last 24 hours</option>
-              </select>
+              <AppSelect
+                value={String(hoursFilter)}
+                onChange={(v) => { setHoursFilter(Number(v)); setEventsPage(1) }}
+                size="sm"
+                className="w-auto min-w-[8rem]"
+                aria-label={__('Time range', 'digispot-ai')}
+                options={[
+                  { value: '0', label: sprintf(_x('Last %sh (all)', '%s: window hours', 'digispot-ai'), windowHours) },
+                  { value: '1', label: __('Last hour', 'digispot-ai') },
+                  { value: '6', label: __('Last 6 hours', 'digispot-ai') },
+                  { value: '24', label: __('Last 24 hours', 'digispot-ai') },
+                ]}
+              />
 
-              <select
+              <AppSelect
                 value={botFilter}
-                onChange={(e) => { setBotFilter(e.target.value); setEventsPage(1) }}
-                className="rounded border border-gray-200 py-1 px-1.5 text-xs text-gray-700 focus:border-brand-400 focus:outline-none"
-                aria-label="Filter by bot"
-              >
-                <option value="">All bots</option>
-                {botFacets.map((b) => (
-                  <option key={b.bot_id} value={b.bot_id}>
-                    {b.bot_id} ({b.hits})
-                  </option>
-                ))}
-              </select>
+                onChange={(v) => { setBotFilter(v); setEventsPage(1) }}
+                size="sm"
+                className="w-auto min-w-[8rem]"
+                aria-label={__('Filter by bot', 'digispot-ai')}
+                options={[
+                  { value: '', label: __('All bots', 'digispot-ai') },
+                  ...botFacets.map((b) => ({
+                    value: String(b.bot_id),
+                    label: `${b.bot_id} (${b.hits})`,
+                  })),
+                ]}
+              />
 
               <ListFilter className="w-3.5 h-3.5 text-gray-400 ml-1" />
               {[
-                { v: 0, label: "All" },
+                { v: 0, label: __('All', 'digispot-ai') },
                 { v: 200, label: "2xx" },
                 { v: 300, label: "3xx" },
                 { v: 400, label: "4xx" },
@@ -483,19 +529,19 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
               ))}
 
               <span className="ml-auto text-xs text-gray-400">
-                {eventsTotal.toLocaleString()} request{eventsTotal === 1 ? "" : "s"}
+                {sprintf(_nx('%s request', '%s requests', eventsTotal, '%s: events total', 'digispot-ai'), eventsTotal.toLocaleString())}
               </span>
             </div>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead className="bg-gray-50 text-left text-gray-500">
                   <tr>
-                    <th className="px-4 py-2 font-medium whitespace-nowrap">Time</th>
-                    <th className="px-4 py-2 font-medium">Bot</th>
-                    <th className="px-4 py-2 font-medium">URL path</th>
-                    <th className="px-4 py-2 font-medium">Status</th>
-                    <th className="px-4 py-2 font-medium">IP</th>
-                    <th className="px-4 py-2 font-medium">User agent</th>
+                    <th className="px-4 py-2 font-medium whitespace-nowrap">{__('Time', 'digispot-ai')}</th>
+                    <th className="px-4 py-2 font-medium">{__('Bot', 'digispot-ai')}</th>
+                    <th className="px-4 py-2 font-medium">{__('URL path', 'digispot-ai')}</th>
+                    <th className="px-4 py-2 font-medium">{__('Status', 'digispot-ai')}</th>
+                    <th className="px-4 py-2 font-medium">{__('IP', 'digispot-ai')}</th>
+                    <th className="px-4 py-2 font-medium">{__('User agent', 'digispot-ai')}</th>
                     <th className="px-4 py-2"></th>
                   </tr>
                 </thead>
@@ -508,14 +554,14 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                         <button
                           className="font-medium text-brand-600 hover:underline"
                           onClick={() => { setBotFilter(e.bot_id); setEventsPage(1) }}
-                          title={`Filter to ${e.bot_id}`}
+                          title={sprintf(_x('Filter to %s', '%s: bot id', 'digispot-ai'), e.bot_id)}
                         >
                           {e.bot_id}
                         </button>
                       </td>
                       <td className="px-4 py-2 text-gray-600 max-w-[260px] truncate" title={e.path}>{e.path}</td>
                       <td className="px-4 py-2">{statusBadge(e.status_code)}</td>
-                      <td className="px-4 py-2 text-gray-500 font-mono text-xs">{e.ip}</td>
+                      <td className="px-4 py-2"><IpCell ip={e.ip} origin={e.origin} /></td>
                       <td className="px-4 py-2 text-gray-400 text-xs max-w-[240px] truncate" title={e.user_agent || ""}>
                         {e.user_agent}
                       </td>
@@ -523,7 +569,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                         {e.status_code >= 400 && e.status_code < 500 && stats?.redirects_enabled !== false && (
                           fixed[e.path] ? (
                             <span className="inline-flex items-center gap-1 text-xs text-green-700">
-                              <Check className="w-3.5 h-3.5" /> Redirected
+                              <Check className="w-3.5 h-3.5" /> {__('Redirected', 'digispot-ai')}
                             </span>
                           ) : (
                             <button
@@ -533,9 +579,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                                 setFixTarget("")
                                 setFixError(null)
                               }}
-                              title="Create a 301 redirect for this URL"
+                              title={__('Create a 301 redirect for this URL', 'digispot-ai')}
                             >
-                              <CornerUpRight className="w-3.5 h-3.5" /> Redirect
+                              <CornerUpRight className="w-3.5 h-3.5" /> {__('Redirect', 'digispot-ai')}
                             </button>
                           )
                         )}
@@ -546,7 +592,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                         <td colSpan={7} className="px-4 py-2">
                           <div className="flex flex-wrap items-center gap-2 text-xs">
                             <span className="text-gray-600">
-                              301 redirect <code className="font-mono text-gray-900">{e.path}</code> →
+                              {interpolate(sprintf(_x('301 redirect <code>%s</code> →', '%s: URL path; the target field follows the arrow', 'digispot-ai'), e.path), { code: (c) => <code className="font-mono text-gray-900">{c}</code> })}
                             </span>
                             <input
                               autoFocus
@@ -557,10 +603,10 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                               className="w-64 rounded border border-gray-300 px-2 py-1 font-mono focus:border-brand-400 focus:outline-none"
                             />
                             <Button size="sm" onClick={createRedirect} disabled={fixBusy || !fixTarget.trim()}>
-                              {fixBusy ? "Creating…" : "Create redirect"}
+                              {fixBusy ? __('Creating…', 'digispot-ai') : __('Create redirect', 'digispot-ai')}
                             </Button>
                             <button className="text-gray-500 hover:underline" onClick={() => setFixPath(null)}>
-                              Cancel
+                              {__('Cancel', 'digispot-ai')}
                             </button>
                             {fixError && <span className="text-red-600">{fixError}</span>}
                           </div>
@@ -578,9 +624,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                           </div>
                           {eventSearch || statusFilter || botFilter || hoursFilter ? (
                             <>
-                              <h4 className="text-sm font-bold text-gray-900">No requests match these filters</h4>
+                              <h4 className="text-sm font-bold text-gray-900">{__('No requests match these filters', 'digispot-ai')}</h4>
                               <p className="text-xs text-gray-500 leading-relaxed">
-                                Try widening the time range or clearing the search.
+                                {__('Try widening the time range or clearing the search.', 'digispot-ai')}
                               </p>
                               <button
                                 className="mt-1 rounded border px-2 py-1 text-xs text-gray-600 hover:bg-gray-50"
@@ -592,16 +638,14 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                                   setEventsPage(1)
                                 }}
                               >
-                                Clear filters
+                                {__('Clear filters', 'digispot-ai')}
                               </button>
                             </>
                           ) : (
                             <>
-                              <h4 className="text-sm font-bold text-gray-900">No crawler requests in the last {windowHours} hours</h4>
+                              <h4 className="text-sm font-bold text-gray-900">{sprintf(_x('No crawler requests in the last %s hours', '%s: window hours', 'digispot-ai'), windowHours)}</h4>
                               <p className="text-xs text-gray-500 leading-relaxed">
-                                Every search-engine and AI crawler request is recorded here as it happens — with the exact
-                                time, URL, response code, IP and user agent. Detail is kept for {windowHours} hours; the
-                                7-day and 90-day views above summarise the longer picture.
+                                {sprintf(_x('Every search-engine and AI crawler request is recorded here as it happens — with the exact time, URL, response code, IP and user agent. Detail is kept for %s hours; the 7-day and 90-day views above summarise the longer picture.', '%s: window hours', 'digispot-ai'), windowHours)}
                               </p>
                             </>
                           )}
@@ -615,7 +659,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
             {eventsTotal > 50 && (
               <div className="flex items-center justify-between border-t px-4 py-2 text-xs text-gray-500">
                 <span>
-                  Page {eventsPage} of {Math.ceil(eventsTotal / 50)}
+                  {sprintf(_x('Page %1$s of %2$s', '%1$s: events page, %2$s: ceil', 'digispot-ai'), eventsPage, Math.ceil(eventsTotal / 50))}
                 </span>
                 <div className="flex gap-1">
                   <button
@@ -623,14 +667,14 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                     disabled={eventsPage <= 1}
                     onClick={() => setEventsPage((p) => Math.max(1, p - 1))}
                   >
-                    Previous
+                    {__('Previous', 'digispot-ai')}
                   </button>
                   <button
                     className="rounded border px-2 py-1 disabled:opacity-40"
                     disabled={eventsPage >= Math.ceil(eventsTotal / 50)}
                     onClick={() => setEventsPage((p) => p + 1)}
                   >
-                    Next
+                    {__('Next', 'digispot-ai')}
                   </button>
                 </div>
               </div>
@@ -644,26 +688,26 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         <Card>
           <CardContent className="p-0">
             <div className="flex items-center gap-2 px-4 py-2 border-b text-sm">
-              <span className="text-gray-500">Filter:</span>
-              {["", "verified_google", "spoofed", "claimed"].map((f) => (
+              <span className="text-gray-500">{__('Filter:', 'digispot-ai')}</span>
+              {["", "verified", "spoofed", "claimed"].map((f) => (
                 <button
                   key={f || "all"}
                   className={`px-2 py-0.5 rounded text-xs ${filter === f ? "bg-brand-500 text-white" : "bg-gray-100"}`}
                   onClick={() => setFilter(f)}
                 >
-                  {f === "" ? "All" : f === "verified_google" ? "Verified" : f === "spoofed" ? "Spoofed" : "Claimed"}
+                  {f === "" ? __('All', 'digispot-ai') : f === "verified" ? __('Verified', 'digispot-ai') : f === "spoofed" ? __('Spoofed', 'digispot-ai') : __('Claimed', 'digispot-ai')}
                 </button>
               ))}
             </div>
             <table className="w-full text-sm">
               <thead className="bg-gray-50 text-left text-gray-500">
                 <tr>
-                  <th className="px-4 py-2 font-medium">Bot</th>
+                  <th className="px-4 py-2 font-medium">{__('Bot', 'digispot-ai')}</th>
                   <th className="px-4 py-2 font-medium">URL</th>
-                  <th className="px-4 py-2 font-medium">IP</th>
-                  <th className="px-4 py-2 font-medium">Hits</th>
-                  <th className="px-4 py-2 font-medium">Status</th>
-                  <th className="px-4 py-2 font-medium">Last seen</th>
+                  <th className="px-4 py-2 font-medium">{__('IP', 'digispot-ai')}</th>
+                  <th className="px-4 py-2 font-medium">{__('Hits', 'digispot-ai')}</th>
+                  <th className="px-4 py-2 font-medium">{__('Status', 'digispot-ai')}</th>
+                  <th className="px-4 py-2 font-medium">{__('Last seen', 'digispot-ai')}</th>
                   <th className="px-4 py-2"></th>
                 </tr>
               </thead>
@@ -672,7 +716,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                   <tr key={h.id} className="border-t hover:bg-gray-50">
                     <td className="px-4 py-2 font-medium">{h.bot_id}</td>
                     <td className="px-4 py-2 text-gray-600 max-w-[220px] truncate">{h.path}</td>
-                    <td className="px-4 py-2 text-gray-500 font-mono text-xs">{h.ip}</td>
+                    <td className="px-4 py-2"><IpCell ip={h.ip} origin={h.origin} /></td>
                     <td className="px-4 py-2">{h.hits}</td>
                     <td className="px-4 py-2">{verificationBadge(h.verification)}</td>
                     <td className="px-4 py-2 text-gray-400 text-xs">{h.last_seen}</td>
@@ -690,13 +734,13 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                         <div className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-50 text-brand-600 mx-auto">
                           <Bot className="w-5 h-5" />
                         </div>
-                        <h4 className="text-sm font-bold text-gray-900">Waiting for Search Engine & AI Crawlers</h4>
+                        <h4 className="text-sm font-bold text-gray-900">{__('Waiting for Search Engine & AI Crawlers', 'digispot-ai')}</h4>
                         <p className="text-xs text-gray-500 leading-relaxed">
-                          Incoming crawler visits (Googlebot, Bingbot, GPTBot, ClaudeBot) are logged automatically as they request your site.
+                          {__('Incoming crawler visits (Googlebot, Bingbot, GPTBot, ClaudeBot) are logged automatically as they request your site.', 'digispot-ai')}
                         </p>
                         {window.location.hostname === 'localhost' && (
                           <div className="mt-2 rounded-lg bg-brand-50/70 border border-brand-200 p-2.5 text-xs text-brand-800 text-left">
-                            <span className="font-semibold">💡 Local Development Note:</span> External internet search bots cannot reach <code className="font-mono text-2xs bg-brand-100 px-1 py-0.5 rounded">localhost</code> from the public web. Crawlers will be logged automatically when deployed to a live domain or when visited by crawler user-agents.
+                            {interpolate(__('<span>💡 Local Development Note:</span> External internet search bots cannot reach <code>localhost</code> from the public web. Crawlers will be logged automatically when deployed to a live domain or when visited by crawler user-agents.', 'digispot-ai'), { span: (c) => <span className="font-semibold">{c}</span>, code: (c) => <code className="font-mono text-2xs bg-brand-100 px-1 py-0.5 rounded">{c}</code> })}
                           </div>
                         )}
                       </div>
@@ -714,7 +758,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         <Card>
           <CardContent className="space-y-3 py-4">
             {trendByBot.length === 0 && (
-              <p className="text-center text-gray-400 py-6">No trend data yet.</p>
+              <p className="text-center text-gray-400 py-6">{__('No trend data yet.', 'digispot-ai')}</p>
             )}
             {trendByBot.map((b) => (
               <div key={b.bot} className="flex items-center gap-3">
@@ -723,7 +767,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                   {b.days.map((d) => (
                     <div
                       key={d.day}
-                      title={`${d.day}: ${d.hits} hits`}
+                      title={sprintf(_x('%1$s: %2$s hits', '%1$s: day, %2$s: hits', 'digispot-ai'), d.day, d.hits)}
                       className="flex-1 bg-brand-500/70 rounded-sm"
                       style={{ height: `${Math.max(4, (d.hits / maxTrend) * 100)}%` }}
                     />
@@ -736,14 +780,15 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         </Card>
       )}
 
+      <IpRangesCard />
+
       {/* Proxy setting */}
       <Card>
         <CardContent className="flex items-center justify-between py-3">
           <div>
-            <div className="text-sm font-medium">Trust proxy headers for client IP</div>
+            <div className="text-sm font-medium">{__('Trust proxy headers for client IP', 'digispot-ai')}</div>
             <div className="text-xs text-gray-500">
-              Enable only behind a trusted reverse proxy/CDN (Cloudflare). Reads X-Forwarded-For /
-              CF-Connecting-IP. Off by default — these headers are spoofable if trusted blindly.
+              {__('Enable only behind a trusted reverse proxy/CDN (Cloudflare). Reads X-Forwarded-For / CF-Connecting-IP. Off by default — these headers are spoofable if trusted blindly.', 'digispot-ai')}
             </div>
           </div>
           <button
@@ -841,7 +886,7 @@ function ReferralsView({
                 <p className="text-lg font-semibold tabular-nums leading-none text-gray-900">
                   {(funnel?.crawl_ai_hits ?? 0).toLocaleString()}
                 </p>
-                <p className="mt-0.5 text-xs text-gray-500">AI crawler hits (7d)</p>
+                <p className="mt-0.5 text-xs text-gray-500">{__('AI crawler hits (7d)', 'digispot-ai')}</p>
               </div>
             </div>
             <ArrowRight className="w-4 h-4 text-gray-300" />
@@ -853,12 +898,12 @@ function ReferralsView({
                 <p className="text-lg font-semibold tabular-nums leading-none text-gray-900">
                   {(funnel?.referral_hits ?? 0).toLocaleString()}
                 </p>
-                <p className="mt-0.5 text-xs text-gray-500">Human visits from AI answers (7d)</p>
+                <p className="mt-0.5 text-xs text-gray-500">{__('Human visits from AI answers (7d)', 'digispot-ai')}</p>
               </div>
             </div>
             {funnel?.ratio != null && (
               <span className="ml-auto inline-flex items-center rounded-md border border-brand-200 bg-brand-50 px-2 py-0.5 text-2xs font-semibold text-brand-700">
-                {funnel.ratio} visits per 100 AI crawls
+                {sprintf(_x('%s visits per 100 AI crawls', '%s: ratio', 'digispot-ai'), funnel.ratio)}
               </span>
             )}
           </div>
@@ -905,7 +950,7 @@ function ReferralsView({
 
       <p className="flex items-start gap-1.5 text-xs text-gray-500">
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-        Detected from referrer, UTM, and Fetch-Metadata. Cached/CDN requests that never reach WordPress are not counted.
+        {__('Detected from referrer, UTM, and Fetch-Metadata. Clicks from Google AI Overviews, AI Mode and Copilot in Bing usually arrive looking like ordinary Google or Bing search visits, so they are counted only when the link says where it came from; see Search Console for that traffic. Cached/CDN requests that never reach WordPress are not counted.', 'digispot-ai')}
       </p>
 
       {/* Detail table */}
@@ -914,12 +959,12 @@ function ReferralsView({
           {!loading && referrals.length === 0 ? (
             <EmptyState
               icon={<Sparkles className="h-8 w-8" />}
-              title="No AI referrals yet"
-              description="Visits from ChatGPT, Claude, Perplexity, Gemini, or Copilot appear here when users click citations in AI answers."
+              title={__('No AI referrals yet', 'digispot-ai')}
+              description={__('Visits from ChatGPT, Claude, Perplexity, Gemini, or Copilot appear here when users click citations in AI answers.', 'digispot-ai')}
               action={
                 window.location.hostname === "localhost" ? (
                   <p className="max-w-sm text-xs text-gray-500">
-                    Local sites rarely receive live AI referrals — deploy publicly to capture real traffic.
+                    {__('Local sites rarely receive live AI referrals — deploy publicly to capture real traffic.', 'digispot-ai')}
                   </p>
                 ) : undefined
               }
@@ -928,12 +973,12 @@ function ReferralsView({
             <table className="w-full text-sm">
               <thead className="border-b border-gray-100 bg-gray-50/80 text-left text-xs text-gray-500">
                 <tr>
-                  <th className="px-4 py-2.5 font-medium">Platform</th>
-                  <th className="px-4 py-2.5 font-medium">Landing page</th>
-                  <th className="px-4 py-2.5 font-medium">Query</th>
-                  <th className="px-4 py-2.5 font-medium">Visits</th>
-                  <th className="px-4 py-2.5 font-medium">Confidence</th>
-                  <th className="px-4 py-2.5 font-medium">Last seen</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Platform', 'digispot-ai')}</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Landing page', 'digispot-ai')}</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Query', 'digispot-ai')}</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Visits', 'digispot-ai')}</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Confidence', 'digispot-ai')}</th>
+                  <th className="px-4 py-2.5 font-medium">{__('Last seen', 'digispot-ai')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -979,7 +1024,7 @@ function ReferralsView({
                 {loading && (
                   <tr>
                     <td colSpan={6} className="px-4 py-8 text-center text-xs text-gray-500">
-                      Loading referrals…
+                      {__('Loading referrals…', 'digispot-ai')}
                     </td>
                   </tr>
                 )}
@@ -993,7 +1038,7 @@ function ReferralsView({
       {refTrendByPlatform.length > 0 && (
         <Card>
           <CardContent className="space-y-3 pt-4">
-            <h3 className="text-sm font-semibold text-gray-900">30-day trend by platform</h3>
+            <h3 className="text-sm font-semibold text-gray-900">{__('30-day trend by platform', 'digispot-ai')}</h3>
             {refTrendByPlatform.map((b) => (
               <div key={b.platform} className="flex items-center gap-3">
                 <div className="flex w-28 items-center gap-1.5 truncate text-xs font-medium text-gray-800">
@@ -1007,7 +1052,7 @@ function ReferralsView({
                   {b.days.map((d) => (
                     <div
                       key={d.day}
-                      title={`${d.day}: ${d.hits} visits`}
+                      title={sprintf(_x('%1$s: %2$s visits', '%1$s: day, %2$s: hits', 'digispot-ai'), d.day, d.hits)}
                       className="flex-1 rounded-sm"
                       style={{
                         height: `${Math.max(4, (d.hits / maxRefTrend) * 100)}%`,
@@ -1024,5 +1069,161 @@ function ReferralsView({
         </Card>
       )}
     </div>
+  )
+}
+
+/** Autonomous-system label, e.g. AS15169. */
+const asnLabel = (n: number) => sprintf(_x('AS%s', '%s: autonomous system number', 'digispot-ai'), n)
+
+/** Regional-indicator flag for an ISO-3166 alpha-2 code ('' when unknown). */
+function countryFlag(cc: string): string {
+  if (!/^[A-Z]{2}$/.test(cc || '')) return ''
+  return String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0)))
+}
+
+/** One-line origin under an IP: official crawler range, or who owns the network. */
+function OriginLine({ origin }: { origin: IpOrigin }) {
+  const owner = origin.hosting || origin.org
+  return (
+    <span className="flex flex-wrap items-center gap-1 text-2xs text-gray-500">
+      {countryFlag(origin.country) && <span>{countryFlag(origin.country)}</span>}
+      {origin.published_range ? (
+        <span className="text-green-700">{sprintf(_x('%s range', '%s: crawler list, e.g. Googlebot', 'digispot-ai'), origin.published_range.label)}</span>
+      ) : origin.network_type === 'cloud' ? (
+        <span className="text-amber-700">{sprintf(_x('Datacenter · %s', '%s: hosting provider', 'digispot-ai'), owner)}</span>
+      ) : origin.network_type === 'private' ? (
+        <span>{__('Private network', 'digispot-ai')}</span>
+      ) : (
+        owner && <span className="truncate max-w-[180px]">{owner}</span>
+      )}
+      {origin.asn && <span className="font-mono text-gray-400">{asnLabel(origin.asn)}</span>}
+    </span>
+  )
+}
+
+function IpCell({ ip, origin }: { ip: string | null; origin?: IpOrigin | null }) {
+  const title = origin
+    ? [origin.org, origin.asn ? asnLabel(origin.asn) : '', origin.network, origin.country, origin.rdns].filter(Boolean).join(' · ')
+    : undefined
+  return (
+    <div className="space-y-0.5" title={title}>
+      <div className="text-gray-500 font-mono text-xs">{ip}</div>
+      {ip && (origin ? <OriginLine origin={origin} /> : <span className="text-2xs text-gray-400">{__('Looking up origin…', 'digispot-ai')}</span>)}
+    </div>
+  )
+}
+
+/**
+ * The documented crawler IP ranges + a lookup box. Explains *what* the verifier
+ * checks against (every vendor list, bots covered, prefixes cached) and lets an
+ * admin check any IP from a server log by hand.
+ */
+function IpRangesCard() {
+  const [open, setOpen] = useState(false)
+  const [data, setData] = useState<IpRangesResponse | null>(null)
+  const [ip, setIp] = useState('')
+  const [result, setResult] = useState<IpOrigin | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (open && !data) getIpRanges().then(setData).catch(() => setData(null))
+  }, [open, data])
+
+  const lookup = (ev: React.FormEvent) => {
+    ev.preventDefault()
+    if (!ip.trim()) return
+    setBusy(true)
+    setError(null)
+    getIpIntel(ip.trim())
+      .then(setResult)
+      .catch((e: unknown) => { setResult(null); setError(e instanceof Error ? e.message : __('Lookup failed.', 'digispot-ai')) })
+      .finally(() => setBusy(false))
+  }
+
+  return (
+    <Card>
+      <CardContent className="py-3 space-y-3">
+        <button type="button" className="flex w-full items-center justify-between text-left" onClick={() => setOpen(!open)}>
+          <span className="flex items-center gap-2">
+            <Globe className="w-4 h-4 text-gray-500" />
+            <span>
+              <span className="block text-sm font-medium">{__('Crawler IP ranges & IP lookup', 'digispot-ai')}</span>
+              <span className="block text-xs text-gray-500">{__('The official IP lists each crawler is verified against, and a lookup for any IP in your server logs.', 'digispot-ai')}</span>
+            </span>
+          </span>
+          <ChevronDown className={`w-4 h-4 text-gray-400 transition ${open ? 'rotate-180' : ''}`} />
+        </button>
+
+        {open && (
+          <>
+            <form onSubmit={lookup} className="flex gap-2">
+              <input
+                value={ip}
+                onChange={(e) => setIp(e.target.value)}
+                placeholder={__('IP address, e.g. 66.249.66.1', 'digispot-ai')}
+                className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-mono"
+              />
+              <Button type="submit" size="sm" disabled={busy}>
+                {busy ? __('Looking up…', 'digispot-ai') : __('Look up', 'digispot-ai')}
+              </Button>
+            </form>
+            {error && <p className="text-xs text-red-600">{error}</p>}
+            {result && (
+              <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-1 rounded-lg bg-gray-50 p-3 text-xs">
+                <dt className="text-gray-500">{__('Crawler list', 'digispot-ai')}</dt>
+                <dd>{result.published_range ? <span className="text-green-700">{`${result.published_range.operator} — ${result.published_range.label}`}</span> : __('Not in any published crawler range', 'digispot-ai')}</dd>
+                <dt className="text-gray-500">{__('Network', 'digispot-ai')}</dt>
+                <dd>{result.org ? [result.org, result.asn ? asnLabel(result.asn) : ''].filter(Boolean).join(' · ') : '—'}{result.hosting && <Badge className="ml-2 bg-amber-100 text-amber-800">{sprintf(_x('Datacenter · %s', '%s: hosting provider', 'digispot-ai'), result.hosting)}</Badge>}</dd>
+                <dt className="text-gray-500">{__('Prefix', 'digispot-ai')}</dt>
+                <dd className="font-mono">{result.network || '—'}</dd>
+                <dt className="text-gray-500">{__('Country', 'digispot-ai')}</dt>
+                <dd>{result.country ? `${countryFlag(result.country)} ${result.country}` : '—'}</dd>
+                <dt className="text-gray-500">{__('Reverse DNS', 'digispot-ai')}</dt>
+                <dd className="font-mono">{result.rdns || __('none (or not forward-confirmed)', 'digispot-ai')}</dd>
+              </dl>
+            )}
+
+            {data && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs">
+                  <thead className="text-left text-gray-500">
+                    <tr>
+                      <th className="py-1 pr-3 font-medium">{__('Operator', 'digispot-ai')}</th>
+                      <th className="py-1 pr-3 font-medium">{__('List', 'digispot-ai')}</th>
+                      <th className="py-1 pr-3 font-medium">{__('Verifies', 'digispot-ai')}</th>
+                      <th className="py-1 pr-3 font-medium text-right">{__('Prefixes', 'digispot-ai')}</th>
+                      <th className="py-1"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.sources.map((s) => (
+                      <tr key={s.id} className="border-t">
+                        <td className="py-1 pr-3">{s.operator}</td>
+                        <td className="py-1 pr-3">{s.label}</td>
+                        <td className="py-1 pr-3 text-gray-500">{s.bots.join(', ') || '—'}</td>
+                        <td className="py-1 pr-3 text-right tabular-nums">{s.prefixes || <span className="text-gray-400">{__('not fetched', 'digispot-ai')}</span>}</td>
+                        <td className="py-1 whitespace-nowrap">
+                          <a href={s.docs} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-0.5 text-brand-600 hover:underline">
+                            {__('Docs', 'digispot-ai')} <ExternalLink className="w-3 h-3" />
+                          </a>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="mt-2 text-2xs text-gray-500">
+                  {data.other_bots.filter((b) => b.method !== 'none').map((b) => b.method === 'asn' ? `${b.name}: ${asnLabel(b.asn ?? 0)}` : `${b.name}: ${__('reverse DNS', 'digispot-ai')}`).join(' · ')}
+                  {data.fetched_at && ` — ${sprintf(_x('ranges refreshed %s', '%s: datetime', 'digispot-ai'), data.fetched_at)}`}
+                </p>
+                <p className="mt-1 text-2xs text-gray-400">
+                  {__('Network owner data: Team Cymru IP-to-ASN (RDAP fallback). Unlisted crawlers are shown as claimed, not spoofed.', 'digispot-ai')}
+                </p>
+              </div>
+            )}
+          </>
+        )}
+      </CardContent>
+    </Card>
   )
 }

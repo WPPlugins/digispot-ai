@@ -1,5 +1,7 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import externalGlobals from 'rollup-plugin-external-globals';
+import type { Plugin } from 'vite';
 import { copyFileSync, mkdirSync, existsSync, readdirSync, statSync } from 'fs';
 import { join } from 'path';
 
@@ -55,6 +57,51 @@ const copyStaticAdminAssets = () => {
   };
 };
 
+// Emits admin/i18n-chunks.json: for each entry bundle, every shared chunk it
+// loads (static and lazy, followed transitively). Translation files are made
+// per JS file, so a string that Rollup moved into a hashed chunk lives in that
+// chunk's JSON. Digispot_Script_Translations::load() reads this map to merge
+// the chunk JSON into the entry's translations, so chunk names keep their hash.
+const i18nChunkMap = (): Plugin => ({
+  name: 'digispot-i18n-chunk-map',
+  generateBundle(_options, bundle) {
+    const map: Record<string, string[]> = {};
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'chunk' || !file.isEntry) continue;
+      const seen = new Set<string>();
+      const queue = [...file.imports, ...file.dynamicImports];
+      while (queue.length) {
+        const name = queue.shift() as string;
+        if (seen.has(name) || name === file.fileName) continue;
+        const dep = bundle[name];
+        if (!dep || dep.type !== 'chunk') continue;
+        seen.add(name);
+        queue.push(...dep.imports, ...dep.dynamicImports);
+      }
+      map[`admin/${file.fileName}`] = [...seen].map((name) => `admin/${name}`).sort();
+    }
+    const sorted = Object.fromEntries(Object.entries(map).sort(([a], [b]) => a.localeCompare(b)));
+    this.emitFile({ type: 'asset', fileName: 'i18n-chunks.json', source: JSON.stringify(sorted, null, 2) + '\n' });
+  },
+});
+
+// Fails the build when a lazy chunk imports an entry file. Entries are
+// enqueued with ?ver=, chunk imports carry none, so the browser would load the
+// entry (the whole app) a second time. See manualChunks below for the fix.
+const noEntryImports = (): Plugin => ({
+  name: 'digispot-no-entry-imports',
+  generateBundle(_options, bundle) {
+    const entries = new Set(
+      Object.values(bundle).filter((f) => f.type === 'chunk' && f.isEntry).map((f) => f.fileName),
+    );
+    for (const file of Object.values(bundle)) {
+      if (file.type !== 'chunk' || file.isEntry) continue;
+      const bad = file.imports.filter((i) => entries.has(i));
+      if (bad.length) this.error(`${file.fileName} imports entry ${bad.join(', ')}: move the shared code into its own chunk.`);
+    }
+  },
+});
+
 // Plugin to copy PHP files during build
 const copyPhpFiles = () => {
   return {
@@ -89,17 +136,25 @@ const copyPhpFiles = () => {
 
 // https://vitejs.dev/config/
 export default defineConfig({
-  plugins: [react(), copyStaticAdminAssets(), copyPhpFiles()],
+  plugins: [react(), copyStaticAdminAssets(), copyPhpFiles(), i18nChunkMap(), noEntryImports()],
   optimizeDeps: {
     exclude: ['lucide-react'],
   },
   build: {
     outDir: 'digispot-ai/admin', // Build to source first, then rsync copies to wordpress-dev
     emptyOutDir: true,
+    // Lazy chunks (import()) resolve their own imports relative to the chunk
+    // URL. Vite's preload helper would instead prefix them with base '/',
+    // which is the site root in wp-admin, and fail the import. No lazy chunk
+    // imports CSS (Tailwind compiles every class into the app stylesheet), so
+    // nothing is lost by skipping preload.
+    modulePreload: { resolveDependencies: () => [] },
     rollupOptions: {
       input: {
         'digispot-ai-app': './src/main.tsx',
-        'digispot-ai-gutenberg-editor': './src/digispot-gutenberg-editor/main.tsx',
+        'digispot-ai-gutenberg-editor': './src/editors/gutenberg/main.tsx',
+        'digispot-ai-classic-editor': './src/editors/classic/main.ts',
+        'digispot-ai-builder-panel': './src/editors/builder-panel/main.tsx',
       },
       external: [
         '@wordpress/data',
@@ -112,10 +167,21 @@ export default defineConfig({
         'wp.plugins',
         'wp.editor',
         'wp.element',
-        'wp.components'
+        'wp.components',
+        // Source imports gettext from @wordpress/i18n (types, lint); the build
+        // rewrites every call to the wp.i18n global, so the output reads
+        // wp.i18n.__("…","digispot-ai"): the form make-pot extracts after
+        // minification, and the instance WordPress loads the locale data into.
+        '@wordpress/i18n',
       ],
+      plugins: [externalGlobals({ '@wordpress/i18n': 'wp.i18n' })],
       output: {
         entryFileNames: 'js/[name].js',
+        // A lazy chunk must never import from an entry: WordPress enqueues
+        // entries with ?ver=, the chunk's import has none, and the browser
+        // would run the entry (the whole app) a second time. Rollup's
+        // CommonJS helpers are the usual culprit, so they get their own chunk.
+        manualChunks: (id) => (id.includes('commonjsHelpers') ? 'cjs-helpers' : undefined),
         // Vite already names each entry's CSS after its entry key
         // (digispot-ai-app.css / digispot-ai-gutenberg-editor.css), so keep that
         // name. Forcing every .css to the single literal 'digispot-ai-app.css'

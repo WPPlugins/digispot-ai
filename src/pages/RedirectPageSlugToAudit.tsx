@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, Navigate, useParams } from 'react-router-dom';
 import { ArrowLeft, AlertTriangle } from 'lucide-react';
 import { getNonce, getWpApiBase } from '../api/apiConfig';
+import { __ } from '@wordpress/i18n';
 
 /**
  * Legacy `/pages/:slug` bookmarks → canonical SEO audit detail by post ID.
@@ -59,16 +60,16 @@ export default function RedirectPageSlugToAudit() {
     return (
       <div className="bg-white rounded-xl border border-gray-200 p-8 text-center max-w-lg mx-auto">
         <AlertTriangle size={40} className="text-orange-500 mx-auto mb-3" />
-        <h2 className="text-lg font-semibold text-gray-900 mb-2">Page not found</h2>
+        <h2 className="text-lg font-semibold text-gray-900 mb-2">{__('Page not found', 'digispot-ai')}</h2>
         <p className="text-sm text-gray-600 mb-4">
-          No published content matches &ldquo;{slug}&rdquo;.
+          {__('No published content matches “', 'digispot-ai')}{slug}&rdquo;.
         </p>
         <Link
-          to="/content"
+          to="/seo-audit"
           className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-800"
         >
           <ArrowLeft size={16} className="mr-1" />
-          Back to Content
+          {__('Back to SEO Audit', 'digispot-ai')}
         </Link>
       </div>
     );

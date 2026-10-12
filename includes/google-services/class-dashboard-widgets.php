@@ -41,6 +41,13 @@ class Digispot_Google_Dashboard_Widgets {
      * Register all dashboard widgets
      */
     public function register_widgets() {
+        // Public feed — shown on every site with the module on, connected or not.
+        wp_add_dashboard_widget(
+            'digispot_google_search_status',
+            __('Google Search status', 'digispot-ai'),
+            [$this, 'render_search_status_widget']
+        );
+
         wp_add_dashboard_widget(
             'digispot_google_overview',
             'Google Performance Overview',
@@ -64,6 +71,86 @@ class Digispot_Google_Dashboard_Widgets {
             'Analytics Summary',
             [$this, 'render_ga4_widget']
         );
+    }
+
+    /**
+     * WIDGET 0: Google Search status — active incidents and recent updates from
+     * Google's public feed, with this site's click change when Search Console
+     * is connected.
+     */
+    public function render_search_status_widget() {
+        $active = Digispot_Google_Incidents::active();
+        $recent = array_values(array_filter(Digispot_Google_Incidents::list_since(null, 8), function ($i) use ($active) {
+            return !in_array($i['id'], wp_list_pluck($active, 'id'), true);
+        }));
+        $recent = array_slice($recent, 0, 3);
+        $kinds  = array(
+            'core_update'    => __('Core update', 'digispot-ai'),
+            'spam_update'    => __('Spam update', 'digispot-ai'),
+            'ranking_update' => __('Ranking update', 'digispot-ai'),
+            'disruption'     => __('Outage', 'digispot-ai'),
+            'other'          => __('Notice', 'digispot-ai'),
+        );
+
+        // active() also returns incidents that ended in the last day: only ongoing ones count as active.
+        $ongoing = count(array_filter($active, function ($i) {
+            return !empty($i['ongoing']);
+        }));
+
+        $this->render_shared_styles();
+        ?>
+        <div class="digispot-dash">
+            <p style="margin:0 0 8px;font-weight:600;color:<?php echo $ongoing ? '#b45309' : '#047857'; ?>;">
+                <?php
+                echo $ongoing
+                    ? esc_html(sprintf(
+                        /* translators: %d: number of active Google Search incidents */
+                        _n('%d active Google Search incident', '%d active Google Search incidents', $ongoing, 'digispot-ai'),
+                        $ongoing
+                    ))
+                    : esc_html__('No active Google Search incidents', 'digispot-ai');
+                ?>
+            </p>
+            <div class="digispot-list">
+                <?php foreach (array_merge($active, $recent) as $incident) : ?>
+                    <?php
+                    $impact = Digispot_Google_Incidents::impact_summary($incident);
+                    $range  = $incident['ongoing']
+                        /* translators: %s: start date */
+                        ? sprintf(__('Since %s · ongoing', 'digispot-ai'), date_i18n('M j', strtotime($incident['begin_date'])))
+                        : date_i18n('M j', strtotime($incident['begin_date'])) . ' – ' . date_i18n('M j', strtotime($incident['end_date']));
+                    ?>
+                    <div class="digispot-list-item">
+                        <div class="digispot-info">
+                            <div class="digispot-info-title">
+                                <a href="<?php echo esc_url($incident['url']); ?>" target="_blank" rel="noopener noreferrer"><?php echo esc_html($incident['title']); ?></a>
+                            </div>
+                            <div class="digispot-info-meta">
+                                <span class="digispot-badge"><?php echo esc_html($kinds[$incident['kind']] ?? $kinds['other']); ?></span>
+                                <span><?php echo esc_html($range); ?></span>
+                                <?php if (is_array($impact) && 'ok' === $impact['status'] && null !== $impact['change']['clicks_pct']) : ?>
+                                    <?php $pct = (float) $impact['change']['clicks_pct']; ?>
+                                    <span style="font-weight:600;color:<?php echo $pct <= -5 ? '#b91c1c' : ($pct >= 5 ? '#047857' : '#6b7280'); ?>;">
+                                        <?php
+                                        /* translators: %s: signed percent change in clicks, e.g. -12% */
+                                        echo esc_html(sprintf(__('Your clicks %s', 'digispot-ai'), ($pct > 0 ? '+' : '') . number_format_i18n($pct, 1) . '%'));
+                                        ?>
+                                    </span>
+                                <?php endif; ?>
+                            </div>
+                        </div>
+                    </div>
+                <?php endforeach; ?>
+            </div>
+            <p style="margin:10px 0 0;">
+                <?php if (digispot_google_services_is_gsc_connected()) : ?>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=digispot-ai')); ?>"><?php esc_html_e('See the impact on your site', 'digispot-ai'); ?> →</a>
+                <?php else : ?>
+                    <a href="<?php echo esc_url(admin_url('admin.php?page=digispot-ai-google-services')); ?>"><?php esc_html_e('Connect Search Console (free) to see how each update moved your traffic', 'digispot-ai'); ?> →</a>
+                <?php endif; ?>
+            </p>
+        </div>
+        <?php
     }
 
     /**

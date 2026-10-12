@@ -1,4 +1,5 @@
 import { getApi } from './getApi';
+import { _x, sprintf } from '@wordpress/i18n';
 
 export interface AuditHistoryIssue {
   id: number;
@@ -23,7 +24,7 @@ export const getRecentFixes = async (): Promise<AuditHistoryIssue[]> => {
   try {
     const response = await getApi('/seo-audit/recently-fixed');
     if (!response.ok) {
-      throw new Error(`Failed to fetch recent fixes: ${response.statusText}`);
+      throw new Error(sprintf(_x('Failed to fetch recent fixes: %s', '%s: status text', 'digispot-ai'), response.statusText));
     }
     const data: RecentFixesResponse = await response.json();
     return data.issues || [];

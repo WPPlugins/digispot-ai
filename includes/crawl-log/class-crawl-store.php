@@ -82,7 +82,11 @@ class Digispot_Crawl_Store {
             $where[]  = 'bot_id = %s';
             $params[] = $bot_id;
         }
-        if ( '' !== $verification ) {
+        if ( 'verified' === $verification ) {
+            // Every verified_* verdict (ranges, ASN, DNS) — one filter for "genuine".
+            $where[]  = 'verification LIKE %s';
+            $params[] = $wpdb->esc_like( 'verified_' ) . '%';
+        } elseif ( '' !== $verification ) {
             $where[]  = 'verification = %s';
             $params[] = $verification;
         }

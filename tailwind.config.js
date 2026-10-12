@@ -21,6 +21,19 @@ export default {
         '2xl': ['24px', { lineHeight: '32px' }],
         '3xl': ['28px', { lineHeight: '36px' }],
       },
+      // Readable secondary text with zero per-component edits: only the TEXT
+      // utilities of the two lightest working grays are darkened (bg/border
+      // are unchanged; the app uses one gray family, no slate/zinc). Stock
+      // gray-400 is 2.5:1 on white and fails WCAG AA; 400 now sits at 4.8:1
+      // and 500 at 6:1, still lighter than 600 so the muted → body hierarchy
+      // holds.
+      textColor: ({ theme }) => ({
+        gray: {
+          ...theme('colors.gray'),
+          400: '#6b7280',
+          500: '#5c636e',
+        },
+      }),
       colors: {
         // WordPress-native blue. Values sourced from admin/css/tokens.css so the
         // SPA and PHP panels share one palette. 500 = primary, 600 = primary-hover.

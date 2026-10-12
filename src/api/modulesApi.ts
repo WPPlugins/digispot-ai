@@ -1,4 +1,6 @@
-import { getAPIBase, getDefaultHeaders } from './apiConfig';
+import { apiResponse } from './getApi';
+import type { AccessRequirement } from './accessApi';
+import { _x, sprintf } from '@wordpress/i18n';
 
 export interface ModuleInfo {
   id: string;
@@ -10,6 +12,10 @@ export interface ModuleInfo {
   default_enabled: boolean;
   can_disable: boolean;
   dependencies: string[];
+  /** Access tier: '' free, 'account', or 'credits:<pool>' (see Digispot_Access). */
+  requires: AccessRequirement;
+  /** True while no Digispot AI account is connected — the module cannot be enabled. */
+  locked: boolean;
 }
 
 interface Envelope<T> {
@@ -20,29 +26,23 @@ interface Envelope<T> {
 }
 
 export async function fetchModules(): Promise<ModuleInfo[]> {
-  const res = await fetch(`${getAPIBase()}/modules`, {
-    method: 'GET',
-    headers: getDefaultHeaders(),
-    credentials: 'same-origin',
-  });
-  const json: Envelope<ModuleInfo[]> = await res.json();
-  if (!res.ok || !json.ok) {
-    throw new Error(json.message || `Failed to load modules (${res.status})`);
+  const { ok, status, data } = await apiResponse<Envelope<ModuleInfo[]>>('/modules');
+  const json: Envelope<ModuleInfo[]> = data ?? ({ ok: false } as Envelope<ModuleInfo[]>);
+  if (!ok || !json.ok) {
+    throw new Error(json.message || sprintf(_x('Failed to load modules (%s)', '%s: status', 'digispot-ai'), status));
   }
   return json.data ?? [];
 }
 
 export async function toggleModule(id: string, enabled: boolean): Promise<{ id: string; enabled: boolean }> {
-  const res = await fetch(`${getAPIBase()}/modules/${id}/toggle`, {
+  const { ok, status, data } = await apiResponse<Envelope<{ id: string; enabled: boolean }>>(`/modules/${id}/toggle`, {
     method: 'POST',
-    headers: getDefaultHeaders(),
-    credentials: 'same-origin',
     body: JSON.stringify({ enabled }),
   });
-  const json: Envelope<{ id: string; enabled: boolean }> = await res.json();
-  if (!res.ok || !json.ok) {
+  const json: Envelope<{ id: string; enabled: boolean }> = data ?? ({ ok: false } as Envelope<{ id: string; enabled: boolean }>);
+  if (!ok || !json.ok) {
     // Surface the server's human message (e.g. dependency blockers).
-    throw new Error(json.message || `Failed to toggle module (${res.status})`);
+    throw new Error(json.message || sprintf(_x('Failed to toggle module (%s)', '%s: status', 'digispot-ai'), status));
   }
   return json.data!;
 }

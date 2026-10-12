@@ -1,0 +1,4 @@
+.wp-block-digispot-toc .digispot-toc__title { font-weight: 600; margin: 0 0 .5em; }
+.wp-block-digispot-toc ol, .wp-block-digispot-toc ul { margin: 0; padding-left: 1.3em; }
+.wp-block-digispot-toc li { margin: .2em 0; }
+.wp-block-digispot-toc details > summary { cursor: pointer; }

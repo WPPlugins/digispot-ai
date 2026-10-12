@@ -76,7 +76,8 @@ class Digispot_Crawl_Events {
      * @param string $ip          client IP
      * @param string $ua          user-agent (already length-capped by caller)
      * @param int    $status_code HTTP response status
-     * @param string $now         current_time('mysql')
+     * @param string $now         current_time('mysql') — site time; every window and prune
+     *                            below compares in site time too (wp_date()).
      */
     public function record( $bot_id, $category, $path, $ip, $ua, $status_code, $now ) {
         global $wpdb;
@@ -100,7 +101,7 @@ class Digispot_Crawl_Events {
         // Probabilistic cap enforcement — see the class docblock. Most writes do
         // nothing here; the ~1% that trim keep the ceiling honest between cron runs.
         if ( 1 === wp_rand( 1, self::TRIM_ODDS ) ) {
-            $this->trim_to_cap( self::MAX_ROWS );
+            $this->trim_to_cap( self::MAX_ROWS, true );
         }
     }
 
@@ -108,25 +109,20 @@ class Digispot_Crawl_Events {
      * Enforce the hard row ceiling by dropping the OLDEST rows. Recent detail is
      * what this tier exists for, so newest always wins.
      *
-     * @param int $cap maximum rows to keep.
+     * @param int  $cap      maximum rows to keep.
+     * @param bool $one_pass on the request path: one 5,000-row statement at most.
      */
-    public function trim_to_cap( $cap ) {
+    public function trim_to_cap( $cap, $one_pass = false ) {
         global $wpdb;
 
-        $cap   = max( 1, (int) $cap );
-        $count = (int) $wpdb->get_var( "SELECT COUNT(*) FROM {$this->table}" );
-        if ( $count <= $cap ) {
-            return;
-        }
-
-        // Delete by id (the insertion order) rather than ORDER BY on a large
-        // set — the PK range scan keeps this cheap even at the cap.
-        $overflow  = $count - $cap;
+        // The id at the cap offset (newest first) is the newest row to drop:
+        // one primary-key walk, no COUNT(*) over the table.
+        $cap       = max( 1, (int) $cap );
         $cutoff_id = (int) $wpdb->get_var(
-            $wpdb->prepare( "SELECT id FROM {$this->table} ORDER BY id ASC LIMIT 1 OFFSET %d", $overflow - 1 )
+            $wpdb->prepare( "SELECT id FROM {$this->table} ORDER BY id DESC LIMIT 1 OFFSET %d", $cap )
         );
         if ( $cutoff_id > 0 ) {
-            $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table} WHERE id <= %d", $cutoff_id ) );
+            $this->delete_chunked( 'id <= %d', $cutoff_id, $one_pass );
         }
     }
 
@@ -135,12 +131,27 @@ class Digispot_Crawl_Events {
      * Called from the crawl-log cron alongside the hot/daily decay.
      */
     public function prune() {
-        global $wpdb;
-
-        $cutoff = gmdate( 'Y-m-d H:i:s', time() - ( self::RAW_HOURS * HOUR_IN_SECONDS ) );
-        $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table} WHERE created_at < %s", $cutoff ) );
+        $cutoff = wp_date( 'Y-m-d H:i:s', time() - ( self::RAW_HOURS * HOUR_IN_SECONDS ) );
+        $this->delete_chunked( 'created_at < %s', $cutoff );
 
         $this->trim_to_cap( self::MAX_ROWS );
+    }
+
+    /**
+     * DELETE in 5,000-row statements (short locks, small undo log), for at
+     * most 20 seconds; anything left goes on the next run.
+     *
+     * @param string     $where WHERE clause with one placeholder.
+     * @param int|string $value    Its value.
+     * @param bool       $one_pass Stop after the first statement.
+     */
+    private function delete_chunked( $where, $value, $one_pass = false ) {
+        global $wpdb;
+        $deadline = $one_pass ? 0 : microtime( true ) + 20;
+        do {
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name from $wpdb->prefix; $where is a literal from this class.
+            $n = (int) $wpdb->query( $wpdb->prepare( "DELETE FROM {$this->table} WHERE {$where} LIMIT 5000", $value ) );
+        } while ( 5000 === $n && microtime( true ) < $deadline );
     }
 
     /**
@@ -183,7 +194,7 @@ class Digispot_Crawl_Events {
         }
         if ( (int) $hours > 0 ) {
             $where[]  = 'created_at >= %s';
-            $params[] = gmdate( 'Y-m-d H:i:s', time() - ( (int) $hours * HOUR_IN_SECONDS ) );
+            $params[] = wp_date( 'Y-m-d H:i:s', time() - ( (int) $hours * HOUR_IN_SECONDS ) );
         }
         $where_sql = implode( ' AND ', $where );
 
@@ -232,7 +243,7 @@ class Digispot_Crawl_Events {
         global $wpdb;
 
         $hours = (int) $hours > 0 ? (int) $hours : self::RAW_HOURS;
-        $since = gmdate( 'Y-m-d H:i:s', time() - ( $hours * HOUR_IN_SECONDS ) );
+        $since = wp_date( 'Y-m-d H:i:s', time() - ( $hours * HOUR_IN_SECONDS ) );
 
         $rows = $wpdb->get_results(
             $wpdb->prepare(
@@ -268,7 +279,7 @@ class Digispot_Crawl_Events {
         global $wpdb;
 
         $hours  = (int) $hours > 0 ? (int) $hours : self::RAW_HOURS;
-        $since  = gmdate( 'Y-m-d H:i:s', time() - ( $hours * HOUR_IN_SECONDS ) );
+        $since  = wp_date( 'Y-m-d H:i:s', time() - ( $hours * HOUR_IN_SECONDS ) );
 
         $row = $wpdb->get_row(
             $wpdb->prepare(

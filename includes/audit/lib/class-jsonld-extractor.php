@@ -4,8 +4,7 @@
  *
  * Parses ALL <script type="application/ld+json"> blocks from rendered HTML into
  * a flat list of schema nodes (flattening @graph and top-level arrays). This is
- * how the audit sees schema emitted by ANY plugin (Yoast, RankMath, WooCommerce,
- * Schema Pro), not just Digispot's own meta.
+ * how the audit sees schema emitted by ANY plugin, not just Digispot's own meta.
  *
  * @package Digispot_AI
  */

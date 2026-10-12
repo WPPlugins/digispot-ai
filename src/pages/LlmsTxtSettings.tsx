@@ -7,7 +7,6 @@ import {
   Copy,
   Check,
   RefreshCw,
-  Layers,
   ShieldCheck,
   Zap,
   Globe,
@@ -15,15 +14,15 @@ import {
   FileCode,
   Download,
   Bot,
-  Eye,
   BookOpen,
-  Sparkles,
-  Search,
 } from 'lucide-react';
-import { getAPIBase, getDefaultHeaders } from '../api/apiConfig';
+import { toUserApiMessage } from '../api/apiErrors';
+import { getLlmsTxtPreview, getLlmsTxtSettings, purgeLlmsTxtCache, saveLlmsTxtSettings } from '../api/llmsTxtApi';
 import { PageHeader } from '../components/ui/page-header';
 import AppNotice from '../components/ui/app-notice';
 import { ListSkeleton } from '../components/ui/skeleton';
+import { __, _x, sprintf } from '@wordpress/i18n';
+import { interpolate } from '../lib/i18n';
 
 interface LlmsTxtSettings {
   enabled: boolean;
@@ -53,6 +52,9 @@ const LlmsTxtSettings: React.FC = () => {
   const [notice, setNotice] = useState<{ variant: 'success' | 'error'; message: string } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  // Set when the saved settings could not be read: the page then shows defaults,
+  // so saving is blocked until a retry succeeds (it would overwrite real settings).
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<PreviewTab>('raw');
 
   const llmsUrl = `${window.location.origin}/llms.txt`;
@@ -65,52 +67,43 @@ const LlmsTxtSettings: React.FC = () => {
     }
     setIsRefreshingPreview(true);
     try {
-      const response = await fetch(`${getAPIBase()}/llms-txt-preview`, {
-        headers: getDefaultHeaders(),
-      });
-      if (!response.ok) {
-        setPreview(null);
-        setPreviewError('Could not generate a preview. Save settings with llms.txt enabled, then try again.');
-        return;
-      }
-      const data = await response.json();
-      setPreview(typeof data.content === 'string' ? data.content : '');
+      setPreview(await getLlmsTxtPreview());
       setPreviewError(null);
-    } catch {
+    } catch (error) {
       setPreview(null);
-      setPreviewError('Could not load llms.txt preview.');
+      setPreviewError(toUserApiMessage(error));
     } finally {
       setIsRefreshingPreview(false);
     }
   };
 
   // Load settings from WordPress API
+  const loadSettings = async () => {
+    setIsLoading(true);
+    try {
+      const data = await getLlmsTxtSettings();
+      const loadedSettings = {
+        enabled: data.llms_txt_enabled !== undefined ? data.llms_txt_enabled : true,
+        include_all_posts: data.llms_txt_include_all_posts !== undefined ? data.llms_txt_include_all_posts : true,
+        include_custom_types: data.llms_txt_include_custom_types !== undefined ? data.llms_txt_include_custom_types : true,
+      };
+      setSettings(loadedSettings);
+      setOriginalSettings(loadedSettings);
+      setLoadError(null);
+      await loadPreview(loadedSettings.enabled);
+    } catch (error) {
+      console.error('Error loading llms.txt settings:', error);
+      const message = toUserApiMessage(error);
+      setLoadError(message);
+      setPreviewError(message);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
   useEffect(() => {
-    const loadSettings = async () => {
-      try {
-        const response = await fetch(`${getAPIBase()}/llms-txt-settings`, {
-          headers: getDefaultHeaders(),
-        });
-
-        if (response.ok) {
-          const data = await response.json();
-          const loadedSettings = {
-            enabled: data.llms_txt_enabled !== undefined ? data.llms_txt_enabled : true,
-            include_all_posts: data.llms_txt_include_all_posts !== undefined ? data.llms_txt_include_all_posts : true,
-            include_custom_types: data.llms_txt_include_custom_types !== undefined ? data.llms_txt_include_custom_types : true,
-          };
-          setSettings(loadedSettings);
-          setOriginalSettings(loadedSettings);
-          await loadPreview(loadedSettings.enabled);
-        }
-      } catch (error) {
-        console.error('Error loading llms.txt settings:', error);
-      } finally {
-        setIsLoading(false);
-      }
-    };
-
     loadSettings();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- load once on mount; Retry calls it again.
   }, []);
 
   // Detect changes
@@ -132,36 +125,25 @@ const LlmsTxtSettings: React.FC = () => {
   }, [hasUnsavedChanges]);
 
   const handleSave = async () => {
+    if (loadError) return;
     setIsSaving(true);
     setNotice(null);
 
     try {
-      const response = await fetch(`${getAPIBase()}/llms-txt-settings`, {
-        method: 'POST',
-        headers: getDefaultHeaders(),
-        body: JSON.stringify({
-          llms_txt_enabled: settings.enabled,
-          llms_txt_include_all_posts: settings.include_all_posts,
-          llms_txt_include_custom_types: settings.include_custom_types,
-        }),
+      await saveLlmsTxtSettings({
+        llms_txt_enabled: settings.enabled,
+        llms_txt_include_all_posts: settings.include_all_posts,
+        llms_txt_include_custom_types: settings.include_custom_types,
       });
+      setOriginalSettings(settings);
+      setNotice({ variant: 'success', message: __('llms.txt configuration saved successfully. Cache has been purged.', 'digispot-ai') });
 
-      if (response.ok) {
-        setOriginalSettings(settings);
-        setNotice({ variant: 'success', message: 'llms.txt configuration saved successfully. Cache has been purged.' });
-
-        // Clear cache after saving
-        await fetch(`${getAPIBase()}/llms-txt-cache`, {
-          method: 'DELETE',
-          headers: getDefaultHeaders(),
-        });
-        await loadPreview(settings.enabled);
-      } else {
-        setNotice({ variant: 'error', message: 'Failed to save settings. Please try again.' });
-      }
+      // Clear cache after saving (best effort: the save already succeeded).
+      await purgeLlmsTxtCache().catch((error) => console.error('Error purging llms.txt cache:', error));
+      await loadPreview(settings.enabled);
     } catch (error) {
       console.error('Error saving llms.txt settings:', error);
-      setNotice({ variant: 'error', message: 'An error occurred while saving settings.' });
+      setNotice({ variant: 'error', message: toUserApiMessage(error) });
     } finally {
       setIsSaving(false);
     }
@@ -203,7 +185,7 @@ const LlmsTxtSettings: React.FC = () => {
 
   // Compute live statistics from preview text
   const previewStats = useMemo(() => {
-    if (!preview) return { lines: 0, links: 0, bytes: 0, sizeLabel: '0 B' };
+    if (!preview) return { lines: 0, links: 0, bytes: 0, sizeLabel: __('0 B', 'digispot-ai') };
     const lines = preview.split('\n').length;
     const linkMatches = preview.match(/\[.*?\]\((https?:\/\/.*?)\)/g) || [];
     const bytes = new Blob([preview]).size;
@@ -222,7 +204,7 @@ const LlmsTxtSettings: React.FC = () => {
     const lines = preview.split('\n');
     const sections: Array<{ title: string; desc?: string; links: Array<{ title: string; url: string; desc?: string }> }> = [];
     let currentSection: { title: string; desc?: string; links: Array<{ title: string; url: string; desc?: string }> } = {
-      title: 'General',
+      title: __('General', 'digispot-ai'),
       links: [],
     };
 
@@ -263,7 +245,7 @@ const LlmsTxtSettings: React.FC = () => {
       <div className="space-y-4">
         <PageHeader
           title="llms.txt"
-          description="Configure AI crawler content discovery and markdown documentation"
+          description={__('Configure AI crawler content discovery and markdown documentation', 'digispot-ai')}
           icon={<FileText size={18} className="text-brand-600" />}
         />
         <div className="bg-white rounded-xl border border-gray-200/90 p-6 shadow-2xs">
@@ -277,7 +259,7 @@ const LlmsTxtSettings: React.FC = () => {
     <div className="space-y-4">
       <PageHeader
         title="llms.txt"
-        description="Serve structured markdown for AI search crawlers (ChatGPT, Perplexity, Claude) following the llmstxt.org standard."
+        description={__('Serve a markdown index of your site at /llms.txt, following the llmstxt.org proposal. Optional: AI search engines rely on your pages, sitemap and robots.txt; few say they read llms.txt yet.', 'digispot-ai')}
         icon={<FileText size={18} className="text-brand-600" />}
         actions={
           settings.enabled ? (
@@ -287,12 +269,21 @@ const LlmsTxtSettings: React.FC = () => {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 rounded-lg transition-colors border border-gray-300 shadow-2xs"
             >
-              <span>View /llms.txt</span>
+              <span>{__('View /llms.txt', 'digispot-ai')}</span>
               <ExternalLink size={12} className="text-gray-400" />
             </a>
           ) : undefined
         }
       />
+
+      {loadError && (
+        <AppNotice
+          variant="error"
+          title={__('Could not load your llms.txt settings', 'digispot-ai')}
+          message={sprintf(_x('%s. Saving is paused so the defaults shown here cannot replace your real settings.', '%s: error message', 'digispot-ai'), loadError.replace(/[.\s]+$/, ''))}
+          action={{ label: __('Retry', 'digispot-ai'), onClick: loadSettings }}
+        />
+      )}
 
       {notice && (
         <AppNotice
@@ -310,7 +301,7 @@ const LlmsTxtSettings: React.FC = () => {
           </div>
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-xs font-bold text-gray-900">Endpoint Status</span>
+              <span className="text-xs font-bold text-gray-900">{__('Endpoint Status', 'digispot-ai')}</span>
               <span
                 className={`inline-flex items-center px-2 py-0.2 rounded-full text-3xs font-semibold ${
                   settings.enabled
@@ -318,10 +309,10 @@ const LlmsTxtSettings: React.FC = () => {
                     : 'bg-gray-100 text-gray-600 border border-gray-200'
                 }`}
               >
-                {settings.enabled ? '● Active' : '○ Disabled'}
+                {settings.enabled ? __('● Active', 'digispot-ai') : __('○ Disabled', 'digispot-ai')}
               </span>
               <span className="text-2xs text-gray-400">·</span>
-              <span className="text-2xs text-gray-500 font-medium">Standard: llmstxt.org v0.1</span>
+              <span className="text-2xs text-gray-500 font-medium">{__('Standard: llmstxt.org v0.1', 'digispot-ai')}</span>
             </div>
             <p className="text-xs font-mono text-gray-600 truncate mt-0.5 select-all">{llmsUrl}</p>
           </div>
@@ -335,12 +326,12 @@ const LlmsTxtSettings: React.FC = () => {
             {copiedUrl ? (
               <>
                 <Check size={13} className="text-emerald-600" />
-                <span className="text-emerald-700">Copied</span>
+                <span className="text-emerald-700">{__('Copied', 'digispot-ai')}</span>
               </>
             ) : (
               <>
                 <Copy size={13} className="text-gray-500" />
-                <span>Copy URL</span>
+                <span>{__('Copy URL', 'digispot-ai')}</span>
               </>
             )}
           </button>
@@ -351,7 +342,7 @@ const LlmsTxtSettings: React.FC = () => {
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-brand-700 bg-brand-50 hover:bg-brand-100 rounded-lg transition-colors border border-brand-200 shadow-2xs"
             >
-              <span>Open in Browser</span>
+              <span>{__('Open in Browser', 'digispot-ai')}</span>
               <ExternalLink size={13} />
             </a>
           )}
@@ -362,10 +353,10 @@ const LlmsTxtSettings: React.FC = () => {
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
         {/* Left Column: Settings Cards (5 cols) */}
         <div className="lg:col-span-5 space-y-4">
-          <div className="bg-white rounded-xl border border-gray-200/90 shadow-2xs overflow-hidden">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden">
             <div className="px-4 py-3 bg-gray-50/70 border-b border-gray-200/80 flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">Content Discovery Settings</h2>
-              <span className="text-3xs font-semibold text-gray-500 bg-gray-200/70 px-2 py-0.5 rounded">Scope</span>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-700">{__('Content Discovery Settings', 'digispot-ai')}</h2>
+              <span className="text-3xs font-semibold text-gray-500 bg-gray-200/70 px-2 py-0.5 rounded">{__('Scope', 'digispot-ai')}</span>
             </div>
 
             <div className="p-4 space-y-4">
@@ -373,10 +364,10 @@ const LlmsTxtSettings: React.FC = () => {
               <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-gray-100">
                 <div className="flex-1 min-w-0">
                   <label htmlFor="llms-active-toggle" className="text-xs font-bold text-gray-900 cursor-pointer block">
-                    Publish /llms.txt
+                    {__('Publish /llms.txt', 'digispot-ai')}
                   </label>
                   <p className="text-2xs text-gray-500 mt-0.5 leading-relaxed">
-                    Exposes clean markdown at the root of your domain for search engine AI crawlers.
+                    {__('Serves /llms.txt (a short index of your key pages with descriptions) and /llms-full.txt (the text of those pages) for AI tools that read them.', 'digispot-ai')}
                   </p>
                 </div>
                 <button
@@ -401,10 +392,10 @@ const LlmsTxtSettings: React.FC = () => {
               <div className="flex items-start justify-between gap-3 pb-3.5 border-b border-gray-100">
                 <div className="flex-1 min-w-0">
                   <label htmlFor="llms-posts-toggle" className="text-xs font-bold text-gray-900 cursor-pointer block">
-                    Include All Published Posts
+                    {__('Include All Published Posts', 'digispot-ai')}
                   </label>
                   <p className="text-2xs text-gray-500 mt-0.5 leading-relaxed">
-                    When enabled, includes every published post instead of limiting to the latest 10.
+                    {__('llms.txt always lists your newest 50 posts. When on, llms-full.txt carries the text of every published post instead of the newest 50.', 'digispot-ai')}
                   </p>
                 </div>
                 <button
@@ -434,10 +425,10 @@ const LlmsTxtSettings: React.FC = () => {
               <div className="flex items-start justify-between gap-3">
                 <div className="flex-1 min-w-0">
                   <label htmlFor="llms-cpt-toggle" className="text-xs font-bold text-gray-900 cursor-pointer block">
-                    Include Custom Post Types
+                    {__('Include Custom Post Types', 'digispot-ai')}
                   </label>
                   <p className="text-2xs text-gray-500 mt-0.5 leading-relaxed">
-                    Includes custom post types such as products, portfolio entries, and services.
+                    {__('Includes custom post types such as portfolio entries and services. WooCommerce products are always listed.', 'digispot-ai')}
                   </p>
                 </div>
                 <button
@@ -467,19 +458,19 @@ const LlmsTxtSettings: React.FC = () => {
 
           {/* Automated Guardrails & Quality Controls */}
           <div className="bg-white rounded-xl border border-gray-200/90 p-4 shadow-2xs space-y-3">
-            <h3 className="text-2xs font-bold uppercase tracking-wider text-gray-500">Built-in Quality Safeguards</h3>
+            <h3 className="text-2xs font-bold uppercase tracking-wider text-gray-500">{__('Built-in Quality Safeguards', 'digispot-ai')}</h3>
             <div className="space-y-2 text-xs text-gray-600">
               <div className="flex items-start gap-2">
                 <ShieldCheck size={14} className="text-emerald-600 shrink-0 mt-0.5" />
-                <span><strong className="text-gray-900 font-semibold">Noindex Filter:</strong> Content marked with <code className="text-3xs bg-gray-100 px-1 py-0.2 rounded font-mono">noindex</code> is excluded.</span>
+                <span>{interpolate(__('<strong>Noindex Filter:</strong> Lists only what your XML sitemap lists: <code>noindex</code>, canonicalised and excluded pages stay out.', 'digispot-ai'), { strong: (c) => <strong className="text-gray-900 font-semibold">{c}</strong>, code: (c) => <code className="text-3xs bg-gray-100 px-1 py-0.2 rounded font-mono">{c}</code> })}</span>
               </div>
               <div className="flex items-start gap-2">
                 <Zap size={14} className="text-amber-500 shrink-0 mt-0.5" />
-                <span><strong className="text-gray-900 font-semibold">Auto-Purge:</strong> Cache clears immediately on post publish or update.</span>
+                <span>{interpolate(__('<strong>Auto-Purge:</strong> Rebuilt after you publish, update or unpublish content.', 'digispot-ai'), { strong: (c) => <strong className="text-gray-900 font-semibold">{c}</strong> })}</span>
               </div>
               <div className="flex items-start gap-2">
                 <CheckCircle2 size={14} className="text-brand-500 shrink-0 mt-0.5" />
-                <span><strong className="text-gray-900 font-semibold">Sitemap Reference:</strong> XML sitemap URL is appended automatically.</span>
+                <span>{interpolate(__('<strong>Sitemap Reference:</strong> Your XML sitemap and llms-full.txt are linked under Optional.', 'digispot-ai'), { strong: (c) => <strong className="text-gray-900 font-semibold">{c}</strong> })}</span>
               </div>
             </div>
           </div>
@@ -487,7 +478,7 @@ const LlmsTxtSettings: React.FC = () => {
 
         {/* Right Column: Live Markdown Studio with Tabs (7 cols) */}
         <div className="lg:col-span-7">
-          <div className="bg-white rounded-xl border border-gray-200/90 shadow-2xs overflow-hidden flex flex-col">
+          <div className="bg-white rounded-card border border-gray-200 shadow-card overflow-hidden flex flex-col">
             {/* Studio Header Toolbar */}
             <div className="px-4 py-2.5 bg-gray-50/80 border-b border-gray-200/80 flex flex-wrap items-center justify-between gap-2">
               {/* Tab Selector */}
@@ -502,7 +493,7 @@ const LlmsTxtSettings: React.FC = () => {
                   }`}
                 >
                   <FileCode size={12} />
-                  <span>Raw Markdown</span>
+                  <span>{__('Raw Markdown', 'digispot-ai')}</span>
                 </button>
                 <button
                   type="button"
@@ -514,7 +505,7 @@ const LlmsTxtSettings: React.FC = () => {
                   }`}
                 >
                   <Bot size={12} />
-                  <span>AI Crawler View</span>
+                  <span>{__('AI Crawler View', 'digispot-ai')}</span>
                 </button>
                 <button
                   type="button"
@@ -526,7 +517,7 @@ const LlmsTxtSettings: React.FC = () => {
                   }`}
                 >
                   <BookOpen size={12} />
-                  <span>Spec</span>
+                  <span>{__('Spec', 'digispot-ai')}</span>
                 </button>
               </div>
 
@@ -536,7 +527,7 @@ const LlmsTxtSettings: React.FC = () => {
                   type="button"
                   onClick={() => loadPreview(true)}
                   disabled={isRefreshingPreview || !settings.enabled}
-                  title="Refresh Preview"
+                  title={__('Refresh Preview', 'digispot-ai')}
                   className="p-1.5 text-gray-500 hover:text-gray-800 bg-white hover:bg-gray-100 rounded-md border border-gray-200 transition-colors shadow-2xs disabled:opacity-50"
                 >
                   <RefreshCw size={13} className={isRefreshingPreview ? 'animate-spin' : ''} />
@@ -545,11 +536,11 @@ const LlmsTxtSettings: React.FC = () => {
                   type="button"
                   onClick={downloadFile}
                   disabled={!preview || !settings.enabled}
-                  title="Download llms.txt file"
+                  title={__('Download llms.txt file', 'digispot-ai')}
                   className="inline-flex items-center gap-1 px-2.5 py-1 text-xs font-semibold text-gray-700 bg-white hover:bg-gray-50 rounded-md border border-gray-200 transition-colors shadow-2xs disabled:opacity-50"
                 >
                   <Download size={12} />
-                  <span>Download</span>
+                  <span>{__('Download', 'digispot-ai')}</span>
                 </button>
                 <button
                   type="button"
@@ -560,12 +551,12 @@ const LlmsTxtSettings: React.FC = () => {
                   {copiedContent ? (
                     <>
                       <Check size={12} className="text-emerald-600" />
-                      <span className="text-emerald-700">Copied</span>
+                      <span className="text-emerald-700">{__('Copied', 'digispot-ai')}</span>
                     </>
                   ) : (
                     <>
                       <Copy size={12} />
-                      <span>Copy</span>
+                      <span>{__('Copy', 'digispot-ai')}</span>
                     </>
                   )}
                 </button>
@@ -582,8 +573,8 @@ const LlmsTxtSettings: React.FC = () => {
                 ) : !settings.enabled ? (
                   <div className="flex flex-col items-center justify-center py-16 text-center text-gray-500 gap-2 font-sans">
                     <FileText size={28} className="text-gray-600" />
-                    <p className="text-xs font-semibold">llms.txt is currently disabled.</p>
-                    <p className="text-2xs text-gray-600">Enable the toggle on the left to generate your file.</p>
+                    <p className="text-xs font-semibold">{__('llms.txt is currently disabled.', 'digispot-ai')}</p>
+                    <p className="text-2xs text-gray-600">{__('Enable the toggle on the left to generate your file.', 'digispot-ai')}</p>
                   </div>
                 ) : preview ? (
                   <div className="flex">
@@ -610,12 +601,12 @@ const LlmsTxtSettings: React.FC = () => {
                 <div className="bg-brand-50/70 border border-brand-100 rounded-lg p-3 text-xs text-brand-900 flex items-start gap-2">
                   <Bot size={16} className="text-brand-600 shrink-0 mt-0.5" />
                   <p>
-                    This is how search engines and reasoning models (ChatGPT Search, Perplexity, Claude) categorize and index your site's hierarchy from <code className="text-3xs font-mono bg-white px-1 py-0.5 rounded">/llms.txt</code>.
+                    {interpolate(__('This is the structure an AI tool that reads <code>/llms.txt</code> sees: sections and the pages in each.', 'digispot-ai'), { code: (c) => <code className="text-3xs font-mono bg-white px-1 py-0.5 rounded">{c}</code> })}
                   </p>
                 </div>
 
                 {parsedSections.map((sec, idx) => (
-                  <div key={idx} className="bg-white rounded-lg border border-gray-200 p-3.5 space-y-2">
+                  <div key={idx} className="bg-white border border-gray-200 rounded-card shadow-card p-3.5 space-y-2">
                     <h4 className="text-xs font-bold text-gray-900">{sec.title}</h4>
                     {sec.desc && <p className="text-2xs text-gray-600 italic bg-gray-50 p-2 rounded">{sec.desc}</p>}
                     {sec.links.length > 0 && (
@@ -637,20 +628,20 @@ const LlmsTxtSettings: React.FC = () => {
             {activeTab === 'spec' && (
               <div className="p-5 bg-white min-h-[340px] max-h-[480px] overflow-auto space-y-4 text-xs text-gray-700 leading-relaxed">
                 <div>
-                  <h4 className="font-bold text-gray-900 text-sm">About the llms.txt standard</h4>
+                  <h4 className="font-bold text-gray-900 text-sm">{__('About the llms.txt standard', 'digispot-ai')}</h4>
                   <p className="text-gray-600 mt-1">
-                    Similar to how <code className="bg-gray-100 px-1 py-0.2 rounded font-mono text-3xs">robots.txt</code> directs search engine spiders, <code className="bg-gray-100 px-1 py-0.2 rounded font-mono text-3xs">llms.txt</code> directs Large Language Model agents by providing concise markdown summaries and deep-links to full content.
+                    {interpolate(__('A proposed companion to <code>robots.txt</code>: <code2>llms.txt</code2> gives AI tools a short markdown map of your site with links to its key pages. It does not control crawling; use robots.txt for that.', 'digispot-ai'), { code: (c) => <code className="bg-gray-100 px-1 py-0.2 rounded font-mono text-3xs">{c}</code>, code2: (c) => <code className="bg-gray-100 px-1 py-0.2 rounded font-mono text-3xs">{c}</code> })}
                   </p>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
                   <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
-                    <p className="font-bold text-gray-900 mb-1"># Title & Summary</p>
-                    <p className="text-2xs text-gray-600">The root H1 header defines the website or brand name, followed by a blockquote summary.</p>
+                    <p className="font-bold text-gray-900 mb-1">{__('# Title & Summary', 'digispot-ai')}</p>
+                    <p className="text-2xs text-gray-600">{__('The root H1 header defines the website or brand name, followed by a blockquote summary.', 'digispot-ai')}</p>
                   </div>
                   <div className="p-3 bg-gray-50 rounded-lg border border-gray-200">
-                    <p className="font-bold text-gray-900 mb-1">## Section Headings</p>
-                    <p className="text-2xs text-gray-600">H2 headers group key content into logical sections (Articles, Pages, Products).</p>
+                    <p className="font-bold text-gray-900 mb-1">{__('## Section Headings', 'digispot-ai')}</p>
+                    <p className="text-2xs text-gray-600">{__('H2 headers group key content into logical sections (Articles, Pages, Products).', 'digispot-ai')}</p>
                   </div>
                 </div>
               </div>
@@ -659,16 +650,18 @@ const LlmsTxtSettings: React.FC = () => {
             {/* Live Stats Footer Bar */}
             <div className="px-4 py-2 bg-gray-50 border-t border-gray-200 flex flex-wrap items-center justify-between gap-3 text-2xs text-gray-500 font-mono">
               <div className="flex items-center gap-3">
-                <span>Lines: <strong className="text-gray-700 font-bold">{previewStats.lines}</strong></span>
+                <span>{interpolate(sprintf(_x('Lines: <strong>%s</strong>', '%s: lines', 'digispot-ai'), previewStats.lines), { strong: (c) => <strong className="text-gray-700 font-bold">{c}</strong> })}</span>
                 <span>•</span>
-                <span>Links: <strong className="text-gray-700 font-bold">{previewStats.links}</strong></span>
+                <span>{interpolate(sprintf(_x('Links: <strong>%s</strong>', '%s: links', 'digispot-ai'), previewStats.links), { strong: (c) => <strong className="text-gray-700 font-bold">{c}</strong> })}</span>
                 <span>•</span>
-                <span>Size: <strong className="text-gray-700 font-bold">{previewStats.sizeLabel}</strong></span>
+                <span>{interpolate(sprintf(_x('Size: <strong>%s</strong>', '%s: size label', 'digispot-ai'), previewStats.sizeLabel), { strong: (c) => <strong className="text-gray-700 font-bold">{c}</strong> })}</span>
               </div>
-              <div className="flex items-center gap-1.5 text-emerald-600 font-semibold font-sans">
-                <CheckCircle2 size={13} />
-                <span>Valid llms.txt Syntax</span>
-              </div>
+              {preview && (
+                <div className="flex items-center gap-1.5 text-emerald-600 font-semibold font-sans">
+                  <CheckCircle2 size={13} />
+                  <span>{__('Valid llms.txt Syntax', 'digispot-ai')}</span>
+                </div>
+              )}
             </div>
           </div>
         </div>
@@ -680,10 +673,12 @@ const LlmsTxtSettings: React.FC = () => {
           {hasUnsavedChanges ? (
             <p className="text-xs text-amber-600 font-semibold flex items-center gap-1.5">
               <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
-              You have unsaved changes
+              {__('You have unsaved changes', 'digispot-ai')}
             </p>
+          ) : loadError ? (
+            <p className="text-xs text-red-700 font-medium">{__('Settings could not be loaded', 'digispot-ai')}</p>
           ) : (
-            <p className="text-xs text-gray-500 font-medium">Configuration is synchronized with server</p>
+            <p className="text-xs text-gray-500 font-medium">{__('Configuration is synchronized with server', 'digispot-ai')}</p>
           )}
         </div>
         <div className="flex items-center gap-2">
@@ -698,12 +693,12 @@ const LlmsTxtSettings: React.FC = () => {
             }`}
           >
             <RotateCcw size={13} />
-            <span>Discard</span>
+            <span>{__('Discard', 'digispot-ai')}</span>
           </button>
           <button
             type="button"
             onClick={handleSave}
-            disabled={!hasUnsavedChanges || isSaving}
+            disabled={!hasUnsavedChanges || isSaving || !!loadError}
             className={`inline-flex items-center gap-1.5 px-4 py-1.5 rounded-lg text-xs font-semibold transition-all shadow-2xs ${
               hasUnsavedChanges && !isSaving
                 ? 'bg-brand-500 hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs text-white cursor-pointer transition-all duration-150'
@@ -713,12 +708,12 @@ const LlmsTxtSettings: React.FC = () => {
             {isSaving ? (
               <>
                 <div className="animate-spin rounded-full h-3.5 w-3.5 border-2 border-white border-t-transparent"></div>
-                <span>Saving…</span>
+                <span>{__('Saving…', 'digispot-ai')}</span>
               </>
             ) : (
               <>
                 <Save size={13} />
-                <span>Save Changes</span>
+                <span>{__('Save Changes', 'digispot-ai')}</span>
               </>
             )}
           </button>
