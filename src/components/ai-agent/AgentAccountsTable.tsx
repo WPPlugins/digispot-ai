@@ -7,7 +7,7 @@ import AppNotice from '../ui/app-notice';
 import { AppSelect } from '../ui/app-select';
 import { deleteMcpAgentUser, getMcpAgentAccounts, setMcpAgentAccess, type McpAgentAccess, type McpAgentAccountRow } from '../../api/mcpApi';
 
-const accessLabel = (a: McpAgentAccess) => (a === 'admin' ? __('Administrator', 'digispot-ai') : __('SEO editor', 'digispot-ai'));
+const accessLabel = (a: McpAgentAccess) => (a === 'admin' ? __('Full access', 'digispot-ai') : __('SEO auditor', 'digispot-ai'));
 
 /** Team access: every AI agent account, with its access, apps, last use, and delete. */
 export function AgentAccountsTable({ onChanged }: { onChanged?: () => void }) {
@@ -45,7 +45,7 @@ export function AgentAccountsTable({ onChanged }: { onChanged?: () => void }) {
             {__('AI agent accounts', 'digispot-ai')}
           </h2>
           <p className="text-xs text-gray-500">
-            {__('Accounts made for Claude, Cursor and other AI apps. They change the site only through their agent tools, under your guardrails.', 'digispot-ai')}
+            {__('Accounts made for Claude, Cursor and other AI apps. Change SEO auditor ↔ Full access in the list (needed for redirects). They only change the site through agent tools, under your guardrails.', 'digispot-ai')}
           </p>
         </div>
         <Link to="/ai-agent" className="text-xs font-medium text-brand-600 hover:underline">

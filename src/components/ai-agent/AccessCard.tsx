@@ -6,6 +6,7 @@ import { Button } from '../ui/button';
 import type { McpAccess, McpAccessChange } from '../../api/mcpApi';
 
 function hoursLabel(h: number) {
+  if (h === 0) return __('Until I turn it off', 'digispot-ai');
   if (h >= 24 && h % 24 === 0) {
     const d = h / 24;
     /* translators: %d: number of days */
@@ -28,9 +29,9 @@ function remainingLabel(ms: number) {
 }
 
 /**
- * The timed access switch. Off by default; on only for a chosen window, then
- * it switches itself off (checked server-side on every call, so it holds even
- * with this page closed).
+ * The access switch. Off by default; on for a chosen window, then it switches
+ * itself off (checked server-side on every call, so it holds even with this
+ * page closed), or on until an administrator turns it off.
  */
 export function AccessCard({
   access,
@@ -54,17 +55,18 @@ export function AccessCard({
           : 0,
     [access],
   );
-  const on = access.on && until > now;
+  const forever = access.on && !!access.forever;
+  const on = forever || (access.on && until > now);
 
   useEffect(() => {
-    if (!access.on) return;
+    if (!access.on || forever) return;
     const t = window.setInterval(() => setNow(Date.now()), 30000);
     return () => window.clearInterval(t);
-  }, [access.on]);
+  }, [access.on, forever]);
 
   useEffect(() => {
-    if (access.on && until && until <= now) onExpired();
-  }, [access.on, until, now, onExpired]);
+    if (access.on && !forever && until && until <= now) onExpired();
+  }, [access.on, forever, until, now, onExpired]);
 
   const run = async (change: McpAccessChange) => {
     setBusy(true);
@@ -89,15 +91,21 @@ export function AccessCard({
                 {on ? __('AI agent access is on', 'digispot-ai') : __('AI agent access is off', 'digispot-ai')}
               </div>
               <p className="text-xs text-gray-600">
-                {on
+                {forever
                   ? sprintf(
-                      /* translators: 1: time left, 2: clock time, 3: user name */
-                      __('Switches itself off in %1$s (at %2$s). Turned on by %3$s.', 'digispot-ai'),
-                      remainingLabel(until - now),
-                      new Date(until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+                      /* translators: %s: user name */
+                      __('On until you turn it off. Turned on by %s. Your guardrails and the activity log still apply to every call.', 'digispot-ai'),
                       access.turned_on_by || __('an administrator', 'digispot-ai'),
                     )
-                  : __('Connected AI agents cannot read anything until you allow access. Access is always time-limited and switches itself off.', 'digispot-ai')}
+                  : on
+                    ? sprintf(
+                        /* translators: 1: time left, 2: clock time, 3: user name */
+                        __('Switches itself off in %1$s (at %2$s). Turned on by %3$s.', 'digispot-ai'),
+                        remainingLabel(until - now),
+                        new Date(until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }),
+                        access.turned_on_by || __('an administrator', 'digispot-ai'),
+                      )
+                    : __('Connected AI agents cannot read anything until you allow access. Allow it for a set time, or until you turn it off for scheduled agents and connected apps.', 'digispot-ai')}
               </p>
             </div>
           </div>

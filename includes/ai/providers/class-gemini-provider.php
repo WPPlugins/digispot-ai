@@ -22,16 +22,28 @@ class Digispot_Gemini_Provider extends Digispot_AI_Provider_Base {
     public function default_model(): string { return 'gemini-3.5-flash-lite'; }
 
     public function models(): array {
-        // Gemini 3.x series — 65,536 max output; ~80% default. 2.5 models were
-        // dropped ahead of their 2026 retirement (same list as the extension).
+        // Same lineup as the extension (geminiModelConfig): Flash Lite is the
+        // default, 3.8 Flash the step up, no Pro. 65,536 max output; ~80% default.
         return array(
-            array( 'id' => 'gemini-3.6-flash',       'name' => 'Gemini 3.6 Flash',           'max_tokens' => 65536, 'default_tokens' => 52000 ),
-            array( 'id' => 'gemini-3.5-flash-lite',  'name' => 'Gemini 3.5 Flash Lite',      'max_tokens' => 65536, 'default_tokens' => 52000 ),
-            array( 'id' => 'gemini-3-flash-preview', 'name' => 'Gemini 3 Flash (Preview)',   'max_tokens' => 65536, 'default_tokens' => 52000 ),
-            array( 'id' => 'gemini-3.5-flash',       'name' => 'Gemini 3.5 Flash',           'max_tokens' => 65536, 'default_tokens' => 52000 ),
-            array( 'id' => 'gemini-3.1-pro-preview', 'name' => 'Gemini 3.1 Pro (Preview)',   'max_tokens' => 65536, 'default_tokens' => 52000 ),
-            array( 'id' => 'gemini-3.1-flash-lite',  'name' => 'Gemini 3.1 Flash Lite',      'max_tokens' => 65536, 'default_tokens' => 52000 ),
+            array( 'id' => 'gemini-3.5-flash-lite', 'name' => 'Gemini 3.5 Flash Lite', 'max_tokens' => 65536, 'default_tokens' => 52000 ),
+            array( 'id' => 'gemini-3.8-flash',      'name' => 'Gemini 3.8 Flash',      'max_tokens' => 65536, 'default_tokens' => 52000 ),
         );
+    }
+
+    /** Retired ids → current ones (extension's GEMINI_RETIRED_REPLACEMENTS); unlisted ids get the default. */
+    protected function replacement_for_retired( string $model ): string {
+        $map = array(
+            'gemini-3.1-flash-lite'         => 'gemini-3.5-flash-lite',
+            'gemini-3.5-flash'              => 'gemini-3.8-flash',
+            'gemini-3-flash-preview'        => 'gemini-3.8-flash',
+            'gemini-3.6-flash'              => 'gemini-3.8-flash',
+            'gemini-3.1-pro-preview'        => 'gemini-3.8-flash',
+            'gemini-2.5-pro'                => 'gemini-3.8-flash',
+            'gemini-2.0-flash'              => 'gemini-3.5-flash-lite',
+            'gemini-2.0-flash-lite'         => 'gemini-3.5-flash-lite',
+            'gemini-3.1-flash-lite-preview' => 'gemini-3.5-flash-lite',
+        );
+        return $map[ $model ] ?? $this->default_model();
     }
 
     public function make_request( array $config, array $request ) {

@@ -36,7 +36,10 @@ class Digispot_Mcp_Access {
 	const DB_VERSION    = '2'; // 2: session_id (1.0.1)
 	const RETENTION     = 30; // days
 	const MAX_ROWS      = 20000;
-	const ALLOWED_HOURS = array( 1, 8, 24, 168 );
+	// 0 = until the owner turns it off (for scheduled agents and connected apps).
+	const ALLOWED_HOURS = array( 1, 8, 24, 168, 0 );
+	const FOREVER       = PHP_INT_MAX;
+	const REMINDER_HOOK = 'digispot_mcp_access_reminder';
 
 	/** @var float|null Start of the MCP request being timed. */
 	private static $started = null;
@@ -70,6 +73,7 @@ class Digispot_Mcp_Access {
 		add_action( 'mcp_adapter_init', array( __CLASS__, 'register_server' ) );
 		add_filter( 'wp_is_application_passwords_available', array( __CLASS__, 'allow_local_app_passwords' ) );
 		add_filter( 'mcp_adapter_tools_list', array( __CLASS__, 'filter_tools_list' ) );
+		add_action( self::REMINDER_HOOK, array( __CLASS__, 'send_reminder' ) );
 	}
 
 	/**
@@ -108,16 +112,22 @@ class Digispot_Mcp_Access {
 		return self::state()['until'] > time();
 	}
 
-	/** Keep access on for $hours from now (one of ALLOWED_HOURS). */
+	/** Access stays on until the owner turns it off. */
+	public static function is_forever() {
+		return self::FOREVER === self::state()['until'];
+	}
+
+	/** Keep access on for $hours from now (one of ALLOWED_HOURS; 0 = until turned off). */
 	public static function turn_on( $hours ) {
 		$hours = (int) $hours;
 		if ( ! in_array( $hours, self::ALLOWED_HOURS, true ) ) {
 			return false;
 		}
 		$s          = self::state();
-		$s['until'] = time() + $hours * HOUR_IN_SECONDS;
+		$s['until'] = 0 === $hours ? self::FOREVER : time() + $hours * HOUR_IN_SECONDS;
 		$s['by']    = get_current_user_id();
 		self::save( $s );
+		self::schedule_reminder( $s['until'], $hours );
 		return true;
 	}
 
@@ -125,6 +135,45 @@ class Digispot_Mcp_Access {
 		$s          = self::state();
 		$s['until'] = 0;
 		self::save( $s );
+		wp_unschedule_hook( self::REMINDER_HOOK );
+	}
+
+	/**
+	 * Email whoever turned access on before a day-or-longer window ends, so
+	 * scheduled agents don't stop without warning: a day before a 7-day window,
+	 * two hours before a 1-day window. Shorter windows are attended sessions.
+	 */
+	private static function schedule_reminder( $until, $hours ) {
+		wp_unschedule_hook( self::REMINDER_HOOK );
+		if ( self::FOREVER === $until || $hours < 24 ) {
+			return;
+		}
+		$at = $until - ( $hours >= 168 ? DAY_IN_SECONDS : 2 * HOUR_IN_SECONDS );
+		wp_schedule_single_event( max( time() + MINUTE_IN_SECONDS, $at ), self::REMINDER_HOOK, array( (int) $until ) );
+	}
+
+	/** Cron: send the reminder if this window is still the current one. */
+	public static function send_reminder( $until ) {
+		$s = self::state();
+		if ( (int) $until !== $s['until'] || ! self::is_on() ) {
+			return;
+		}
+		$user = get_userdata( $s['by'] );
+		if ( ! $user || ! is_email( $user->user_email ) ) {
+			return;
+		}
+		$site = wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES );
+		$left = human_time_diff( time(), $s['until'] );
+		/* translators: 1: site name, 2: time left, e.g. "1 day" */
+		$subject = sprintf( __( '[%1$s] AI agent access switches off in %2$s', 'digispot-ai' ), $site, $left );
+		$body    = sprintf(
+			/* translators: 1: time left, 2: site name, 3: admin link */
+			__( "AI agent access on %2\$s switches itself off in %1\$s. After that, connected AI apps and scheduled agents get \"access is off\" until you turn it on again.\n\nKeep it on (for a set time or until you turn it off):\n%3\$s", 'digispot-ai' ),
+			$left,
+			$site,
+			admin_url( 'admin.php?page=digispot-ai-agent' )
+		);
+		wp_mail( $user->user_email, $subject, $body );
 	}
 
 	public static function set_scope( $scope ) {
@@ -304,8 +353,9 @@ class Digispot_Mcp_Access {
 		if ( ! is_array( $tools ) || ! function_exists( 'wp_get_abilities' ) ) {
 			return $tools;
 		}
-		$hidden = array();
-		$denied = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings()['deny'] : array();
+		$hidden    = array();
+		$denied    = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings()['deny'] : array();
+		$read_only = ! Digispot_Agent_Credential::can_write();
 		foreach ( (array) wp_get_abilities() as $ability ) {
 			$name = is_object( $ability ) ? (string) $ability->get_name() : '';
 			if ( in_array( $name, $denied, true ) ) {
@@ -316,7 +366,9 @@ class Digispot_Mcp_Access {
 			if ( 0 !== strpos( $name, 'digispot/' ) ) {
 				continue;
 			}
-			if ( ! self::user_can( self::$caps[ $name ] ?? 'manage_options' ) || ! self::group_enabled( (string) $ability->get_category() ) ) {
+			// An app approved to read only is not offered the tools that change things.
+			$writes = $read_only && empty( ( (array) $ability->get_meta() )['annotations']['readonly'] );
+			if ( $writes || ! self::user_can( self::$caps[ $name ] ?? 'manage_options' ) || ! self::group_enabled( (string) $ability->get_category() ) ) {
 				$hidden[ $name ]                          = true;
 				$hidden[ str_replace( '/', '-', $name ) ] = true;
 			}
@@ -462,9 +514,8 @@ class Digispot_Mcp_Access {
 		if ( in_array( strtoupper( $request->get_method() ), array( 'GET', 'HEAD', 'OPTIONS' ), true ) ) {
 			return $response;
 		}
-		$uuid    = function_exists( 'rest_get_authenticated_app_password' ) ? (string) rest_get_authenticated_app_password() : '';
 		$user_id = get_current_user_id();
-		if ( '' === $uuid || ! $user_id || ! get_user_meta( $user_id, 'digispot_agent_account', true ) ) {
+		if ( ! Digispot_Agent_Credential::is_set() || ! $user_id || ! get_user_meta( $user_id, 'digispot_agent_account', true ) ) {
 			return $response;
 		}
 		self::$guard_blocked = true;
@@ -525,8 +576,7 @@ class Digispot_Mcp_Access {
 		if ( ! preg_match( '#^/wp-abilities/v1/abilities/(digispot/[a-z0-9-]+)/run$#', (string) $request->get_route(), $m ) ) {
 			return '';
 		}
-		$uuid = function_exists( 'rest_get_authenticated_app_password' ) ? (string) rest_get_authenticated_app_password() : '';
-		return '' === $uuid ? '' : $m[1];
+		return Digispot_Agent_Credential::is_set() ? $m[1] : '';
 	}
 
 	/**
@@ -648,7 +698,7 @@ class Digispot_Mcp_Access {
 	}
 
 	/** Caller IP through the trusted proxies, masked when the site asked for it. */
-	private static function client_ip() {
+	public static function client_ip() {
 		$s  = Digispot_Agent_Guard::settings();
 		$ip = Digispot_Client_Ip::resolve( $s['trusted_proxies'], $s['cloudflare'] );
 		return $s['mask_ip'] ? Digispot_Client_Ip::mask( $ip ) : $ip;
@@ -700,12 +750,8 @@ class Digispot_Mcp_Access {
 			if ( is_array( $call ) ) {
 				list( $method, $tool ) = $call;
 			}
-			$uuid     = function_exists( 'rest_get_authenticated_app_password' ) ? (string) rest_get_authenticated_app_password() : '';
-			$app_name = '';
-			if ( $uuid && class_exists( 'WP_Application_Passwords' ) ) {
-				$item     = WP_Application_Passwords::get_user_application_password( $user_id, $uuid );
-				$app_name = is_array( $item ) ? (string) $item['name'] : '';
-			}
+			$uuid     = Digispot_Agent_Credential::id();
+			$app_name = Digispot_Agent_Credential::name();
 			$table = self::table();
 			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			$first = ! $wpdb->get_var( $wpdb->prepare( "SELECT id FROM {$table} WHERE app_uuid = %s AND user_id = %d LIMIT 1", substr( $uuid, 0, 36 ), $user_id ) );
@@ -787,11 +833,72 @@ class Digispot_Mcp_Access {
 		'admin' => 'administrator',
 	);
 
+	/**
+	 * Message for MCP tools that need Digispot settings (redirects, site schema, …).
+	 * SEO-auditor agent accounts cannot run them until the owner sets Account access to Full access.
+	 */
+	public static function agent_needs_admin_message() {
+		return __( 'This AI agent account is an SEO auditor, so it cannot change redirects or Digispot site settings. Ask the site owner to open Digispot AI → AI Agent (MCP) → Activity → Connected apps (or Settings → Team access → AI agent accounts) and set Account access to Full access, then retry. Guardrails and approvals still apply.', 'digispot-ai' );
+	}
+
+	/**
+	 * Permission for settings-level MCP tools: true, or a WP_Error the agent can show the owner.
+	 *
+	 * @return true|WP_Error|false
+	 */
+	public static function settings_tool_permission() {
+		if ( ( new Digispot_Role_Manager() )->can_manage_settings() ) {
+			return true;
+		}
+		if ( Digispot_Role_Manager::is_agent_account() ) {
+			return new WP_Error( 'digispot_agent_needs_admin', self::agent_needs_admin_message(), array( 'status' => 403 ) );
+		}
+		return false;
+	}
+
 	private static function app_passwords_off() {
 		if ( ! function_exists( 'wp_is_application_passwords_available' ) || ! wp_is_application_passwords_available() ) {
 			return new WP_Error( 'app_passwords_off', __( 'Application passwords are turned off on this site (often by a security plugin or because the site is not on HTTPS). Turn them on, then try again.', 'digispot-ai' ), array( 'status' => 409 ) );
 		}
 		return null;
+	}
+
+	/**
+	 * A unique, valid email for an agent account. WordPress requires an email to
+	 * edit a user in wp-admin; agents are not real people, so we use the reserved
+	 * .invalid TLD (RFC 2606) and never send mail there.
+	 */
+	private static function agent_email_for_login( string $login ) {
+		$local = preg_replace( '/[^a-z0-9._+-]+/i', '-', $login );
+		$local = trim( (string) $local, '.-_' );
+		$local = '' !== $local ? strtolower( $local ) : 'digispot-agent';
+		$base  = $local . '@agents.digispot.invalid';
+		$email = $base;
+		for ( $i = 2; email_exists( $email ); $i++ ) {
+			$email = $local . '+' . $i . '@agents.digispot.invalid';
+		}
+		return $email;
+	}
+
+	/**
+	 * Ensure an agent user has a valid email so WordPress Users → Edit works.
+	 * Older accounts were created without one and fail save with "email is not correct".
+	 */
+	public static function ensure_agent_email( $user_id ) {
+		$user = get_userdata( (int) $user_id );
+		if ( ! $user || ! get_user_meta( $user->ID, 'digispot_agent_account', true ) ) {
+			return false;
+		}
+		if ( is_email( $user->user_email ) ) {
+			return true;
+		}
+		$r = wp_update_user(
+			array(
+				'ID'         => $user->ID,
+				'user_email' => self::agent_email_for_login( $user->user_login ),
+			)
+		);
+		return ! is_wp_error( $r );
 	}
 
 	/**
@@ -806,8 +913,9 @@ class Digispot_Mcp_Access {
 	 * @param string $access 'seo' or 'admin'.
 	 * @return array{user_id:int, username:string, app_password:string, app_name:string, access:string}|WP_Error
 	 */
-	public static function create_agent_user( $label = '', $access = 'seo' ) {
-		$off = self::app_passwords_off();
+	public static function create_agent_user( $label = '', $access = 'seo', $with_password = true ) {
+		// An OAuth sign-in needs no application password, so it works where they are turned off.
+		$off = $with_password ? self::app_passwords_off() : null;
 		if ( $off ) {
 			return $off;
 		}
@@ -824,6 +932,7 @@ class Digispot_Mcp_Access {
 			array(
 				'user_login'   => $login,
 				'user_pass'    => wp_generate_password( 32, true, true ),
+				'user_email'   => self::agent_email_for_login( $login ),
 				'role'         => self::AGENT_ACCESS[ $access ],
 				/* translators: %s: agent name, e.g. Claude */
 				'display_name' => sprintf( __( '%s (AI agent)', 'digispot-ai' ), $label ),
@@ -833,6 +942,15 @@ class Digispot_Mcp_Access {
 			return $user_id;
 		}
 		update_user_meta( $user_id, 'digispot_agent_account', 1 );
+		if ( ! $with_password ) {
+			return array(
+				'user_id'      => (int) $user_id,
+				'username'     => $login,
+				'app_password' => '',
+				'app_name'     => $label,
+				'access'       => $access,
+			);
+		}
 		$created = WP_Application_Passwords::create_new_application_password( $user_id, array( 'name' => $label ) );
 		if ( is_wp_error( $created ) ) {
 			require_once ABSPATH . 'wp-admin/includes/user.php';
@@ -866,6 +984,11 @@ class Digispot_Mcp_Access {
 	public static function agent_accounts() {
 		$out = array();
 		foreach ( get_users( array( 'meta_key' => 'digispot_agent_account', 'orderby' => 'registered', 'order' => 'DESC', 'number' => 50 ) ) as $user ) {
+			self::ensure_agent_email( $user->ID );
+			$user = get_userdata( $user->ID );
+			if ( ! $user ) {
+				continue;
+			}
 			$passwords = array();
 			if ( class_exists( 'WP_Application_Passwords' ) ) {
 				foreach ( (array) WP_Application_Passwords::get_user_application_passwords( $user->ID ) as $item ) {
@@ -942,7 +1065,7 @@ class Digispot_Mcp_Access {
 	/** Switch an agent account between 'seo' (Digispot Agent role) and 'admin' (Administrator). */
 	public static function set_agent_access( $user_id, $access ) {
 		if ( ! isset( self::AGENT_ACCESS[ $access ] ) ) {
-			return new WP_Error( 'digispot_bad_access', __( 'Choose SEO editor or Administrator.', 'digispot-ai' ), array( 'status' => 400 ) );
+			return new WP_Error( 'digispot_bad_access', __( 'Choose SEO auditor or Full access.', 'digispot-ai' ), array( 'status' => 400 ) );
 		}
 		$user = self::agent_user( $user_id );
 		if ( is_wp_error( $user ) ) {
@@ -1003,7 +1126,7 @@ class Digispot_Mcp_Access {
 		foreach ( (array) $rows as $r ) {
 			$user  = get_userdata( (int) $r['user_id'] );
 			$uuid  = (string) $r['app_uuid'];
-			$item  = $uuid && class_exists( 'WP_Application_Passwords' ) ? WP_Application_Passwords::get_user_application_password( (int) $r['user_id'], $uuid ) : null;
+			$item  = Digispot_Agent_Credential::describe( (int) $r['user_id'], $uuid );
 			$key   = '' !== $uuid ? strtolower( $uuid ) : 'user-' . (int) $r['user_id'];
 			$out[] = array(
 				'key'        => $key,
@@ -1014,6 +1137,7 @@ class Digispot_Mcp_Access {
 				'roles'      => $user ? array_values( (array) $user->roles ) : array(),
 				'is_admin'   => $user ? user_can( $user, 'manage_options' ) : false,
 				'app_uuid'   => $uuid,
+				'kind'       => is_array( $item ) ? $item['kind'] : '',
 				'app_name'   => is_array( $item ) ? (string) $item['name'] : (string) $r['app_name'],
 				'revoked'    => '' !== $uuid && ! is_array( $item ),
 				'client'     => (string) $r['client'],
@@ -1027,11 +1151,90 @@ class Digispot_Mcp_Access {
 		return $out;
 	}
 
-	/** Revoke an agent's application password. */
+	/** Revoke an agent's application password or OAuth sign-in (grant). */
 	public static function revoke( $user_id, $uuid ) {
-		if ( ! class_exists( 'WP_Application_Passwords' ) || ! current_user_can( 'edit_user', (int) $user_id ) ) {
+		if ( ! current_user_can( 'edit_user', (int) $user_id ) ) {
+			return false;
+		}
+		$grant = class_exists( 'Digispot_Mcp_OAuth_Store' ) ? Digispot_Mcp_OAuth_Store::grant( (string) $uuid ) : null;
+		if ( $grant && (int) $grant['user_id'] === (int) $user_id ) {
+			return empty( $grant['revoked_at'] ) && Digispot_Mcp_OAuth_Store::revoke( (string) $uuid );
+		}
+		if ( ! class_exists( 'WP_Application_Passwords' ) ) {
 			return false;
 		}
 		return true === WP_Application_Passwords::delete_application_password( (int) $user_id, (string) $uuid );
+	}
+
+	/**
+	 * Create an API token (wp-admin only) running as the agent account this name
+	 * used before, or a new one.
+	 *
+	 * @param string $name            Label shown in Connected apps.
+	 * @param bool   $write           OAuth write scope (SEO changes).
+	 * @param int    $lifetime        Seconds, or 0 until revoked.
+	 * @param string $account_access  'seo' (SEO auditor) or 'admin' (Full access).
+	 * @return array|WP_Error {token, grant_id, app}
+	 */
+	public static function create_api_token( $name, $write, $lifetime, $account_access = 'seo' ) {
+		$name           = '' !== trim( (string) $name ) ? mb_substr( sanitize_text_field( (string) $name ), 0, 60 ) : __( 'Automation', 'digispot-ai' );
+		$account_access = isset( self::AGENT_ACCESS[ $account_access ] ) ? $account_access : 'seo';
+		$user_id        = Digispot_Mcp_OAuth_Store::last_account_for( $name );
+		if ( ! $user_id ) {
+			$account = self::create_agent_user( $name, $account_access, false );
+			if ( is_wp_error( $account ) ) {
+				return $account;
+			}
+			$user_id = (int) $account['user_id'];
+		} else {
+			$set = self::set_agent_access( $user_id, $account_access );
+			if ( is_wp_error( $set ) ) {
+				return $set;
+			}
+		}
+		$created = Digispot_Mcp_OAuth_Store::create_api_token( $name, $user_id, get_current_user_id(), (bool) $write, (int) $lifetime );
+		if ( is_wp_error( $created ) ) {
+			return $created;
+		}
+		$app = current( wp_list_filter( self::oauth_apps(), array( 'grant_id' => $created['grant_id'] ) ) );
+		return array(
+			'token'    => $created['token'],
+			'grant_id' => $created['grant_id'],
+			'app'      => $app ? $app : null,
+		);
+	}
+
+	/**
+	 * Apps connected with OAuth sign-in that are still live, for the Activity tab.
+	 *
+	 * @return array<int, array{grant_id: string, kind: string, app_name: string, user_id: int, user: string, write: bool, expires_at: string|null, created_at: string, last_used: string|null}>
+	 */
+	public static function oauth_apps() {
+		if ( ! class_exists( 'Digispot_Mcp_OAuth_Store' ) ) {
+			return array();
+		}
+		$out = array();
+		foreach ( Digispot_Mcp_OAuth_Store::live_grants() as $g ) {
+			$user_id = (int) $g['user_id'];
+			if ( $user_id ) {
+				self::ensure_agent_email( $user_id );
+			}
+			$user = get_userdata( $user_id );
+			$out[] = array(
+				'grant_id'   => (string) $g['grant_id'],
+				// token = API token made in wp-admin; oauth = an app that signed in through the browser.
+				'kind'       => Digispot_Mcp_OAuth_Store::API_CLIENT === $g['client_id'] ? 'token' : 'oauth',
+				'app_name'   => (string) $g['client_name'],
+				'user_id'    => $user_id,
+				'user'       => $user ? $user->display_name : '',
+				// Role of the agent account (seo vs admin). Separate from OAuth "write" scope.
+				'access'     => $user && user_can( $user, 'manage_options' ) ? 'admin' : 'seo',
+				'write'      => in_array( Digispot_Mcp_OAuth_Store::SCOPE_WRITE, explode( ' ', (string) $g['scope'] ), true ),
+				'expires_at' => $g['expires_at'] ? mysql2date( 'c', $g['expires_at'] . '+00:00', false ) : null,
+				'created_at' => mysql2date( 'c', $g['created_at'] . '+00:00', false ),
+				'last_used'  => $g['last_used'] ? mysql2date( 'c', $g['last_used'] . '+00:00', false ) : null,
+			);
+		}
+		return $out;
 	}
 }

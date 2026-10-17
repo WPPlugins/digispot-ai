@@ -145,7 +145,7 @@ class Digispot_Seo_Write_Abilities {
 			),
 			'delete-redirect'  => array(
 				'label'       => __( 'Delete a redirect', 'digispot-ai' ),
-				'description' => 'Delete one redirect by redirect_id (from the redirects list). Only for a redirect that should not exist: a duplicate, a loop, or one whose source page is live again. Deleting alone makes the old address answer 404: to fix a chain (A to B to C) or a redirect to a missing page, delete it and then create-redirect the same source straight to the final live page, so the old address keeps its visitors and links. Always waits for the site owner\'s approval; can be undone with undo-change.',
+				'description' => 'Delete one redirect by redirect_id (from the redirects list). Only for a redirect that should not exist: a duplicate, a loop, or one whose source page is live again. Deleting alone makes the old address answer 404: to fix a chain (A to B to C) or a redirect to a missing page, delete it and then create-redirect the same source straight to the final live page, so the old address keeps its visitors and links. Needs Full access (not SEO auditor): if this tool returns digispot_agent_needs_admin, tell the owner to set Account access to Full access under Digispot AI → AI Agent → Activity → Connected apps, then retry. Always waits for the site owner\'s approval; can be undone with undo-change.',
 				'props'       => array(
 					'redirect_id' => array( 'type' => 'integer', 'minimum' => 1 ),
 					'dry_run'     => self::dry_run_prop(),
@@ -153,8 +153,7 @@ class Digispot_Seo_Write_Abilities {
 				'required'    => array( 'redirect_id' ),
 				'write'       => true,
 				'permission'  => static function () {
-					// Admins or roles with "Change Digispot settings" (the redirects screen's own rule).
-					return ( new Digispot_Role_Manager() )->can_manage_settings();
+					return Digispot_Mcp_Access::settings_tool_permission();
 				},
 				'execute'     => static function ( $input ) {
 					return self::guarded( 'digispot/delete-redirect', $input, true, array( __CLASS__, 'apply_delete_redirect' ) );
@@ -222,7 +221,7 @@ class Digispot_Seo_Write_Abilities {
 			),
 			'create-redirect' => array(
 				'label'       => __( 'Create a redirect', 'digispot-ai' ),
-				'description' => 'Create a redirect from a path on this site (source, e.g. /old-page/) to a target URL. type 301 (permanent, default), 302 or 307. Optional starts_at / ends_at (ISO 8601; without a time zone the site\'s is used) limit when it applies; use 302 when it ends. Optional group labels it. Existing redirects that point at source are re-pointed straight to target so visitors skip a hop; the preview lists them and one undo-change reverts all of it. Fails if source already has a redirect. Always waits for the site owner\'s approval.',
+				'description' => 'Create a redirect from a path on this site (source, e.g. /old-page/) to a target URL. type 301 (permanent, default), 302 or 307. Optional starts_at / ends_at (ISO 8601; without a time zone the site\'s is used) limit when it applies; use 302 when it ends. Optional group labels it. Existing redirects that point at source are re-pointed straight to target so visitors skip a hop; the preview lists them and one undo-change reverts all of it. Fails if source already has a redirect. Needs Full access (not SEO auditor): if this tool returns digispot_agent_needs_admin, tell the owner to set Account access to Full access under Digispot AI → AI Agent → Activity → Connected apps, then retry. Always waits for the site owner\'s approval.',
 				'props'       => array(
 					'source'    => array( 'type' => 'string', 'maxLength' => 500 ),
 					'target'    => array( 'type' => 'string', 'maxLength' => 2000 ),
@@ -235,8 +234,7 @@ class Digispot_Seo_Write_Abilities {
 				'required'    => array( 'source', 'target' ),
 				'write'       => true,
 				'permission'  => static function () {
-					// Admins or roles with "Change Digispot settings" (the redirects screen's own rule).
-					return ( new Digispot_Role_Manager() )->can_manage_settings();
+					return Digispot_Mcp_Access::settings_tool_permission();
 				},
 				'execute'     => static function ( $input ) {
 					return self::guarded( 'digispot/create-redirect', $input, true, array( __CLASS__, 'apply_redirect' ) );
@@ -264,7 +262,7 @@ class Digispot_Seo_Write_Abilities {
 			),
 			'update-site-schema' => array(
 				'label'       => __( 'Update site schema', 'digispot-ai' ),
-				'description' => 'Set the site-wide Organization entity (Site & Branding) that every page\'s structured data points to: organization_name, and optionally logo_url (an image address) and description. Fields left out keep their saved value. Refused when the site entity comes from a Local SEO location or imported schema (change those on the Site & Branding screen). Site-wide, so it always waits for the site owner\'s approval; logged in the change history and undoable.',
+				'description' => 'Set the site-wide Organization entity (Site & Branding) that every page\'s structured data points to: organization_name, and optionally logo_url (an image address) and description. Fields left out keep their saved value. Refused when the site entity comes from a Local SEO location or imported schema (change those on the Site & Branding screen). Needs Full access (not SEO auditor): if digispot_agent_needs_admin is returned, ask the owner to set Account access to Full access under Digispot AI → AI Agent → Activity → Connected apps. Site-wide, so it always waits for the site owner\'s approval; logged in the change history and undoable.',
 				'props'       => array(
 					'organization_name' => array( 'type' => 'string', 'minLength' => 1, 'maxLength' => 200 ),
 					'logo_url'          => array( 'type' => 'string', 'maxLength' => 1000 ),
@@ -274,7 +272,7 @@ class Digispot_Seo_Write_Abilities {
 				'required'    => array( 'organization_name' ),
 				'write'       => true,
 				'permission'  => static function () {
-					return ( new Digispot_Role_Manager() )->can_manage_settings();
+					return Digispot_Mcp_Access::settings_tool_permission();
 				},
 				'execute'     => static function ( $input ) {
 					return self::guarded( 'digispot/update-site-schema', $input, true, array( __CLASS__, 'apply_update_site_schema' ) );
@@ -337,7 +335,7 @@ class Digispot_Seo_Write_Abilities {
 			),
 			'set-search-visibility' => array(
 				'label'       => __( 'Allow search engines', 'digispot-ai' ),
-				'description' => 'Turn off WordPress\'s "Discourage search engines from indexing this site" setting so the site can be indexed again (pass is_indexed true). Turning indexing off is not offered: that is a deliberate choice the owner makes in Settings > Reading. Site-wide, so it always waits for the site owner\'s approval; undoable.',
+				'description' => 'Turn off WordPress\'s "Discourage search engines from indexing this site" setting so the site can be indexed again (pass is_indexed true). Turning indexing off is not offered: that is a deliberate choice the owner makes in Settings > Reading. Needs Full access. Site-wide, so it always waits for the site owner\'s approval; undoable.',
 				'props'       => array(
 					'is_indexed' => array( 'type' => 'boolean', 'description' => 'Must be true: allow search engines to index the site.' ),
 					'dry_run'    => self::dry_run_prop(),
@@ -376,7 +374,7 @@ class Digispot_Seo_Write_Abilities {
 			),
 			'update-site-seo-settings' => array(
 				'label'       => __( 'Update Titles & meta settings', 'digispot-ai' ),
-				'description' => 'Change the site-wide Titles & meta settings (see get-site-seo-settings). titles_meta = { "separator"?: one of the listed separators, "types"?: { "<page type id, e.g. pt_post, tax_category, home>": { "title"?, "description"?, "noindex"?, "nofollow"? } } }. Only the fields sent change; templates are cleaned to plain single-line text with %variables%. Affects every page of that type, so it always waits for the site owner\'s approval; undoable.',
+				'description' => 'Change the site-wide Titles & meta settings (see get-site-seo-settings). titles_meta = { "separator"?: one of the listed separators, "types"?: { "<page type id, e.g. pt_post, tax_category, home>": { "title"?, "description"?, "noindex"?, "nofollow"? } } }. Only the fields sent change; templates are cleaned to plain single-line text with %variables%. Needs Full access (not SEO auditor). Affects every page of that type, so it always waits for the site owner\'s approval; undoable.',
 				'props'       => array(
 					'titles_meta' => array(
 						'type'                 => 'object',
@@ -533,12 +531,19 @@ class Digispot_Seo_Write_Abilities {
 						if ( true !== $allowed ) {
 							return $allowed;
 						}
-						return (bool) $permission( is_array( $args ) ? $args : array() );
+						$ok = $permission( is_array( $args ) ? $args : array() );
+						// Pass WP_Error through so agents see how to fix a refusal (e.g. need Administrator).
+						if ( is_wp_error( $ok ) || true === $ok ) {
+							return $ok;
+						}
+						return (bool) $ok;
 					},
 					'meta'                => array(
 						'annotations'  => array(
 							'readonly'    => ! $d['write'],
-							'destructive' => false,
+							// MCP destructiveHint: apps (ChatGPT, Claude) ask before running these. They can
+							// remove a redirect, take a page out of search or rewrite content; still undoable.
+							'destructive' => in_array( $name, array( 'digispot/delete-redirect', 'digispot/set-search-visibility', 'digispot/update-post-content' ), true ),
 							'idempotent'  => ! $d['write'],
 						),
 						'show_in_rest' => true,
@@ -672,8 +677,9 @@ class Digispot_Seo_Write_Abilities {
 
 	public static function apply_delete_redirect( array $args ) {
 		// Same rule as the redirects screen and the tool's own permission.
-		if ( ! ( new Digispot_Role_Manager() )->can_manage_settings() ) {
-			return new WP_Error( 'digispot_forbidden', __( 'You need permission to change Digispot settings to delete redirects.', 'digispot-ai' ), array( 'status' => 403 ) );
+		$settings = Digispot_Mcp_Access::settings_tool_permission();
+		if ( true !== $settings ) {
+			return is_wp_error( $settings ) ? $settings : new WP_Error( 'digispot_forbidden', __( 'You need permission to change Digispot settings to delete redirects.', 'digispot-ai' ), array( 'status' => 403 ) );
 		}
 		self::load_fix_engine();
 		$entry           = Digispot_FixPlan_Builder::fix_for_site_op( 'delete_redirect', array( 'redirect_id' => (int) ( $args['redirect_id'] ?? 0 ) ) );
@@ -706,8 +712,9 @@ class Digispot_Seo_Write_Abilities {
 
 	public static function apply_redirect( array $args ) {
 		// Same rule as the redirects screen and the tool's own permission.
-		if ( ! ( new Digispot_Role_Manager() )->can_manage_settings() ) {
-			return new WP_Error( 'digispot_forbidden', __( 'You need permission to change Digispot settings to create redirects.', 'digispot-ai' ), array( 'status' => 403 ) );
+		$settings = Digispot_Mcp_Access::settings_tool_permission();
+		if ( true !== $settings ) {
+			return is_wp_error( $settings ) ? $settings : new WP_Error( 'digispot_forbidden', __( 'You need permission to change Digispot settings to create redirects.', 'digispot-ai' ), array( 'status' => 403 ) );
 		}
 		self::load_fix_engine();
 		$type            = (int) ( $args['type'] ?? 301 );
@@ -833,8 +840,20 @@ class Digispot_Seo_Write_Abilities {
 	}
 
 	/** Site-wide settings: administrators, including agent accounts given the administrator role. */
+	/**
+	 * Site-wide WordPress options (search visibility, Titles & meta). Administrators only;
+	 * SEO-editor agents get the same how-to-fix error as redirect tools.
+	 *
+	 * @return true|WP_Error|false
+	 */
 	private static function can_change_site() {
-		return current_user_can( 'manage_options' );
+		if ( current_user_can( 'manage_options' ) ) {
+			return true;
+		}
+		if ( Digispot_Role_Manager::is_agent_account() ) {
+			return new WP_Error( 'digispot_agent_needs_admin', Digispot_Mcp_Access::agent_needs_admin_message(), array( 'status' => 403 ) );
+		}
+		return false;
 	}
 
 	/** A change-history batch id for writes that do not go through a fix plan. */
@@ -847,8 +866,9 @@ class Digispot_Seo_Write_Abilities {
 	 * Recorded as an option change so undo restores the previous config.
 	 */
 	public static function apply_update_site_schema( array $args ) {
-		if ( ! ( new Digispot_Role_Manager() )->can_manage_settings() ) {
-			return new WP_Error( 'digispot_forbidden', __( 'You cannot change site settings.', 'digispot-ai' ), array( 'status' => 403 ) );
+		$settings = Digispot_Mcp_Access::settings_tool_permission();
+		if ( true !== $settings ) {
+			return is_wp_error( $settings ) ? $settings : new WP_Error( 'digispot_forbidden', __( 'You cannot change site settings.', 'digispot-ai' ), array( 'status' => 403 ) );
 		}
 		$dry_run = ! empty( $args['dry_run'] );
 		$missing = new stdClass();

@@ -3,7 +3,7 @@ Contributors: karthikeyanpr
 Tags: seo, ai seo, schema, local seo, mcp
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.0.1
+Stable tag: 1.0.2
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -149,7 +149,9 @@ are sent only when you run an AI action or a cloud-backed report; keywords you r
 as focus keywords, your Search Console query strings, and your site's URLs are sent only for
 those lookups. All of this happens only after you connect a Digispot account, and answers are
 cached in your WordPress database to avoid repeat calls. The OAuth proxy is contacted only during Google sign-in,
-so you never have to paste a Google Client ID.
+so you never have to paste a Google Client ID. When an AI app connects with one-URL sign-in and your host
+keeps `/.well-known` away from WordPress, the app is pointed to the same host, which reads this site's
+public sign-in details (endpoint addresses only); approvals and tokens stay on your site.
 * [Digispot Terms of Service](https://digispot.ai/terms-conditions)
 * [Digispot Privacy Policy](https://digispot.ai/privacy-policy)
 
@@ -355,6 +357,16 @@ No. Page content is sent to an AI provider only when you run an AI action, and o
 18. Migration: import SEO metadata, schema, settings and redirects from Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection in one click, safe to re-run.
 
 == Changelog ==
+
+= 1.0.2 =
+* New: connect Claude, ChatGPT, Cursor or VS Code with one link. Paste your site's AI agent address into the app, approve it in wp-admin and it is connected. No application password to copy and nothing to install.
+* New: when you approve an app, choose what it may do (read your SEO data, or read and make SEO changes), how long the access lasts (1 day, 30 days or until you revoke it), and whether it works as an SEO auditor or with full access to redirects and Digispot settings.
+* New: API tokens for automations that cannot open a browser (scripts, workflow tools, the OpenAI API), with ready-to-copy setup snippets.
+* New: "Add to Cursor" and "Add to VS Code" buttons, and a Claude Code command that works in Windows PowerShell and Command Prompt too.
+* New: AI agent access can stay on until you turn it off, and you get an email reminder before a timed access window ends.
+* Connected apps are listed in AI Agent (MCP) → Activity, where you can change an app's access level or revoke it in one click. Every app stays under your approvals, limits, protected pages, activity log and undo.
+* When an agent account isn't allowed to manage redirects or site settings, the agent now tells you exactly where to change that.
+* AI provider model lists updated to the current models. A model you saved that is no longer offered moves to its closest current equivalent instead of the default.
 
 = 1.0.1 =
 * New: the crawl log shows where every crawler request came from: the official crawler list it matches, or the network, hosting company and country behind it. It now checks 15 published crawler IP lists (Google, Bing, OpenAI, Perplexity, Apple, DuckDuckGo, Common Crawl, Ahrefs, Mistral) and Meta's network, lists the networks sending fake crawlers, and lets you look up any IP from your server logs.

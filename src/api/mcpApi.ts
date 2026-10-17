@@ -1,3 +1,4 @@
+import { __ } from '@wordpress/i18n';
 import { apiCall, apiResponse, getApi } from './getApi';
 
 export interface McpTool {
@@ -20,10 +21,12 @@ export interface McpToolGroup {
 
 export interface McpAccess {
   on: boolean;
-  /** ISO time access switches itself off; null when off. */
+  /** On until an administrator turns it off (no end time). */
+  forever?: boolean;
+  /** ISO time access switches itself off; null when off or forever. */
   until: string | null;
-  /** Seconds left by the server's clock (0 when off). */
-  remaining?: number;
+  /** Seconds left by the server's clock (0 when off, null when forever). */
+  remaining?: number | null;
   turned_on_by: string;
   /** all = block every plugin's MCP tools while off; digispot = only Digispot's. */
   scope: 'all' | 'digispot';
@@ -65,10 +68,31 @@ export interface McpStatus {
   plugins_url?: string;
   /** Accounts created on this screen, newest first. */
   agent_accounts?: McpAgentAccountRow[];
+  /** One-URL sign-in (OAuth): the URL to paste and how apps find the sign-in. */
+  oauth?: { url: string; issuer_mode: 'site' | 'broker'; apps: number };
 }
 
 /** 'seo': Digispot Agent role (content + Digispot SEO). 'admin': Administrator (adds redirects and site settings). */
 export type McpAgentAccess = 'seo' | 'admin';
+
+/** An app connected with one-URL sign-in (Digispot_Mcp_Access::oauth_apps()). */
+export interface McpOAuthApp {
+  grant_id: string;
+  /** token = API token made in wp-admin; oauth = an app that signed in through the browser. */
+  kind: 'token' | 'oauth';
+  app_name: string;
+  user_id: number;
+  /** Display name of the agent account it runs as. */
+  user: string;
+  /** Role of that agent account: seo (no redirects) or admin (redirects + settings). */
+  access?: McpAgentAccess;
+  /** Approved for "Read and SEO changes". */
+  write: boolean;
+  /** ISO end of the approval; null = until revoked. */
+  expires_at: string | null;
+  created_at: string;
+  last_used: string | null;
+}
 
 export interface McpAgentAccountRow {
   user_id: number;
@@ -81,8 +105,10 @@ export interface McpAgentAccountRow {
 }
 
 export interface McpAgent {
-  /** Application-password uuid, or user-{id} for signed-in / WP-CLI sessions. */
+  /** Application-password or OAuth grant uuid, or user-{id} for signed-in / WP-CLI sessions. */
   key: string;
+  /** How the agent signed in: application password or one-URL sign-in (OAuth); '' when unknown. */
+  kind?: 'app_password' | 'oauth' | '';
   paused: boolean;
   /** Writes used in the current hour / day (rate limits). */
   writes: { hour: number; day: number; lookups?: number };
@@ -120,6 +146,8 @@ export interface McpCall {
 
 export interface McpActivity {
   agents: McpAgent[];
+  /** Apps approved with one-URL sign-in, including ones that have not called yet. */
+  apps?: McpOAuthApp[];
   calls: McpCall[];
   retention_days: number;
 }
@@ -144,6 +172,41 @@ export const updateMcpAccess = (change: McpAccessChange) =>
 
 export const revokeMcpAgent = (uuid: string, userId: number) =>
   request<{ revoked: boolean }>(`/mcp/agents/${uuid}?user_id=${userId}`, { method: 'DELETE' });
+
+/** Requests that change agent access give up after this long instead of spinning forever. */
+const WRITE_TIMEOUT_MS = 20000;
+
+/** Run a request with a timeout; a timeout or dropped connection becomes a readable error. */
+async function withTimeout<T>(path: string, init: RequestInit, ms = WRITE_TIMEOUT_MS): Promise<T> {
+  try {
+    return await request<T>(path, { ...init, signal: AbortSignal.timeout(ms) });
+  } catch (e) {
+    const name = e instanceof Error ? e.name : '';
+    if (name === 'TimeoutError' || name === 'AbortError') {
+      throw new Error(__('The site took too long to answer. Check your connection and try again; nothing was created if this keeps happening.', 'digispot-ai'));
+    }
+    if (e instanceof TypeError) {
+      throw new Error(__('Could not reach the site. Check your connection and try again.', 'digispot-ai'));
+    }
+    throw e;
+  }
+}
+
+export interface McpApiTokenResult {
+  /** The token itself: shown once, never stored in readable form. */
+  token: string;
+  grant_id: string;
+  app: McpOAuthApp | null;
+}
+
+/** Create an API token for apps that cannot open a browser (OpenAI API, n8n, scripts). */
+export const createMcpApiToken = (params: {
+  name: string;
+  access: 'read' | 'write';
+  lifetime: number;
+  /** SEO auditor (default) or Full access (redirects + Digispot settings). */
+  account_access?: McpAgentAccess;
+}) => withTimeout<McpApiTokenResult>('/mcp/api-tokens', { method: 'POST', body: JSON.stringify(params) });
 
 /** Mirrors Digispot_Agent_Guard::settings(). */
 export interface McpGuardSettings {

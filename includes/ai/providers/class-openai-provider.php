@@ -19,29 +19,43 @@ class Digispot_OpenAI_Provider extends Digispot_AI_Provider_Base {
     public function label(): string { return 'OpenAI'; }
     public function context_window(): int { return 400000; }
 
-    /** Balanced default: GPT-5.4-class capability below flagship cost (same as the extension). */
-    public function default_model(): string { return 'gpt-5.4-mini'; }
+    /** Cheap, current and strong enough for a first audit; Sol is the step-up (same as the extension). */
+    public function default_model(): string { return 'gpt-6-luna'; }
 
     public function models(): array {
-        // GPT-5.x reasoning models — 128k max output; ~60% default leaves headroom
-        // for reasoning tokens. Newest first, matching the extension's lineup.
+        // Text models for SEO work, cheapest first — same lineup as the
+        // extension. 128k max output; ~60% default leaves headroom for
+        // reasoning tokens.
         return array(
-            array( 'id' => 'gpt-5.6-sol',   'name' => 'GPT-5.6 Sol',   'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.6-terra', 'name' => 'GPT-5.6 Terra', 'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.6-luna',  'name' => 'GPT-5.6 Luna',  'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.5-pro',   'name' => 'GPT-5.5 Pro',   'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.5',       'name' => 'GPT-5.5',       'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.4-pro',   'name' => 'GPT-5.4 Pro',   'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.4',       'name' => 'GPT-5.4',       'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.4-mini',  'name' => 'GPT-5.4 Mini',  'max_tokens' => 128000, 'default_tokens' => 75000 ),
-            array( 'id' => 'gpt-5.4-nano',  'name' => 'GPT-5.4 Nano',  'max_tokens' => 128000, 'default_tokens' => 75000 ),
+            array( 'id' => 'gpt-5-nano',   'name' => 'GPT-5 Nano',   'max_tokens' => 128000, 'default_tokens' => 75000 ),
+            array( 'id' => 'gpt-5.4-mini', 'name' => 'GPT-5.4 Mini', 'max_tokens' => 128000, 'default_tokens' => 75000 ),
+            array( 'id' => 'gpt-6-luna',   'name' => 'GPT-6 Luna',   'max_tokens' => 128000, 'default_tokens' => 75000 ),
+            array( 'id' => 'gpt-5.5',      'name' => 'GPT-5.5',      'max_tokens' => 128000, 'default_tokens' => 75000 ),
+            array( 'id' => 'gpt-6.1-sol',  'name' => 'GPT-6.1 Sol',  'max_tokens' => 128000, 'default_tokens' => 75000 ),
         );
+    }
+
+    /** Keeps a saved tier when its id is no longer offered. */
+    protected function replacement_for_retired( string $model ): string {
+        $m = strtolower( $model );
+        if ( false !== strpos( $m, 'nano' ) ) {
+            return 'gpt-5-nano';
+        }
+        if ( false !== strpos( $m, 'mini' ) || false !== strpos( $m, 'luna' ) ) {
+            return 'gpt-5.4-mini';
+        }
+        foreach ( array( 'pro', 'sol', 'astra', 'terra' ) as $tier ) {
+            if ( false !== strpos( $m, $tier ) ) {
+                return 'gpt-6.1-sol';
+            }
+        }
+        return $this->default_model();
     }
 
     public function make_request( array $config, array $request ) {
         $model      = $this->resolve_model( $config['model'] ?? '' );
         $max_tokens = $this->max_tokens_for( $config, $request );
-        if ( 0 === strpos( $model, 'gpt-5' ) ) {
+        if ( 0 === strpos( $model, 'gpt-' ) ) {
             // Reasoning tokens count against max_output_tokens, so a small per-action
             // cap (e.g. 120 for a title) would come back status=incomplete with no text.
             // The cap is a ceiling, not a spend: actual usage stays prompt-sized.
@@ -55,7 +69,7 @@ class Digispot_OpenAI_Provider extends Digispot_AI_Provider_Base {
             ),
             'max_output_tokens' => $max_tokens,
         );
-        if ( 0 === strpos( $model, 'gpt-5' ) ) {
+        if ( 0 === strpos( $model, 'gpt-' ) ) {
             // Reasoning models: low effort keeps token spend down; they reject `temperature`.
             $body['reasoning'] = array( 'effort' => 'low' );
         } elseif ( isset( $request['temperature'] ) ) {

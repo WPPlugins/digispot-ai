@@ -17,17 +17,17 @@ import {
 const ACCESS: { id: McpAgentAccess; label: string; hint: string }[] = [
   {
     id: 'seo',
-    label: __('SEO editor (recommended)', 'digispot-ai'),
-    hint: __('Edits posts, pages and their SEO: titles, descriptions, schema, alt text, links. Cannot publish, delete, add redirects or change settings.', 'digispot-ai'),
+    label: __('SEO auditor (recommended)', 'digispot-ai'),
+    hint: __('Page SEO and content through Digispot tools, under your approvals. Cannot manage redirects or Digispot site settings.', 'digispot-ai'),
   },
   {
     id: 'admin',
-    label: __('Full site (Administrator)', 'digispot-ai'),
-    hint: __('Everything above, plus redirects, sitemap, indexing and Digispot settings. Your guardrails and approvals still apply.', 'digispot-ai'),
+    label: __('Full access', 'digispot-ai'),
+    hint: __('Also redirects, sitemap and Digispot settings. Still limited to Digispot AI agent tools under your guardrails and approvals.', 'digispot-ai'),
   },
 ];
 
-const accessLabel = (a: McpAgentAccess) => (a === 'admin' ? __('Administrator', 'digispot-ai') : __('SEO editor', 'digispot-ai'));
+const accessLabel = (a: McpAgentAccess) => (a === 'admin' ? __('Full access', 'digispot-ai') : __('SEO auditor', 'digispot-ai'));
 
 /**
  * Step 2 of connecting: pick an existing agent account or create one, then one
@@ -180,21 +180,26 @@ export function AgentAccounts({
             )}
           </div>
           {selected && (
-            <div className="flex flex-wrap items-center gap-3 text-xs">
-              <a href={selected.edit_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-gray-500 hover:text-brand-600">
-                <ExternalLink size={12} />
-                {__('Open in WordPress Users', 'digispot-ai')}
-              </a>
-              <button
-                type="button"
-                disabled={busy}
-                onBlur={() => setConfirmDelete(false)}
-                onClick={remove}
-                className={`inline-flex items-center gap-1 ${confirmDelete ? 'font-medium text-red-700' : 'text-gray-500 hover:text-red-700'}`}
-              >
-                <Trash2 size={12} />
-                {confirmDelete ? __('Click again to delete this account', 'digispot-ai') : __('Delete account', 'digispot-ai')}
-              </button>
+            <div className="space-y-1">
+              <p className="text-3xs text-gray-500">
+                {__('Change Account access here (SEO auditor ↔ Full access). That is how you allow redirects — you do not need to edit the WordPress user.', 'digispot-ai')}
+              </p>
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <a href={selected.edit_url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-gray-500 hover:text-brand-600">
+                  <ExternalLink size={12} />
+                  {__('Open in WordPress Users', 'digispot-ai')}
+                </a>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onBlur={() => setConfirmDelete(false)}
+                  onClick={remove}
+                  className={`inline-flex items-center gap-1 ${confirmDelete ? 'font-medium text-red-700' : 'text-gray-500 hover:text-red-700'}`}
+                >
+                  <Trash2 size={12} />
+                  {confirmDelete ? __('Click again to delete this account', 'digispot-ai') : __('Delete account', 'digispot-ai')}
+                </button>
+              </div>
             </div>
           )}
           <div className="flex flex-wrap items-center gap-2">

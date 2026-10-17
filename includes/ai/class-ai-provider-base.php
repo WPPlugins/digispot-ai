@@ -96,19 +96,29 @@ abstract class Digispot_AI_Provider_Base implements Digispot_AI_Provider {
     }
 
     /**
-     * Stored/requested model, or the provider default when empty or no longer
+     * Tier-preserving replacement for a stored id that is no longer offered
+     * (mirrors the extension's replacementForRetiredModel). Providers override;
+     * the fallback is the provider default.
+     */
+    protected function replacement_for_retired( string $model ): string {
+        return $this->default_model();
+    }
+
+    /**
+     * Stored/requested model, or its replacement when empty or no longer
      * offered (retired ids like deepseek-chat) — the extension's configStorage
      * migration, done lazily here.
      */
     protected function resolve_model( string $model ): string {
-        if ( '' !== $model ) {
-            foreach ( $this->models() as $m ) {
-                if ( $m['id'] === $model ) {
-                    return $model;
-                }
+        if ( '' === $model ) {
+            return $this->default_model();
+        }
+        foreach ( $this->models() as $m ) {
+            if ( $m['id'] === $model ) {
+                return $model;
             }
         }
-        return $this->default_model();
+        return $this->replacement_for_retired( $model );
     }
 
     protected function max_tokens_for( array $config, array $request ): int {

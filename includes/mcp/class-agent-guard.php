@@ -177,17 +177,13 @@ class Digispot_Agent_Guard {
 	 * @return array{key:string, name:string, user_id:int}|null
 	 */
 	public static function agent() {
-		$uuid = function_exists( 'rest_get_authenticated_app_password' ) ? (string) rest_get_authenticated_app_password() : '';
+		$uuid = Digispot_Agent_Credential::id();
 		$cli  = defined( 'WP_CLI' ) && WP_CLI;
 		if ( '' === $uuid && ! $cli && ! Digispot_Mcp_Access::in_mcp_request() ) {
 			return null;
 		}
 		$user_id = get_current_user_id();
-		$name    = '';
-		if ( '' !== $uuid && class_exists( 'WP_Application_Passwords' ) ) {
-			$item = WP_Application_Passwords::get_user_application_password( $user_id, $uuid );
-			$name = is_array( $item ) ? (string) $item['name'] : '';
-		}
+		$name    = Digispot_Agent_Credential::name();
 		if ( '' === $name ) {
 			$user = $user_id ? get_userdata( $user_id ) : false;
 			$name = $user ? $user->user_login : 'WP-CLI';
@@ -342,6 +338,10 @@ class Digispot_Agent_Guard {
 				}
 			}
 			return true;
+		}
+		// 3c. An app approved to read only (OAuth) may preview changes but never make them.
+		if ( ! Digispot_Agent_Credential::can_write() && ! ( is_array( $input ) && ! empty( $input['dry_run'] ) ) ) {
+			return self::block( $agent, $name, new WP_Error( 'digispot_read_only_signin', __( 'This app was approved to read only. To let it make SEO changes, connect it again and choose “Read and SEO changes”.', 'digispot-ai' ), array( 'status' => 403 ) ) );
 		}
 		// 4. Protected content.
 		foreach ( self::target_ids( $input ) as $id ) {

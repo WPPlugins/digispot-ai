@@ -9,7 +9,7 @@ msgstr ""
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
-"POT-Creation-Date: 2026-10-12T11:36:51+00:00\n"
+"POT-Creation-Date: 2026-10-14T17:05:16+00:00\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
 "X-Generator: WP-CLI 2.12.0\n"
 "X-Domain: digispot-ai\n"
@@ -17,8 +17,8 @@ msgstr ""
 #. Plugin Name of the plugin
 #. Author of the plugin
 #: digispot-ai.php
-#: includes/class-digispot-ai.php:1435
 #: includes/class-digispot-ai.php:1436
+#: includes/class-digispot-ai.php:1437
 #: includes/compat/class-plugin-compat.php:42
 #: includes/compat/class-plugin-compat.php:72
 #: admin/js/digispot-ai-app.js:7465
@@ -103,7 +103,7 @@ msgid "Google Analytics 4 traffic synced by Digispot AI: sessions, engagement an
 msgstr ""
 
 #: includes/abilities/class-data-abilities.php:78
-#: includes/class-digispot-ai.php:1454
+#: includes/class-digispot-ai.php:1455
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7392
 msgid "SEO Audit"
@@ -114,7 +114,7 @@ msgid "Digispot AI on-page audit results: site health, page scores, issues by se
 msgstr ""
 
 #: includes/abilities/class-data-abilities.php:82
-#: includes/class-digispot-ai.php:1459
+#: includes/class-digispot-ai.php:1460
 #: includes/core/modules.php:80
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7477
@@ -395,19 +395,19 @@ msgstr ""
 
 #: includes/abilities/class-data-abilities.php:396
 #: includes/abilities/class-seo-write-abilities.php:477
-#: includes/abilities/class-seo-write-abilities.php:979
-#: includes/abilities/class-seo-write-abilities.php:1101
-#: includes/abilities/class-seo-write-abilities.php:1187
+#: includes/abilities/class-seo-write-abilities.php:981
+#: includes/abilities/class-seo-write-abilities.php:1103
+#: includes/abilities/class-seo-write-abilities.php:1189
 msgid "No post or page with that ID."
 msgstr ""
 
 #: includes/abilities/class-data-abilities.php:399
-#: includes/abilities/class-seo-write-abilities.php:628
-#: includes/abilities/class-seo-write-abilities.php:923
-#: includes/abilities/class-seo-write-abilities.php:946
-#: includes/abilities/class-seo-write-abilities.php:982
-#: includes/abilities/class-seo-write-abilities.php:1104
-#: includes/abilities/class-seo-write-abilities.php:1190
+#: includes/abilities/class-seo-write-abilities.php:630
+#: includes/abilities/class-seo-write-abilities.php:925
+#: includes/abilities/class-seo-write-abilities.php:948
+#: includes/abilities/class-seo-write-abilities.php:984
+#: includes/abilities/class-seo-write-abilities.php:1106
+#: includes/abilities/class-seo-write-abilities.php:1192
 #: includes/links/class-link-health.php:1010
 msgid "You cannot edit this page."
 msgstr ""
@@ -421,7 +421,7 @@ msgid "This data is not available: the Digispot module that collects it is switc
 msgstr ""
 
 #: includes/abilities/class-data-abilities.php:530
-#: includes/abilities/class-seo-write-abilities.php:1286
+#: includes/abilities/class-seo-write-abilities.php:1288
 msgid "The request failed."
 msgstr ""
 
@@ -744,8 +744,8 @@ msgid "Update page SEO"
 msgstr ""
 
 #: includes/abilities/class-seo-write-abilities.php:104
-#: includes/abilities/class-seo-write-abilities.php:642
-#: includes/abilities/class-seo-write-abilities.php:668
+#: includes/abilities/class-seo-write-abilities.php:644
+#: includes/abilities/class-seo-write-abilities.php:670
 msgid "Send at least one field to change."
 msgstr ""
 
@@ -808,7 +808,7 @@ msgid "Allow search engines"
 msgstr ""
 
 #: includes/abilities/class-seo-write-abilities.php:352
-#: includes/abilities/class-seo-write-abilities.php:1071
+#: includes/abilities/class-seo-write-abilities.php:1073
 msgid "Only allowing search engines is supported. Discouraging search engines is changed in Settings > Reading."
 msgstr ""
 
@@ -847,128 +847,128 @@ msgid "Approval status"
 msgstr ""
 
 #. translators: %d: post ID
-#: includes/abilities/class-seo-write-abilities.php:655
+#: includes/abilities/class-seo-write-abilities.php:657
 #, php-format
 msgid "You cannot edit page %d."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:676
+#: includes/abilities/class-seo-write-abilities.php:678
 msgid "You need permission to change Digispot settings to delete redirects."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:687
+#: includes/abilities/class-seo-write-abilities.php:689
 msgid "You cannot edit this image."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:710
+#: includes/abilities/class-seo-write-abilities.php:712
 msgid "You need permission to change Digispot settings to create redirects."
 msgstr ""
 
 #. translators: 1: anchor text, 2: target page title
-#: includes/abilities/class-seo-write-abilities.php:771
+#: includes/abilities/class-seo-write-abilities.php:773
 #, php-format
 msgid "Link \"%1$s\" to \"%2$s\""
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:812
+#: includes/abilities/class-seo-write-abilities.php:814
 msgid "No change found to undo."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:851
+#: includes/abilities/class-seo-write-abilities.php:853
 msgid "You cannot change site settings."
 msgstr ""
 
 #. translators: %s: current site schema source, e.g. local-seo or imported
-#: includes/abilities/class-seo-write-abilities.php:863
+#: includes/abilities/class-seo-write-abilities.php:865
 #, php-format
 msgid "The site entity comes from \"%s\", not the manual Organization settings. Change it on the Site & Branding screen so nothing is replaced by accident."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:869
+#: includes/abilities/class-seo-write-abilities.php:871
 msgid "Give the organization name."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:879
+#: includes/abilities/class-seo-write-abilities.php:881
 msgid "The logo address is not a valid URL."
 msgstr ""
 
 #. translators: %s: organization name
-#: includes/abilities/class-seo-write-abilities.php:911
+#: includes/abilities/class-seo-write-abilities.php:913
 #, php-format
 msgid "Set the site Organization to %s"
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:988
+#: includes/abilities/class-seo-write-abilities.php:990
 msgid "This page is built with a page builder, so its content is not stored in the post content. Change it in the builder instead."
 msgstr ""
 
 #. translators: %s: HTML tag names, e.g. <iframe>, <script>
-#: includes/abilities/class-seo-write-abilities.php:999
+#: includes/abilities/class-seo-write-abilities.php:1001
 #, php-format
 msgid "This page contains embedded code (%s) that a full-content rewrite would remove. Use the smaller tools (update-page-seo, update-internal-link, add-internal-link, set-content-image-alt) or edit the page in WordPress."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1007
+#: includes/abilities/class-seo-write-abilities.php:1009
 msgid "The page was edited after you read it. Read it again with get-page-content and redo the change on the current content."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1016
+#: includes/abilities/class-seo-write-abilities.php:1018
 msgid "The new content is empty."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1019
+#: includes/abilities/class-seo-write-abilities.php:1021
 msgid "This page uses the block editor: send its content with the block markup (<!-- wp:... -->) so the blocks are kept."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1056
+#: includes/abilities/class-seo-write-abilities.php:1058
 msgid "The content is already the same."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1056
+#: includes/abilities/class-seo-write-abilities.php:1058
 msgid "Replaced the page content."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1068
+#: includes/abilities/class-seo-write-abilities.php:1070
 msgid "Only administrators can change search engine visibility."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1107
+#: includes/abilities/class-seo-write-abilities.php:1109
 msgid "Give old_url or old_anchor to say which link to change."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1110
+#: includes/abilities/class-seo-write-abilities.php:1112
 msgid "Give new_url and/or new_anchor."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1114
+#: includes/abilities/class-seo-write-abilities.php:1116
 msgid "The new link address is not a valid URL."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1130
+#: includes/abilities/class-seo-write-abilities.php:1132
 msgid "Could not find a matching link to update."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1148
+#: includes/abilities/class-seo-write-abilities.php:1150
 msgid "The link already has that address and text."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1193
+#: includes/abilities/class-seo-write-abilities.php:1195
 msgid "Give the image src and the alt text."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1198
+#: includes/abilities/class-seo-write-abilities.php:1200
 msgid "This page is built with a page builder, so its images are not in the post content. Set the alt text in the builder instead."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1232
+#: includes/abilities/class-seo-write-abilities.php:1234
 msgid "That image already has this alt text."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1233
+#: includes/abilities/class-seo-write-abilities.php:1235
 msgid "No image with that src is written in this page's content. It may come from the theme or a block that builds its own markup; see page-images."
 msgstr ""
 
-#: includes/abilities/class-seo-write-abilities.php:1256
+#: includes/abilities/class-seo-write-abilities.php:1258
 msgid "Only administrators can change Titles & meta."
 msgstr ""
 
@@ -1008,15 +1008,15 @@ msgstr ""
 msgid "Not a BYOK provider."
 msgstr ""
 
-#: includes/ai/providers/class-anthropic-provider.php:69
+#: includes/ai/providers/class-anthropic-provider.php:82
 msgid "Anthropic: empty response."
 msgstr ""
 
-#: includes/ai/providers/class-anthropic-provider.php:87
+#: includes/ai/providers/class-anthropic-provider.php:100
 msgid "Invalid API key format. Anthropic API keys start with \"sk-ant-\"."
 msgstr ""
 
-#: includes/ai/providers/class-deepseek-provider.php:71
+#: includes/ai/providers/class-deepseek-provider.php:72
 msgid "DeepSeek: empty response."
 msgstr ""
 
@@ -1062,34 +1062,34 @@ msgstr ""
 msgid "Digispot did not accept this key. Create a new one in Digispot → Chrome extension & WordPress."
 msgstr ""
 
-#: includes/ai/providers/class-gemini-provider.php:84
+#: includes/ai/providers/class-gemini-provider.php:96
 msgid "Gemini: empty response."
 msgstr ""
 
 #. translators: %s: error message from the provider
-#: includes/ai/providers/class-gemini-provider.php:119
+#: includes/ai/providers/class-gemini-provider.php:131
 #, php-format
 msgid "Gemini key rejected: %s"
 msgstr ""
 
 #. translators: 1: why the response stopped, 2: optional hint sentence
-#: includes/ai/providers/class-openai-provider.php:79
+#: includes/ai/providers/class-openai-provider.php:93
 #, php-format
 msgid "OpenAI response incomplete: %1$s.%2$s"
 msgstr ""
 
-#: includes/ai/providers/class-openai-provider.php:91
+#: includes/ai/providers/class-openai-provider.php:105
 msgid "OpenAI: empty response."
 msgstr ""
 
 #. translators: %s: HTTP status code
-#: includes/ai/providers/class-openai-provider.php:112
+#: includes/ai/providers/class-openai-provider.php:126
 #, php-format
 msgid "HTTP %s"
 msgstr ""
 
 #. translators: %s: error message from the provider
-#: includes/ai/providers/class-openai-provider.php:113
+#: includes/ai/providers/class-openai-provider.php:127
 #, php-format
 msgid "OpenAI key rejected: %s"
 msgstr ""
@@ -1326,7 +1326,7 @@ msgstr ""
 #: includes/audit/checkers/content/class-checker-external-links.php:37
 #: includes/audit/checkers/content/class-checker-images.php:46
 #: includes/audit/checkers/content/class-checker-internal-links.php:53
-#: includes/class-digispot-ai.php:4431
+#: includes/class-digispot-ai.php:4432
 #: includes/page-schema/api-callbacks.php:211
 #: includes/page-schema/api-callbacks.php:267
 #: includes/page-schema/api-callbacks.php:608
@@ -4418,8 +4418,8 @@ msgid "Add a permanent redirect at the hosting/DNS level from each of these to %
 msgstr ""
 
 #: includes/audit/class-audit-packs-endpoint.php:156
-#: includes/class-digispot-ai.php:5136
-#: includes/class-digispot-ai.php:5165
+#: includes/class-digispot-ai.php:5137
+#: includes/class-digispot-ai.php:5166
 msgid "You must be logged in to access this endpoint."
 msgstr ""
 
@@ -4428,7 +4428,7 @@ msgid "You don't have permission to manage audit settings."
 msgstr ""
 
 #: includes/audit/class-audit-packs-endpoint.php:238
-#: includes/class-digispot-ai.php:5249
+#: includes/class-digispot-ai.php:5250
 msgid "Unknown audit pack."
 msgstr ""
 
@@ -4515,8 +4515,8 @@ msgid "Outbound requests are disabled during a live-score preview."
 msgstr ""
 
 #: includes/audit/class-seo-async-handler.php:1039
-#: includes/class-digispot-ai.php:5525
-#: includes/class-digispot-ai.php:6153
+#: includes/class-digispot-ai.php:5526
+#: includes/class-digispot-ai.php:6154
 msgid "Invalid post ID"
 msgstr ""
 
@@ -4565,7 +4565,7 @@ msgid "Checks titles, meta descriptions, canonical URLs, robots tags and focus k
 msgstr ""
 
 #: includes/audit/packs.php:61
-#: includes/class-digispot-ai.php:1457
+#: includes/class-digispot-ai.php:1458
 #: includes/class-seo-metabox.php:465
 #: admin/assets/audit-packs-CmCLyKLe.js:1
 #: admin/assets/SeoPanelCore-yD6cHb0l.js:1
@@ -4623,7 +4623,7 @@ msgid "Checks Open Graph and Twitter Card tags and share images, so links look r
 msgstr ""
 
 #: includes/audit/packs.php:116
-#: includes/class-digispot-ai.php:1455
+#: includes/class-digispot-ai.php:1456
 #: admin/assets/audit-packs-CmCLyKLe.js:1
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7465
@@ -4768,32 +4768,32 @@ msgstr ""
 msgid "Table name exceeds 64 character limit"
 msgstr ""
 
-#: includes/class-digispot-ai.php:1453
+#: includes/class-digispot-ai.php:1454
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7271
 msgid "Dashboard"
 msgstr ""
 
-#: includes/class-digispot-ai.php:1456
+#: includes/class-digispot-ai.php:1457
 #: admin/js/digispot-ai-app.js:7262
 msgid "AI SEO"
 msgstr ""
 
-#: includes/class-digispot-ai.php:1458
+#: includes/class-digispot-ai.php:1459
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7271
 #: admin/js/digispot-ai-app.js:7392
 msgid "Technical SEO"
 msgstr ""
 
-#: includes/class-digispot-ai.php:1460
+#: includes/class-digispot-ai.php:1461
 #: includes/core/modules.php:181
 #: admin/js/digispot-ai-app.js:7262
 #: admin/js/digispot-ai-app.js:7494
 msgid "AI Agent (MCP)"
 msgstr ""
 
-#: includes/class-digispot-ai.php:1461
+#: includes/class-digispot-ai.php:1462
 #: admin/js/digispot-ai-app.js:7262
 #: includes/blocks/breadcrumbs/index.js:27
 #: includes/blocks/faq/index.js:42
@@ -4806,294 +4806,294 @@ msgstr ""
 msgid "Settings"
 msgstr ""
 
-#: includes/class-digispot-ai.php:2700
+#: includes/class-digispot-ai.php:2701
 msgid "Page not found or not accessible"
 msgstr ""
 
-#: includes/class-digispot-ai.php:2769
-#: includes/class-digispot-ai.php:2904
+#: includes/class-digispot-ai.php:2770
+#: includes/class-digispot-ai.php:2905
 msgid "You do not have permission to edit this post"
 msgstr ""
 
-#: includes/class-digispot-ai.php:2895
+#: includes/class-digispot-ai.php:2896
 msgid "Required parameters are missing"
 msgstr ""
 
-#: includes/class-digispot-ai.php:3065
+#: includes/class-digispot-ai.php:3066
 msgid "Site-level and page-level schemas cannot be identical. Please make them different or leave one empty."
 msgstr ""
 
-#: includes/class-digispot-ai.php:3078
+#: includes/class-digispot-ai.php:3079
 msgid "You do not have permission to update site-level schema markup."
 msgstr ""
 
-#: includes/class-digispot-ai.php:3304
+#: includes/class-digispot-ai.php:3305
 msgid "Request body must be a JSON FixPlan"
 msgstr ""
 
-#: includes/class-digispot-ai.php:3344
+#: includes/class-digispot-ai.php:3345
 msgid "Body must include a fixes array"
 msgstr ""
 
-#: includes/class-digispot-ai.php:3375
+#: includes/class-digispot-ai.php:3376
 msgid "No applicable fixes in request"
 msgstr ""
 
-#: includes/class-digispot-ai.php:3490
+#: includes/class-digispot-ai.php:3491
 msgid "Body must include a non-empty updates[] array"
 msgstr ""
 
 #. translators: %d: media library attachment ID
-#: includes/class-digispot-ai.php:3506
+#: includes/class-digispot-ai.php:3507
 #, php-format
 msgid "You cannot edit attachment %d."
 msgstr ""
 
-#: includes/class-digispot-ai.php:3911
+#: includes/class-digispot-ai.php:3912
 msgid "Invalid plugin specified"
 msgstr ""
 
 #. translators: 1: migrated, 2: plugin
-#: includes/class-digispot-ai.php:4007
+#: includes/class-digispot-ai.php:4008
 #, php-format
 msgid "Successfully migrated %1$s posts from %2$s"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4043
-#: includes/class-digispot-ai.php:4092
+#: includes/class-digispot-ai.php:4044
+#: includes/class-digispot-ai.php:4093
 msgid "old_url is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4158
+#: includes/class-digispot-ai.php:4159
 #: admin/js/digispot-ai-app.js:7366
 msgid "Failed to delete redirect"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4163
+#: includes/class-digispot-ai.php:4164
 msgid "Redirect deleted successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4251
+#: includes/class-digispot-ai.php:4252
 msgid "404 log entry not found"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4254
+#: includes/class-digispot-ai.php:4255
 msgid "new_url is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4282
+#: includes/class-digispot-ai.php:4283
 msgid "Sitemap module is disabled."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4311
+#: includes/class-digispot-ai.php:4312
 #: admin/js/digispot-ai-app.js:7366
 msgid "Sitemap regenerated successfully."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4363
+#: includes/class-digispot-ai.php:4364
 msgid "Provide one or more urls to submit"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4409
+#: includes/class-digispot-ai.php:4410
 msgid "Provide CSV content to import"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4452
+#: includes/class-digispot-ai.php:4453
 msgid "Invalid payload"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4766
+#: includes/class-digispot-ai.php:4767
 msgid "Invalid data provided"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4841
+#: includes/class-digispot-ai.php:4842
 msgid "Site settings saved successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4845
+#: includes/class-digispot-ai.php:4846
 #: admin/js/digispot-ai-app.js:7472
 msgid "Failed to save site settings"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4855
-#: includes/class-digispot-ai.php:4872
-#: includes/class-digispot-ai.php:4892
-#: includes/class-digispot-ai.php:4925
-#: includes/class-digispot-ai.php:4991
+#: includes/class-digispot-ai.php:4856
+#: includes/class-digispot-ai.php:4873
+#: includes/class-digispot-ai.php:4893
+#: includes/class-digispot-ai.php:4926
+#: includes/class-digispot-ai.php:4992
 msgid "Robots manager not initialized"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4898
-#: includes/class-digispot-ai.php:5041
+#: includes/class-digispot-ai.php:4899
+#: includes/class-digispot-ai.php:5042
 msgid "Invalid configuration data provided"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4910
+#: includes/class-digispot-ai.php:4911
 msgid "Robots configuration saved successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4913
+#: includes/class-digispot-ai.php:4914
 msgid "Failed to save robots configuration"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4935
+#: includes/class-digispot-ai.php:4936
 msgid "No physical robots.txt file. WordPress is serving the virtual robots.txt."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4944
+#: includes/class-digispot-ai.php:4945
 msgid "Physical robots.txt exists but is not writable. Remove it or make it writable so the plugin can update it."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4950
+#: includes/class-digispot-ai.php:4951
 msgid "Not writable"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4972
+#: includes/class-digispot-ai.php:4973
 msgid "Physical robots.txt updated from the plugin configuration."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4973
+#: includes/class-digispot-ai.php:4974
 msgid "Failed to write physical robots.txt."
 msgstr ""
 
-#: includes/class-digispot-ai.php:4979
+#: includes/class-digispot-ai.php:4980
 #: admin/js/digispot-ai-app.js:7366
 msgid "Updated"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4979
+#: includes/class-digispot-ai.php:4980
 msgid "Write failed"
 msgstr ""
 
-#: includes/class-digispot-ai.php:4998
+#: includes/class-digispot-ai.php:4999
 msgid "Failed to reset robots configuration"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5007
+#: includes/class-digispot-ai.php:5008
 msgid "Robots configuration reset to defaults"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5085
+#: includes/class-digispot-ai.php:5086
 msgid "LLMs.txt settings saved successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5088
+#: includes/class-digispot-ai.php:5089
 msgid "Failed to save llms.txt settings"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5100
+#: includes/class-digispot-ai.php:5101
 msgid "LLMs.txt is not enabled"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5122
+#: includes/class-digispot-ai.php:5123
 msgid "LLMs.txt cache cleared"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5146
+#: includes/class-digispot-ai.php:5147
 msgid "Sorry, you do not have permission to access this endpoint."
 msgstr ""
 
-#: includes/class-digispot-ai.php:5174
+#: includes/class-digispot-ai.php:5175
 msgid "Sorry, you need administrator privileges to access this endpoint."
 msgstr ""
 
-#: includes/class-digispot-ai.php:5192
+#: includes/class-digispot-ai.php:5193
 msgid "Post does not exist"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5206
+#: includes/class-digispot-ai.php:5207
 msgid "No SEO analysis found for this post"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5265
+#: includes/class-digispot-ai.php:5266
 msgid "SEO analysis table does not exist. Please reactivate the plugin."
 msgstr ""
 
-#: includes/class-digispot-ai.php:5542
+#: includes/class-digispot-ai.php:5543
 msgid "SEO analysis queued successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5574
+#: includes/class-digispot-ai.php:5575
 msgid "Site-wide SEO audit triggered successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5678
+#: includes/class-digispot-ai.php:5679
 msgid "checker_id parameter is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:5948
+#: includes/class-digispot-ai.php:5949
 msgid "Run not found"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6011
+#: includes/class-digispot-ai.php:6012
 msgid "Failed to mark issue as fixed"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6030
+#: includes/class-digispot-ai.php:6031
 msgid "Issue marked as fixed"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6065
+#: includes/class-digispot-ai.php:6066
 msgid "Failed to ignore issue"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6084
+#: includes/class-digispot-ai.php:6085
 msgid "Issue ignored"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6149
+#: includes/class-digispot-ai.php:6150
 msgid "post_id and field are required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6158
+#: includes/class-digispot-ai.php:6159
 msgid "You are not allowed to edit this post."
 msgstr ""
 
-#: includes/class-digispot-ai.php:6220
+#: includes/class-digispot-ai.php:6221
 msgid "Missing required parameters"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6232
+#: includes/class-digispot-ai.php:6233
 msgid "Connected successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6306
+#: includes/class-digispot-ai.php:6307
 #: includes/google-oauth.php:295
 #: includes/google-oauth.php:363
 msgid "Unknown Google service"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6314
+#: includes/class-digispot-ai.php:6315
 msgid "Disconnected successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6370
+#: includes/class-digispot-ai.php:6371
 msgid "Property URL is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6397
-#: includes/class-digispot-ai.php:6476
+#: includes/class-digispot-ai.php:6398
+#: includes/class-digispot-ai.php:6477
 msgid "Property saved successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6449
+#: includes/class-digispot-ai.php:6450
 msgid "Property ID is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6506
+#: includes/class-digispot-ai.php:6507
 msgid "Account name is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6532
-#: includes/class-digispot-ai.php:6556
+#: includes/class-digispot-ai.php:6533
+#: includes/class-digispot-ai.php:6557
 msgid "Location name is required"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6564
+#: includes/class-digispot-ai.php:6565
 msgid "Location saved successfully"
 msgstr ""
 
-#: includes/class-digispot-ai.php:6614
+#: includes/class-digispot-ai.php:6615
 #: includes/crawl-log/init.php:87
 msgid "Every Minute"
 msgstr ""
@@ -7504,6 +7504,7 @@ msgstr ""
 
 #: includes/list-table/class-bulk-editor.php:1855
 #: includes/list-table/class-bulk-editor.php:1915
+#: includes/mcp/class-mcp-oauth.php:479
 #: admin/js/digispot-ai-app.js:7269
 #: admin/js/digispot-ai-app.js:7271
 #: admin/js/digispot-ai-app.js:7366
@@ -8825,6 +8826,10 @@ msgstr ""
 msgid "Approved by %s"
 msgstr ""
 
+#: includes/mcp/class-agent-guard.php:344
+msgid "This app was approved to read only. To let it make SEO changes, connect it again and choose “Read and SEO changes”."
+msgstr ""
+
 #: includes/mcp/class-agent-guard.php:349
 msgid "This page is protected: AI agents cannot change it. The site owner can edit it directly."
 msgstr ""
@@ -8925,67 +8930,228 @@ msgstr ""
 msgid "Review agents, approvals and activity:"
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:191
+#. translators: 1: site name, 2: time left, e.g. "1 day"
+#: includes/mcp/class-mcp-access.php:168
+#, php-format
+msgid "[%1$s] AI agent access switches off in %2$s"
+msgstr ""
+
+#. translators: 1: time left, 2: site name, 3: admin link
+#: includes/mcp/class-mcp-access.php:171
+#, php-format
+msgid ""
+"AI agent access on %2$s switches itself off in %1$s. After that, connected AI apps and scheduled agents get \"access is off\" until you turn it on again.\n"
+"\n"
+"Keep it on (for a set time or until you turn it off):\n"
+"%3$s"
+msgstr ""
+
+#: includes/mcp/class-mcp-access.php:240
 msgid "The site owner is not sharing this data with AI agents."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:197
+#: includes/mcp/class-mcp-access.php:246
 msgid "AI agent access is turned off on this site. An administrator can turn it on for a limited time in Digispot AI → AI Agent (MCP)."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:285
+#: includes/mcp/class-mcp-access.php:334
 msgid "SEO audits, fixes, keywords and site data from the Digispot AI plugin."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:442
-#: includes/mcp/class-mcp-access.php:473
+#: includes/mcp/class-mcp-access.php:494
+#: includes/mcp/class-mcp-access.php:524
 msgid "This AI agent account can change the site only through its MCP tools, where the site owner's guardrails apply."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:792
+#: includes/mcp/class-mcp-access.php:838
 msgid "Application passwords are turned off on this site (often by a security plugin or because the site is not on HTTPS). Turn them on, then try again."
 msgstr ""
 
 #. translators: %s: agent name, e.g. Claude
-#: includes/mcp/class-mcp-access.php:829
+#: includes/mcp/class-mcp-access.php:876
 #, php-format
 msgid "%s (AI agent)"
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:855
+#: includes/mcp/class-mcp-access.php:911
 msgid "That user is not an AI agent account."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:931
+#: includes/mcp/class-mcp-access.php:987
 msgid "You cannot delete the account you are signed in with."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:939
+#: includes/mcp/class-mcp-access.php:995
 #: admin/js/digispot-ai-app.js:7491
 msgid "The account could not be deleted."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:945
+#: includes/mcp/class-mcp-access.php:1001
 msgid "Choose SEO editor or Administrator."
 msgstr ""
 
-#: includes/mcp/class-mcp-access.php:952
+#: includes/mcp/class-mcp-access.php:1008
 msgid "You cannot change your own access here."
 msgstr ""
 
-#: includes/mcp/init.php:215
+#: includes/mcp/class-mcp-access.php:1109
+#: admin/js/digispot-ai-app.js:7491
+msgid "Automation"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth-store.php:285
+msgid "The site could not save the token, so it was not created. Try again; if it keeps failing, the database may be full or read-only."
+msgstr ""
+
+#. translators: %s: site name
+#: includes/mcp/class-mcp-oauth.php:166
+#, php-format
+msgid "Digispot AI SEO — %s"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:308
+msgid "AI app"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:411
+#: includes/mcp/class-mcp-oauth.php:412
+#: includes/mcp/class-mcp-oauth.php:485
+#: includes/mcp/class-mcp-oauth.php:495
+#: includes/mcp/class-mcp-oauth.php:504
+#: includes/mcp/class-mcp-oauth.php:510
+msgid "Connect an AI app"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:425
+msgid "This connection request is not valid"
+msgstr ""
+
+#. translators: 1: app name, 2: site name
+#: includes/mcp/class-mcp-oauth.php:434
+#, php-format
+msgid "Allow %1$s to use Digispot AI on %2$s?"
+msgstr ""
+
+#. translators: %s: host the app returns to, e.g. claude.ai
+#: includes/mcp/class-mcp-oauth.php:435
+#, php-format
+msgid "After you allow it, you return to %s. The app works only through Digispot’s AI agent tools, under your guardrails: approvals, limits, protected pages and the activity log."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:439
+msgid "This app signs in through a local address on your computer (localhost). Allow it only if you started this connection yourself just now, in an app you trust."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:448
+msgid "Runs as"
+msgstr ""
+
+#. translators: %s: app name
+#: includes/mcp/class-mcp-oauth.php:449
+#, php-format
+msgid "A new agent account for %s"
+msgstr ""
+
+#. translators: %s: agent account name
+#: includes/mcp/class-mcp-oauth.php:454
+#, php-format
+msgid "%s (used by this app before)"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:459
+#: admin/js/digispot-ai-app.js:7492
+msgid "It may"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:460
+#: admin/js/digispot-ai-app.js:7492
+msgid "Read your SEO data"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:461
+msgid "Read and make SEO changes (each change follows your approval and undo rules)"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:463
+msgid "SEO changes are not shared with agents right now. Turn them on under AI Agent (MCP) → Permissions when you want this app to use them."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:466
+msgid "For"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:467
+#: admin/js/digispot-ai-app.js:7491
+msgid "1 day"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:468
+#: admin/js/digispot-ai-app.js:7491
+msgid "30 days"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:469
+#: admin/js/digispot-ai-app.js:7491
+msgid "Until I revoke it"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:470
+msgid "You can revoke it any time under AI Agent (MCP) → Activity."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:473
+msgid "Agent access"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:474
+msgid "Turn AI agent access on until I turn it off"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:475
+msgid "Agent access is off right now, so the app could connect but every request would be refused. You can turn it off any time under AI Agent (MCP)."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:478
+msgid "Allow"
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:485
+msgid "Only an administrator can connect AI apps. Ask an administrator to approve this app."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:510
+msgid "Choose an AI agent account."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:559
+msgid "This sign-in is not valid any more. Reconnect the app to this site."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:650
+msgid "The site could not read this app’s details from its address (it timed out or answered with an error). Try connecting again in a moment."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:651
+msgid "This app is not registered with the site. Start the connection again from the app."
+msgstr ""
+
+#: includes/mcp/class-mcp-oauth.php:655
+msgid "The app’s return address does not match its registration."
+msgstr ""
+
+#: includes/mcp/init.php:220
 msgid "That application password could not be revoked. It may already be gone."
 msgstr ""
 
-#: includes/mcp/init.php:271
+#: includes/mcp/init.php:276
 msgid "Unknown agent."
 msgstr ""
 
-#: includes/mcp/init.php:344
+#: includes/mcp/init.php:373
 msgid "AI agent access and guardrails can be changed only from Digispot AI → AI Agent (MCP) in wp-admin, not with an application password."
 msgstr ""
 
-#: includes/mcp/init.php:560
+#: includes/mcp/init.php:599
 msgid "Choose how long to allow access."
 msgstr ""
 
@@ -9168,6 +9334,7 @@ msgstr ""
 #: includes/page-schema/class-schema-types.php:52
 #: admin/js/digispot-ai-app.js:7366
 #: admin/js/digispot-ai-app.js:7472
+#: admin/js/digispot-ai-app.js:7492
 #: includes/blocks/location-details/index.js:49
 msgid "Name"
 msgstr ""
@@ -9455,6 +9622,7 @@ msgid "Person"
 msgstr ""
 
 #: includes/page-schema/class-schema-types.php:205
+#: admin/js/digispot-ai-app.js:7492
 msgid "Works for"
 msgstr ""
 
@@ -15303,6 +15471,7 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7366
 #: admin/js/digispot-ai-app.js:7477
+#: admin/js/digispot-ai-app.js:7492
 msgid "Creating…"
 msgstr ""
 
@@ -24609,7 +24778,7 @@ msgstr ""
 #: admin/js/digispot-ai-app.js:7479
 #: admin/js/digispot-ai-app.js:7481
 #: admin/js/digispot-ai-app.js:7483
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Something went wrong."
 msgstr ""
 
@@ -27713,6 +27882,10 @@ msgid "Open on a larger screen for the map."
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
+msgid "Until I turn it off"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
 #, js-format
 msgid "%d day"
 msgid_plural "%d days"
@@ -27753,7 +27926,7 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
 #, js-format
-msgid "Switches itself off in %1$s (at %2$s). Turned on by %3$s."
+msgid "On until you turn it off. Turned on by %s. Your guardrails and the activity log still apply to every call."
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
@@ -27761,7 +27934,12 @@ msgid "an administrator"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
-msgid "Connected AI agents cannot read anything until you allow access. Access is always time-limited and switches itself off."
+#, js-format
+msgid "Switches itself off in %1$s (at %2$s). Turned on by %3$s."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Connected AI agents cannot read anything until you allow access. Allow it for a set time, or until you turn it off for scheduled agents and connected apps."
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
@@ -27781,7 +27959,76 @@ msgid "While off, block every MCP tool on this site, including other plugins’ 
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
+msgid "The site took too long to answer. Check your connection and try again; nothing was created if this keeps happening."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Could not reach the site. Check your connection and try again."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
 msgid "Could not revoke."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+#, js-format
+msgid "as %s"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "API token"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Signed in"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Read + SEO changes"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Read only"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "An API token you created on the Connect tab. Revoking it stops every app that uses it at once."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "An app you approved through its sign-in page. Revoking it signs the app out; it can only reconnect if you approve it again."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+#, js-format
+msgid "until %s"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "until you revoke it"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+#, js-format
+msgid "approved %s"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+#: admin/js/digispot-ai-app.js:7494
+#, js-format
+msgid "last used %s"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "not used yet"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Click again to revoke"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Revoke"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
@@ -27790,11 +28037,6 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
 msgid "Signed-in session"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7483
-#, js-format
-msgid "as %s"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
@@ -27848,14 +28090,6 @@ msgid "Resume"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
-msgid "Click again to revoke"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7483
-msgid "Revoke"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7483
 msgid "Connected agents & activity"
 msgstr ""
 
@@ -27869,6 +28103,14 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
 msgid "Create a dedicated agent account"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Connected apps"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7483
+msgid "Apps connected with one-URL sign-in or an API token. They appear here as soon as they are approved or created; their calls show under Agents and Recent calls."
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7483
@@ -28295,10 +28537,12 @@ msgid "Allow %s"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Read-only"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Can make changes"
 msgstr ""
 
@@ -28370,208 +28614,332 @@ msgid "New account"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7491
-msgid "Which of my pages are close to page 1 on Google, and what should I change on each to move them up?"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Which pages are losing search clicks, and what does the audit say is wrong with them?"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "What are the most important SEO issues on my site right now, and which pages have them?"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Using Site Graph, which clusters have no pillar page, and which page should be the pillar for each?"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "List orphan pages that get search clicks and suggest an internal link for each."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Which pages get the most traffic but have a weak SEO score?"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Which of my pages have a title or focus keyword that misses a higher-volume search phrase? Suggest a better one for each."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Rewrite the meta title and description of my five near-page-1 pages to win more clicks, keeping the queries they already rank for. Preview first, then apply."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Find images without alt text on my top pages and add a short, accurate alt text to each."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Google needs reconnecting: agents get the data synced so far."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
-msgid "Not connected yet: connect Google under Performance to fill this."
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7491
 msgid "Download config"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7491
-msgid "Can change your site"
+msgid "Select and copy"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7491
+msgid "Your browser blocked copying. Select the text above and copy it yourself (Ctrl+C or Cmd+C)."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "The site did not return a token. Try again."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "Could not create the token."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "Token created. Copy it now: it is shown only once and cannot be read back."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "Copy the API token"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "Header to send"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7491
+msgid "Send this header with every request to the URL below. It works only on this site’s Digispot AI agent endpoint, not on the rest of WordPress."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Copy the URL and header"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "OpenAI API (Responses / Agents SDK) tool"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Add this to the tools of your request. OpenAI calls your site from its servers, so the site must be public and on HTTPS. require_approval \"always\" makes your app confirm each call; change it if you want."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Copy the OpenAI tool"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Check it from a terminal"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "A working token answers with the server name. 401 means the token is wrong or revoked; 403 with “access is off” means agent access is turned off above."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Copy the check command"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Done, hide the token"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "For apps that cannot open a browser to sign in: the OpenAI API, n8n, Zapier, scripts and CI. The token runs as an AI agent account, so your guardrails, approvals and activity log apply."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Shown in the activity log and under Connected apps. Using the same name again reuses its agent account."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Read only: SEO data and audits. Read and SEO changes: also titles, descriptions, links, redirects and the like, each one following your approval mode, limits and protected pages, and each one can be undone."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Read and make SEO changes"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "After this the token stops working by itself. You can revoke it earlier under Activity → Connected apps."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Create API token"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Which of my pages are close to page 1 on Google, and what should I change on each to move them up?"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Which pages are losing search clicks, and what does the audit say is wrong with them?"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "What are the most important SEO issues on my site right now, and which pages have them?"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Using Site Graph, which clusters have no pillar page, and which page should be the pillar for each?"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "List orphan pages that get search clicks and suggest an internal link for each."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Which pages get the most traffic but have a weak SEO score?"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Which of my pages have a title or focus keyword that misses a higher-volume search phrase? Suggest a better one for each."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Rewrite the meta title and description of my five near-page-1 pages to win more clicks, keeping the queries they already rank for. Preview first, then apply."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Find images without alt text on my top pages and add a short, accurate alt text to each."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Google needs reconnecting: agents get the data synced so far."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Not connected yet: connect Google under Performance to fill this."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Can change your site"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
 #, js-format
 msgid "Share %s with AI agents"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 #, js-format
 msgid "%d tool"
 msgid_plural "%d tools"
 msgstr[0] ""
 msgstr[1] ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "MCP Adapter on WordPress.org"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Update WordPress first: MCP Adapter needs WordPress 6.9 or newer and cannot be installed before that."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "The MCP Adapter plugin is installed but not active."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Activate MCP Adapter"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Ask an administrator to activate MCP Adapter in Plugins."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "MCP Adapter is active but could not start. This copy was installed from the GitHub source code, which does not include the files it needs. Reinstall it from WordPress.org:"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "In Plugins, deactivate and delete MCP Adapter"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "In Plugins, deactivate and delete MCP Adapter."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Install MCP Adapter from WordPress.org"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Click \"Activate Plugin\" on the screen that follows."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Agents connect through MCP Adapter, the free official plugin by WordPress.org."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Install MCP Adapter"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Installing plugins needs an administrator who can install plugins."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "This page checks again when you come back to it."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 #, js-format
 msgid "WordPress 6.9 or newer with the Abilities API (you have %s)"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Your guardrails apply to every Digispot tool. To pause or block other plugins’ tools too, update to WordPress 7.1 or newer."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Update WordPress to connect AI agents"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Ask an administrator to update WordPress to connect AI agents."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "MCP Adapter plugin active"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Application Passwords available"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Allowed by local testing mode, only while this site runs on a local address. It never applies on a live domain."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Turn off"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "WordPress turns them off on plain-http sites. To try agents on this local copy before going live, allow them here (local addresses only)."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Allow for local testing"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "They need HTTPS, or a security plugin may have turned them off."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Your server strips the Authorization header"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Authorization header reaches WordPress"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Agents cannot log in until it is passed through. On Apache add to .htaccess: SetEnvIf Authorization \"(.*)\" HTTP_AUTHORIZATION=$1 — or ask your host."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Could not test it from here."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Site uses HTTPS"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Site is on plain HTTP"
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Fine for a local site; use HTTPS on a live site."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
 msgid "Passwords would travel unencrypted. Switch the site to HTTPS first."
 msgstr ""
 
-#: admin/js/digispot-ai-app.js:7491
+#: admin/js/digispot-ai-app.js:7492
+msgid "One-URL sign-in: your site tells apps where to sign in"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "One-URL sign-in: Digispot tells apps where to sign in"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
+msgid "Your host keeps /.well-known away from WordPress, so wordpress.digispot.ai points apps to this site’s sign-in. Approvals, tokens and your data never pass through it."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7492
 #, js-format
 msgid "%d Digispot tool shared"
 msgid_plural "%d Digispot tools shared"
 msgstr[0] ""
 msgstr[1] ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "One URL (sign in)"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Claude (web or desktop): Settings → Connectors → Add custom connector, and paste the URL."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "ChatGPT: turn on developer mode for connectors in Settings, then create a connector with the URL."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Your browser opens this site: sign in as an administrator, choose what the app may do and for how long, and click Allow."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Copy the URL"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "API / automation"
+msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494
 msgid "Claude Code"
@@ -28681,6 +29049,42 @@ msgid "1. Which AI app do you use?"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494
+msgid "2. Paste this URL into your app"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Add to Cursor"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Add to VS Code"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Opens the app if it is installed on this computer and adds this site with the URL only (no password). The app then asks you to sign in here. Nothing happens if the app is not installed: paste the URL instead."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Run this in the folder you use for this site, start Claude Code, type /mcp, choose this server and Authenticate. Works with local sites too, because Claude Code connects from your computer."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "No password to copy: the app gets its own sign-in, which you can revoke any time under Activity. Each approval creates or reuses an AI agent account, so your guardrails apply."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Claude and ChatGPT connect from the internet, so they cannot reach a local site. Claude Code on this computer can, or use an API password setup."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "Claude and ChatGPT only connect to sites on HTTPS. Switch the site to HTTPS first."
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "2. Create an API token"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
 msgid "2. Choose the account it signs in with"
 msgstr ""
 
@@ -28736,6 +29140,10 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494
 msgid "Your Application Passwords"
+msgstr ""
+
+#: admin/js/digispot-ai-app.js:7494
+msgid "3. Ask your AI"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494
@@ -29087,11 +29495,6 @@ msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494
 msgid "No password"
-msgstr ""
-
-#: admin/js/digispot-ai-app.js:7494
-#, js-format
-msgid "last used %s"
 msgstr ""
 
 #: admin/js/digispot-ai-app.js:7494

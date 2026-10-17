@@ -37,6 +37,10 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		// AI agent (MCP) activity log
 		$wpdb->prefix . 'digispot_agent_activity',
 		$wpdb->prefix . 'digispot_agent_approvals',
+		// AI agent OAuth sign-in (registered apps, grants)
+		$wpdb->prefix . 'digispot_oauth_clients',
+		$wpdb->prefix . 'digispot_oauth_grants',
+		$wpdb->prefix . 'digispot_oauth_tokens',
 		// SEO Audit Module
 		$wpdb->prefix . 'digispot_seo_runs',
 		$wpdb->prefix . 'digispot_seo_analysis',
@@ -130,7 +134,7 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 	// Site health is operational/derived state (like the seo_* tables above),
 	// not user-authored content — always cleared, and digispot_site_alerts
 	// stores recipient email addresses, which never survive an uninstall.
-	foreach ( array( 'digispot_site_audit', 'digispot_site_audit_history', 'digispot_site_audit_ack', 'digispot_site_alerts', 'digispot_crawl_cleanup_counts', 'digispot_crawl_ip_ranges', 'digispot_crawl_db_version', 'digispot_category_base_conflicts', 'digispot_category_base_too_many', 'digispot_html_sitemap_ver', 'digispot_incidents_last_modified', 'digispot_incidents_last_fetch', 'digispot_incident_impact_ver', 'digispot_graph', 'digispot_mcp_access', 'digispot_agent_activity_db', 'digispot_agent_guard', 'digispot_agent_approvals_db', 'digispot_fix_log_db', 'digispot_migration_sessions', 'digispot_content_facts_version', 'digispot_link_rules_ver', 'digispot_report_email', 'digispot_link_health', 'digispot_link_health_db', 'digispot_link_health_backfill', 'digispot_analytics_tag', 'digispot_video_backfill' ) as $option ) {
+	foreach ( array( 'digispot_site_audit', 'digispot_site_audit_history', 'digispot_site_audit_ack', 'digispot_site_alerts', 'digispot_crawl_cleanup_counts', 'digispot_crawl_ip_ranges', 'digispot_crawl_db_version', 'digispot_category_base_conflicts', 'digispot_category_base_too_many', 'digispot_html_sitemap_ver', 'digispot_incidents_last_modified', 'digispot_incidents_last_fetch', 'digispot_incident_impact_ver', 'digispot_graph', 'digispot_mcp_access', 'digispot_agent_activity_db', 'digispot_agent_guard', 'digispot_agent_approvals_db', 'digispot_oauth_db','digispot_fix_log_db', 'digispot_migration_sessions', 'digispot_content_facts_version', 'digispot_link_rules_ver', 'digispot_report_email', 'digispot_link_health', 'digispot_link_health_db', 'digispot_link_health_backfill', 'digispot_analytics_tag', 'digispot_video_backfill' ) as $option ) {
 		delete_option( $option );
 	}
 	// Cached HTML sitemap markup (rebuilt on demand).
@@ -218,6 +222,7 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		'digispot_indexnow_submit',
 		'digispot_llms_txt_rebuild',
 		'digispot_psi_retry',
+		'digispot_mcp_access_reminder',
 	);
 
 	foreach ( $cron_jobs as $job ) {

@@ -18,17 +18,18 @@ class Digispot_DeepSeek_Provider extends Digispot_AI_Provider_Base {
     public function label(): string { return 'DeepSeek'; }
     public function context_window(): int { return 128000; }
 
-    /** V4 Flash (cost/speed tier) over V4 Pro (premium reasoning). */
-    public function default_model(): string { return 'deepseek-v4-flash'; }
+    /** Flash (cost/speed tier) over V4 Pro (premium reasoning). */
+    public function default_model(): string { return 'deepseek-flash'; }
 
     public function models(): array {
-        // Current V4 lineup (1M context, 384k max output). Thinking is a
-        // per-request toggle on both ids, not a separate model.
-        // deepseek-chat / deepseek-reasoner retired 2026-07-24; a stored id that
-        // is no longer listed falls back to default_model() in resolve_model().
+        // Same lineup as the extension (1M context, 384k max output). Thinking
+        // is a per-request toggle on both ids, not a separate model.
+        // deepseek-chat / deepseek-reasoner retired 2026-07-24 and the legacy
+        // deepseek-v4-flash alias is dropped; any stored id that is no longer
+        // listed falls back to default_model() in resolve_model().
         return array(
-            array( 'id' => 'deepseek-v4-flash', 'name' => 'DeepSeek V4 Flash', 'max_tokens' => 384000, 'default_tokens' => 307200 ),
-            array( 'id' => 'deepseek-v4-pro',   'name' => 'DeepSeek V4 Pro',   'max_tokens' => 384000, 'default_tokens' => 307200 ),
+            array( 'id' => 'deepseek-flash',  'name' => 'DeepSeek V4.1 Flash', 'max_tokens' => 384000, 'default_tokens' => 307200 ),
+            array( 'id' => 'deepseek-v4-pro', 'name' => 'DeepSeek V4 Pro',     'max_tokens' => 384000, 'default_tokens' => 307200 ),
         );
     }
 
@@ -46,7 +47,7 @@ class Digispot_DeepSeek_Provider extends Digispot_AI_Provider_Base {
         if ( isset( $request['temperature'] ) ) {
             $body['temperature'] = (float) $request['temperature'];
         }
-        if ( 0 === strpos( $model, 'deepseek-v4' ) ) {
+        if ( 'deepseek-flash' === $model || 0 === strpos( $model, 'deepseek-v4' ) ) {
             // Reasoning is on by default for V4; disable for deterministic SEO
             // output (cuts latency/cost, no reasoning_content in the reply).
             $body['thinking'] = array( 'type' => 'disabled' );

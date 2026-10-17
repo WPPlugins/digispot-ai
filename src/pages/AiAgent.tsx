@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
-import { AlertTriangle, Bot, Check, CheckCircle2, ChevronRight, Copy, Download, ExternalLink, Eye, History, PenLine, RefreshCw, XCircle } from 'lucide-react';
+import { AlertTriangle, Bot, CheckCircle2, ChevronRight, ExternalLink, Eye, History, PenLine, RefreshCw, XCircle } from 'lucide-react';
 import { Link, useNavigate } from 'react-router-dom';
 import { PageHeader } from '../components/ui/page-header';
 import { Card, CardContent } from '../components/ui/card';
@@ -14,6 +14,10 @@ import { ApprovalsQueue } from '../components/ai-agent/ApprovalsQueue';
 import { GuardrailsCard } from '../components/ai-agent/GuardrailsCard';
 import { ChangeHistoryList } from '../components/change-history/ChangeHistoryList';
 import { AgentAccounts } from '../components/ai-agent/AgentAccounts';
+import { CopyBlock } from '../components/ai-agent/CopyBlock';
+import { ApiTokenSetup } from '../components/ai-agent/ApiTokenSetup';
+import { InfoTooltip } from '../components/ui/info-tooltip';
+import { SERVER_NAME, basicAuth, claudeCodeCommand, claudeCodeSignInCommand, cursorInstallLink, siteServerKey, vscodeInstallLink } from '../components/ai-agent/connectConfig';
 import { getMcpStatus, probeAuthHeader, updateMcpAccess, type McpAccessChange, type McpAgentAccount, type McpAgentAccountRow, type McpStatus, type McpToolGroup } from '../api/mcpApi';
 
 /**
@@ -22,48 +26,8 @@ import { getMcpStatus, probeAuthHeader, updateMcpAccess, type McpAccessChange, t
  * copy-ready client setup, and the connected-agents / activity log.
  */
 
-type ClientId = 'code' | 'desktop' | 'cursor' | 'other';
+type ClientId = 'url' | 'api' | 'code' | 'desktop' | 'cursor';
 type CheckRow = { ok: boolean | 'warn'; label: string; hint?: React.ReactNode };
-
-const SERVER_NAME = 'digispot-wordpress';
-
-/**
- * Claude Desktop key for one site: `wp-<slug>`. The slug is host + port + install path,
- * lowercased, without a leading `www.`, non [a-z0-9] runs as single dashes. Slugs over 15
- * characters become a 10-character prefix plus a 4-character hash, so the key stays at most
- * 18 characters and `mcp__` + key + `__` + the longest tool name (33) fits Cursor's 60.
- */
-export function siteServerKey(siteUrl: string): string {
-  let site = siteUrl;
-  try {
-    const u = new URL(siteUrl);
-    // The site's identity is host + port + install path (subfolder installs share a host).
-    const path = u.pathname.replace(/\/wp-json(\/.*)?$/, '').replace(/\/index\.php$/, '');
-    site = `${u.hostname}${u.port ? `-${u.port}` : ''}${path}`;
-  } catch {
-    // Not a full URL: slug the raw value.
-  }
-  const full = site
-    .toLowerCase()
-    .replace(/^www\./, '')
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '');
-  if (!full) return 'wp-site';
-  if (full.length <= 15) return `wp-${full}`;
-  // Too long to show whole: keep a readable prefix plus a hash of the full identity,
-  // so two sites that share the prefix (example.com / example.in) never collide.
-  let h = 0x811c9dc5;
-  for (let i = 0; i < full.length; i++) h = Math.imul(h ^ full.charCodeAt(i), 0x01000193);
-  const hash = (h >>> 0).toString(36).padStart(4, '0').slice(-4);
-  return `wp-${full.slice(0, 10).replace(/-+$/, '')}-${hash}`;
-}
-
-/** Base64 of the UTF-8 bytes, as `printf '%s' … | base64` produces for the Basic header. */
-function base64Utf8(value: string): string {
-  let bin = '';
-  new TextEncoder().encode(value).forEach((b) => (bin += String.fromCharCode(b)));
-  return btoa(bin);
-}
 
 const PROMPTS_BY_GROUP: Record<string, string[]> = {
   'digispot-search-console': [
@@ -92,60 +56,6 @@ const SOURCE_LABEL: Record<McpToolGroup['source'], string> = {
   reconnect: __('Google needs reconnecting: agents get the data synced so far.', 'digispot-ai'),
   not_connected: __('Not connected yet: connect Google under Performance to fill this.', 'digispot-ai'),
 };
-
-function CopyBlock({ text, label, prose = false, downloadFilename }: { text: string; label: string; prose?: boolean; downloadFilename?: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(text);
-    } catch {
-      const area = document.createElement('textarea');
-      area.value = text;
-      document.body.appendChild(area);
-      area.select();
-      document.execCommand('copy');
-      area.remove();
-    }
-    setCopied(true);
-    window.setTimeout(() => setCopied(false), 1500);
-  };
-  const download = () => {
-    const blob = new Blob([text], { type: 'text/plain' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = downloadFilename || 'config.txt';
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-  return (
-    <div className="relative group">
-      <pre className={`max-h-56 overflow-auto whitespace-pre-wrap rounded-md border border-gray-200 bg-gray-50 border-gray-200/60 p-3.5 shadow-inner leading-relaxed text-gray-800 ${downloadFilename ? 'pr-32' : 'pr-16'} ${prose ? 'break-words font-sans text-xs' : 'break-all font-mono text-3xs'}`}>{text}</pre>
-      <div className="absolute right-1.5 top-1.5 flex items-center gap-1">
-        {downloadFilename && (
-          <button
-            type="button"
-            onClick={download}
-            aria-label={__('Download config', 'digispot-ai')}
-            className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-3xs text-gray-700 hover:bg-gray-50 shadow-2xs"
-          >
-            <Download size={11} />
-            {__('Download', 'digispot-ai')}
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={copy}
-          aria-label={label}
-          className="inline-flex items-center gap-1 rounded border border-gray-200 bg-white px-1.5 py-0.5 text-3xs text-gray-700 hover:bg-gray-50 shadow-2xs"
-        >
-          {copied ? <Check size={11} className="text-emerald-500" /> : <Copy size={11} />}
-          {copied ? __('Copied', 'digispot-ai') : __('Copy', 'digispot-ai')}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function CheckIcon({ ok }: { ok: CheckRow['ok'] }) {
   if (ok === true) return <CheckCircle2 size={15} className="mt-0.5 shrink-0 text-[#00a32a]" />;
@@ -300,7 +210,7 @@ function AiAgentScreen({ view }: { view: AgentView }) {
   const [header, setHeader] = useState<boolean | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
-  const [client, setClient] = useState<ClientId>('code');
+  const [client, setClient] = useState<ClientId>('url');
   const [refreshKey, setRefreshKey] = useState(0);
   const [changesKey, setChangesKey] = useState(0);
   // The account whose password was just issued: the password exists only in this state (shown once).
@@ -404,6 +314,19 @@ function AiAgentScreen({ view }: { view: AgentView }) {
           label: s.https ? __('Site uses HTTPS', 'digispot-ai') : __('Site is on plain HTTP', 'digispot-ai'),
           hint: s.https ? undefined : s.local ? __('Fine for a local site; use HTTPS on a live site.', 'digispot-ai') : __('Passwords would travel unencrypted. Switch the site to HTTPS first.', 'digispot-ai'),
         },
+        ...(s.oauth
+          ? [
+              {
+                ok: true as const,
+                label: s.oauth.issuer_mode === 'site'
+                  ? __('One-URL sign-in: your site tells apps where to sign in', 'digispot-ai')
+                  : __('One-URL sign-in: Digispot tells apps where to sign in', 'digispot-ai'),
+                hint: s.oauth.issuer_mode === 'broker'
+                  ? __('Your host keeps /.well-known away from WordPress, so wordpress.digispot.ai points apps to this site’s sign-in. Approvals, tokens and your data never pass through it.', 'digispot-ai')
+                  : undefined,
+              },
+            ]
+          : []),
         {
           ok: toolCount > 0,
           /* translators: %d: number of tools */
@@ -419,10 +342,8 @@ function AiAgentScreen({ view }: { view: AgentView }) {
   const user = ready?.username ?? '';
   const password = ready?.app_password ?? '';
   const url = s?.endpoint ?? '';
-  // POSIX single-quote a value for the shell (plain-permalink URLs carry ?rest_route=).
-  const sh = (v: string) => `'${v.replace(/'/g, "'\\''")}'`;
-  // eslint-disable-next-line digispot-i18n/no-untranslated -- a shell command, never translated
-  const codeCmd = `claude mcp add --transport http --scope local ${SERVER_NAME} ${sh(url)} \\\n  --header "Authorization: Basic $(printf '%s' ${sh(`${user}:${password}`)} | base64)"`;
+  const cursorAuth = basicAuth(user, password);
+  const codeCmd = claudeCodeCommand(url, user, password);
   const desktopJson = JSON.stringify(
     {
       mcpServers: {
@@ -436,13 +357,20 @@ function AiAgentScreen({ view }: { view: AgentView }) {
     null,
     2,
   );
-  // eslint-disable-next-line digispot-i18n/no-untranslated -- an HTTP auth scheme, never translated
-  const cursorAuth = `Basic ${base64Utf8(`${user}:${password}`)}`;
   const cursorJson = JSON.stringify({ mcpServers: { [SERVER_NAME]: { url, headers: { Authorization: cursorAuth } } } }, null, 2);
-  // eslint-disable-next-line digispot-i18n/no-untranslated -- protocol details, never translated
-  const otherText = `Transport:  Streamable HTTP\nURL:        ${url}\nHeader:     Authorization: ${cursorAuth}`;
 
   const clients: { id: ClientId; label: string; steps: string[]; text: string; copyLabel: string; downloadFilename?: string }[] = [
+    {
+      id: 'url',
+      label: __('One URL (sign in)', 'digispot-ai'),
+      steps: [
+        __('Claude (web or desktop): Settings → Connectors → Add custom connector, and paste the URL.', 'digispot-ai'),
+        __('ChatGPT: turn on developer mode for connectors in Settings, then create a connector with the URL.', 'digispot-ai'),
+        __('Your browser opens this site: sign in as an administrator, choose account access (SEO auditor or Full access), what the app may do, and for how long, then click Allow.', 'digispot-ai'),
+      ],
+      text: s?.oauth?.url ?? url,
+      copyLabel: __('Copy the URL', 'digispot-ai'),
+    },
     {
       id: 'code',
       label: __('Claude Code', 'digispot-ai'),
@@ -478,15 +406,20 @@ function AiAgentScreen({ view }: { view: AgentView }) {
       copyLabel: __('Copy the Cursor config', 'digispot-ai'),
       downloadFilename: 'mcp.json',
     },
+    // Other app (generic Streamable HTTP details) hidden for now — re-add when we want it back.
     {
-      id: 'other',
-      label: __('Other app', 'digispot-ai'),
-      steps: [__('In your app, add a remote MCP server (Streamable HTTP) with these details.', 'digispot-ai')],
-      text: otherText,
-      copyLabel: __('Copy the connection details', 'digispot-ai'),
+      id: 'api',
+      label: __('API / automation', 'digispot-ai'),
+      steps: [],
+      text: '',
+      copyLabel: '',
     },
   ];
   const active = clients.find((c) => c.id === client) ?? clients[0];
+  // One-URL sign-in needs no account or password here: the approval screen sets both up.
+  const oneUrl = active.id === 'url';
+  const apiToken = active.id === 'api';
+  const signInUrl = s?.oauth?.url ?? url;
   const prompts = s ? s.groups.filter((g) => g.enabled).flatMap((g) => PROMPTS_BY_GROUP[g.id] ?? []) : [];
 
   const approvalsLink = s && s.approvals > 0 && view !== 'activity' && (
@@ -534,7 +467,7 @@ function AiAgentScreen({ view }: { view: AgentView }) {
               <CardContent className="space-y-4 p-4">
                 <section>
                   <SectionTitle>{__('1. Which AI app do you use?', 'digispot-ai')}</SectionTitle>
-                  <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="tablist">
+                  <div className="grid grid-cols-3 gap-2 xl:grid-cols-6" role="tablist">
                     {clients.map((c) => (
                       <button
                         key={c.id}
@@ -550,6 +483,49 @@ function AiAgentScreen({ view }: { view: AgentView }) {
                   </div>
                 </section>
 
+                {oneUrl ? (
+                  <section>
+                    <SectionTitle>{__('2. Paste this URL into your app', 'digispot-ai')}</SectionTitle>
+                    <div className="space-y-2">
+                      <CopyBlock text={active.text} label={active.copyLabel} />
+                      <div className="flex flex-wrap items-center gap-2">
+                        <a href={cursorInstallLink(signInUrl)} className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50">
+                          {__('Add to Cursor', 'digispot-ai')}
+                        </a>
+                        <a href={vscodeInstallLink(signInUrl)} className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50">
+                          {__('Add to VS Code', 'digispot-ai')}
+                        </a>
+                        <InfoTooltip content={__('Opens the app if it is installed on this computer and adds this site with the URL only (no password). The app then asks you to sign in here. Nothing happens if the app is not installed: paste the URL instead.', 'digispot-ai')} />
+                      </div>
+                      <div className="flex items-center gap-1.5 text-xs font-medium text-gray-700">
+                        {__('Claude Code', 'digispot-ai')}
+                        <InfoTooltip content={__('Run this in the folder you use for this site, start Claude Code, type /mcp, choose this server and Authenticate. Works with local sites too, because Claude Code connects from your computer.', 'digispot-ai')} />
+                      </div>
+                      <CopyBlock text={claudeCodeSignInCommand(signInUrl)} label={__('Copy the Claude Code command', 'digispot-ai')} />
+                      <ol className="list-decimal space-y-0.5 pl-5 text-xs text-gray-700">
+                        {active.steps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ol>
+                      <p className="text-xs text-gray-500">
+                        {__('No password to copy: the app gets its own sign-in, which you can revoke any time under Activity. Each approval creates or reuses an AI agent account, so your guardrails apply.', 'digispot-ai')}
+                      </p>
+                      {(s.local || !s.https) && (
+                        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                          {s.local
+                            ? __('Claude and ChatGPT connect from the internet, so they cannot reach a local site. Claude Code on this computer can, or use an API password setup.', 'digispot-ai')
+                            : __('Claude and ChatGPT only connect to sites on HTTPS. Switch the site to HTTPS first.', 'digispot-ai')}
+                        </p>
+                      )}
+                    </div>
+                  </section>
+                ) : apiToken ? (
+                  <section>
+                    <SectionTitle>{__('2. Create an API token', 'digispot-ai')}</SectionTitle>
+                    <ApiTokenSetup url={signInUrl} onCreated={() => getMcpStatus().then(setStatus).catch(() => undefined)} />
+                  </section>
+                ) : (
+                <>
                 <section>
                   <SectionTitle>{__('2. Choose the account it signs in with', 'digispot-ai')}</SectionTitle>
                   <AgentAccounts
@@ -616,10 +592,12 @@ function AiAgentScreen({ view }: { view: AgentView }) {
                     </div>
                   </details>
                 </section>
+                </>
+                )}
 
                 {prompts.length > 0 && (
                   <section>
-                    <SectionTitle>{__('4. Ask your AI', 'digispot-ai')}</SectionTitle>
+                    <SectionTitle>{oneUrl || apiToken ? __('3. Ask your AI', 'digispot-ai') : __('4. Ask your AI', 'digispot-ai')}</SectionTitle>
                     <ul className="space-y-1.5">
                       {prompts.map((p) => (
                         <li key={p}>

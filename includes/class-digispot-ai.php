@@ -404,6 +404,7 @@ class Digispot_AI
         // AI agent (MCP) activity log
         Digispot_Mcp_Access::create_table();
         Digispot_Agent_Approvals::create_table();
+        Digispot_Mcp_OAuth_Store::create_tables();
 
         // Create local SEO table
         digispot_create_local_seo_table();

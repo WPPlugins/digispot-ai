@@ -4,10 +4,138 @@ import { AlertTriangle, Ban, CheckCircle2, Download, Pause, Play, RefreshCw, XCi
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
 import AppNotice from '../ui/app-notice';
+import { InfoTooltip } from '../ui/info-tooltip';
+import { AppSelect } from '../ui/app-select';
 import { timeAgo } from '../../lib/time';
-import { exportMcpActivity, getMcpActivity, pauseMcpAgent, revokeMcpAgent, type McpActivity, type McpAgent } from '../../api/mcpApi';
+import {
+  exportMcpActivity,
+  getMcpActivity,
+  pauseMcpAgent,
+  revokeMcpAgent,
+  setMcpAgentAccess,
+  type McpActivity,
+  type McpAgent,
+  type McpAgentAccess,
+  type McpOAuthApp,
+} from '../../api/mcpApi';
 
 const ACTIVE_MS = 5 * 60 * 1000;
+
+const accessLabel = (a: McpAgentAccess) => (a === 'admin' ? __('Full access', 'digispot-ai') : __('SEO auditor', 'digispot-ai'));
+
+/** An app connected with one-URL sign-in: what it may do, until when, and Revoke. */
+function AppRow({ app, onRevoked }: { app: McpOAuthApp; onRevoked: () => void }) {
+  const [confirm, setConfirm] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [access, setAccess] = useState<McpAgentAccess>(app.access === 'admin' ? 'admin' : 'seo');
+
+  useEffect(() => {
+    setAccess(app.access === 'admin' ? 'admin' : 'seo');
+  }, [app.access, app.grant_id]);
+
+  const revoke = async () => {
+    if (!confirm) {
+      setConfirm(true);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await revokeMcpAgent(app.grant_id, app.user_id);
+      onRevoked();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : __('Could not revoke.', 'digispot-ai'));
+      setBusy(false);
+      setConfirm(false);
+    }
+  };
+
+  const changeAccess = async (next: McpAgentAccess) => {
+    if (!app.user_id || next === access) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await setMcpAgentAccess(app.user_id, next);
+      setAccess(next);
+      onRevoked();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : __('Could not change the access.', 'digispot-ai'));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <li className="flex flex-wrap items-start justify-between gap-2 px-3 py-2.5">
+      <div className="min-w-0">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium text-gray-900">{app.app_name}</span>
+          <span className="text-xs text-gray-500">
+            {/* translators: %s: agent account name */}
+            {sprintf(__('as %s', 'digispot-ai'), app.user)}
+          </span>
+          <span className="rounded bg-brand-50 px-1.5 py-0.5 text-3xs font-medium text-brand-700">
+            {app.kind === 'token' ? __('API token', 'digispot-ai') : __('Signed in', 'digispot-ai')}
+          </span>
+          <span className={`rounded px-1.5 py-0.5 text-3xs font-medium ${app.write ? 'bg-amber-50 text-amber-700' : 'bg-gray-100 text-gray-600'}`}>
+            {app.write ? __('Read + SEO changes', 'digispot-ai') : __('Read only', 'digispot-ai')}
+          </span>
+          <InfoTooltip
+            content={
+              app.kind === 'token'
+                ? __('An API token you created on the Connect tab. Revoking it stops every app that uses it at once.', 'digispot-ai')
+                : __('An app you approved through its sign-in page. Revoking it signs the app out; it can only reconnect if you approve it again.', 'digispot-ai')
+            }
+          />
+        </div>
+        <div className="mt-0.5 text-xs text-gray-500">
+          {[
+            app.expires_at
+              ? /* translators: %s: date */ sprintf(__('until %s', 'digispot-ai'), new Date(app.expires_at).toLocaleDateString())
+              : __('until you revoke it', 'digispot-ai'),
+            /* translators: %s: relative time, e.g. "5 minutes ago" */
+            sprintf(__('approved %s', 'digispot-ai'), timeAgo(app.created_at)),
+            app.last_used
+              ? /* translators: %s: relative time */ sprintf(__('last used %s', 'digispot-ai'), timeAgo(app.last_used))
+              : __('not used yet', 'digispot-ai'),
+          ].join(' · ')}
+        </div>
+        {error && <div className="mt-1 text-xs text-red-600">{error}</div>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {app.user_id > 0 && (
+          <div className="w-40">
+            <AppSelect
+              size="sm"
+              aria-label={__('Account access', 'digispot-ai')}
+              value={access}
+              disabled={busy}
+              onChange={(v) => changeAccess(v as McpAgentAccess)}
+              contentClassName="w-72"
+              options={[
+                {
+                  value: 'seo',
+                  label: accessLabel('seo'),
+                  hint: __('Can update page titles, descriptions, content and links. Cannot manage redirects or Digispot site settings.', 'digispot-ai'),
+                },
+                {
+                  value: 'admin',
+                  label: accessLabel('admin'),
+                  hint: __('Also redirects, sitemap and Digispot settings. Still under your guardrails and approvals.', 'digispot-ai'),
+                },
+              ]}
+            />
+          </div>
+        )}
+        <Button variant="outline" size="sm" disabled={busy} onClick={revoke} onBlur={() => setConfirm(false)} className={confirm ? 'border-red-400 text-red-700' : ''}>
+          <Ban />
+          {confirm ? __('Click again to revoke', 'digispot-ai') : __('Revoke', 'digispot-ai')}
+        </Button>
+      </div>
+    </li>
+  );
+}
 
 function AgentRow({ agent, onRevoked }: { agent: McpAgent; onRevoked: () => void }) {
   const [confirm, setConfirm] = useState(false);
@@ -57,7 +185,7 @@ function AgentRow({ agent, onRevoked }: { agent: McpAgent; onRevoked: () => void
             {agent.roles.length > 0 && ` · ${agent.roles.join(', ')}`}
           </span>
           {agent.is_admin && (
-            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-3xs font-medium text-amber-700">{__('Administrator', 'digispot-ai')}</span>
+            <span className="rounded bg-amber-50 px-1.5 py-0.5 text-3xs font-medium text-amber-700">{__('Full access', 'digispot-ai')}</span>
           )}
           {agent.revoked && <span className="rounded bg-gray-100 px-1.5 py-0.5 text-3xs text-gray-500">{__('Revoked', 'digispot-ai')}</span>}
           {paused && <span className="rounded bg-amber-50 px-1.5 py-0.5 text-3xs font-medium text-amber-700">{__('Paused', 'digispot-ai')}</span>}
@@ -100,7 +228,7 @@ function AgentRow({ agent, onRevoked }: { agent: McpAgent; onRevoked: () => void
   );
 }
 
-/** Connected agents (one per application password) and the MCP call log. */
+/** Apps connected by sign-in, agents (one per application password or sign-in) and the MCP call log. */
 export function AgentActivity({ refreshKey }: { refreshKey: number }) {
   const [data, setData] = useState<McpActivity | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -174,6 +302,20 @@ export function AgentActivity({ refreshKey }: { refreshKey: number }) {
                   </button>
                 </span>
               </div>
+            )}
+
+            {(data.apps?.length ?? 0) > 0 && (
+              <section>
+                <h3 className="mb-1.5 flex items-center gap-1.5 text-sm font-medium text-gray-900">
+                  {__('Connected apps', 'digispot-ai')}
+                  <InfoTooltip content={__('Apps connected with one-URL sign-in or an API token. They appear here as soon as they are approved or created; their calls show under Agents and Recent calls.', 'digispot-ai')} />
+                </h3>
+                <ul className="divide-y divide-gray-100 rounded-md border border-gray-200">
+                  {data.apps?.map((app) => (
+                    <AppRow key={app.grant_id} app={app} onRevoked={load} />
+                  ))}
+                </ul>
+              </section>
             )}
 
             <section>

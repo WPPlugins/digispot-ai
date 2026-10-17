@@ -162,15 +162,9 @@ class Digispot_Fix_Log_Recorder {
 		if ( wp_doing_cron() ) {
 			return array( 'system', '' );
 		}
-		// Application passwords are how MCP clients and scripts authenticate.
-		$uuid = function_exists( 'rest_get_authenticated_app_password' ) ? (string) rest_get_authenticated_app_password() : '';
-		if ( '' !== $uuid ) {
-			$name = '';
-			if ( class_exists( 'WP_Application_Passwords' ) ) {
-				$item = WP_Application_Passwords::get_user_application_password( get_current_user_id(), $uuid );
-				$name = is_array( $item ) ? (string) $item['name'] : '';
-			}
-			return array( 'agent', $name );
+		// Application passwords and OAuth grants are how MCP clients and scripts authenticate.
+		if ( class_exists( 'Digispot_Agent_Credential' ) && Digispot_Agent_Credential::is_set() ) {
+			return array( 'agent', Digispot_Agent_Credential::name() );
 		}
 		if ( '' !== self::$rest_source ) {
 			return array( self::$rest_source, '' );

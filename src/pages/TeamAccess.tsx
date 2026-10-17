@@ -178,7 +178,7 @@ const TeamAccess: React.FC = () => {
             </p>
             <p>
               <strong className="text-gray-900">{__('AI agents', 'digispot-ai')}</strong>{' '}
-              {__('Each AI app gets its own account: SEO editor (content and its SEO) or Administrator (also site-wide tools). Either way it changes the site only through its agent tools, under your guardrails. Manage them in AI agent accounts above, or connect a new one on', 'digispot-ai')}{' '}
+              {__('Each AI app gets its own account: SEO auditor (page SEO through Digispot tools) or Full access (also site-wide tools). Either way it changes the site only through its agent tools, under your guardrails. Manage them in AI agent accounts above, or connect a new one on', 'digispot-ai')}{' '}
               <Link className="font-medium text-brand-600 hover:underline" to="/ai-agent">{__('AI Agent (MCP)', 'digispot-ai')}</Link>
             </p>
           </div>

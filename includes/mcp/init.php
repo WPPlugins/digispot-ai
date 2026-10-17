@@ -27,6 +27,9 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
+require_once __DIR__ . '/class-agent-credential.php';
+require_once __DIR__ . '/class-mcp-oauth-store.php';
+require_once __DIR__ . '/class-mcp-oauth.php';
 require_once __DIR__ . '/class-mcp-access.php';
 require_once __DIR__ . '/class-agent-guard.php';
 require_once __DIR__ . '/class-agent-approvals.php';
@@ -48,6 +51,7 @@ if ( ! digispot_module_enabled( 'ai_agents' ) ) {
 	return;
 }
 Digispot_Mcp_Access::init();
+Digispot_Mcp_OAuth::init();
 Digispot_Agent_Guard::init();
 Digispot_Agent_Approvals::init();
 Digispot_Data_Abilities::init();
@@ -98,6 +102,7 @@ add_action(
 					return rest_ensure_response(
 						array(
 							'agents'         => Digispot_Mcp_Access::agents(),
+							'apps'           => Digispot_Mcp_Access::oauth_apps(),
 							'calls'          => Digispot_Mcp_Access::recent( (int) $request->get_param( 'limit' ) ),
 							'retention_days' => Digispot_Mcp_Access::RETENTION,
 						)
@@ -311,6 +316,31 @@ add_action(
 				),
 			)
 		);
+		// API tokens for apps that cannot open a browser (OpenAI API, n8n, scripts).
+		// Shown once; listed and revoked with the connected apps.
+		register_rest_route(
+			'digispot-ai/v1',
+			'/mcp/api-tokens',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => $owner,
+				'callback'            => static function ( $request ) {
+					$result = Digispot_Mcp_Access::create_api_token(
+						(string) $request->get_param( 'name' ),
+						'write' === $request->get_param( 'access' ),
+						(int) $request->get_param( 'lifetime' ),
+						(string) $request->get_param( 'account_access' )
+					);
+					return is_wp_error( $result ) ? $result : rest_ensure_response( $result );
+				},
+				'args'                => array(
+					'name'           => array( 'type' => 'string', 'maxLength' => 60, 'default' => '' ),
+					'access'         => array( 'type' => 'string', 'enum' => array( 'read', 'write' ), 'default' => 'read' ),
+					'account_access' => array( 'type' => 'string', 'enum' => array( 'seo', 'admin' ), 'default' => 'seo' ),
+					'lifetime'       => array( 'type' => 'integer', 'enum' => Digispot_Mcp_OAuth_Store::LIFETIMES, 'default' => 2592000 ),
+				),
+			)
+		);
 		register_rest_route(
 			'digispot-ai/v1',
 			'/mcp/auth-probe',
@@ -340,7 +370,8 @@ function digispot_mcp_owner_permission() {
 	if ( ! current_user_can( 'manage_options' ) ) {
 		return false;
 	}
-	if ( function_exists( 'rest_get_authenticated_app_password' ) && '' !== (string) rest_get_authenticated_app_password() ) {
+	// An application password or an OAuth grant: either way an agent, never the owner.
+	if ( Digispot_Agent_Credential::is_set() ) {
 		return new WP_Error( 'digispot_mcp_owner_only', __( 'AI agent access and guardrails can be changed only from Digispot AI → AI Agent (MCP) in wp-admin, not with an application password.', 'digispot-ai' ), array( 'status' => 403 ) );
 	}
 	return true;
@@ -434,14 +465,17 @@ function digispot_mcp_guard_payload() {
 
 /** Timed access state for the UI. */
 function digispot_mcp_access_payload() {
-	$s = Digispot_Mcp_Access::state();
-	$u = $s['by'] ? get_userdata( $s['by'] ) : false;
+	$s       = Digispot_Mcp_Access::state();
+	$u       = $s['by'] ? get_userdata( $s['by'] ) : false;
+	$forever = Digispot_Mcp_Access::is_forever();
 	return array(
 		'on'           => Digispot_Mcp_Access::is_on(),
-		'until'        => $s['until'] > time() ? gmdate( 'c', $s['until'] ) : null,
+		// On until the owner turns it off: no end time, no countdown.
+		'forever'      => $forever,
+		'until'        => ! $forever && $s['until'] > time() ? gmdate( 'c', $s['until'] ) : null,
 		// Seconds left by the server's clock; the UI counts down from this, so a
 		// wrong browser clock can never show access as off while it is on.
-		'remaining'    => max( 0, $s['until'] - time() ),
+		'remaining'    => $forever ? null : max( 0, $s['until'] - time() ),
 		'turned_on_by' => $u ? $u->display_name : '',
 		'scope'        => $s['scope'],
 		'hours'        => Digispot_Mcp_Access::ALLOWED_HOURS,
@@ -472,6 +506,13 @@ function digispot_mcp_status_callback() {
 			'agent_accounts'  => Digispot_Mcp_Access::agent_accounts(),
 			'groups'          => digispot_mcp_ability_groups(),
 			'endpoint'        => Digispot_Mcp_Access::endpoint(),
+			// One-URL sign-in: the URL to paste, and how apps discover the sign-in
+			// (site = this site's /.well-known; broker = wordpress.digispot.ai republishes it).
+			'oauth'           => array(
+				'url'         => Digispot_Mcp_OAuth::resource(),
+				'issuer_mode' => Digispot_Mcp_OAuth::issuer_mode(),
+				'apps'        => count( Digispot_Mcp_Access::oauth_apps() ),
+			),
 			'site_name'       => get_bloginfo( 'name' ),
 			'username'        => $user ? $user->user_login : '',
 			'profile_url'     => admin_url( 'profile.php#application-passwords-section' ),

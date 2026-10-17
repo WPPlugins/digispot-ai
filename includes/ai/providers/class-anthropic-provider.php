@@ -19,19 +19,32 @@ class Digispot_Anthropic_Provider extends Digispot_AI_Provider_Base {
     public function label(): string { return 'Anthropic (Claude)'; }
     public function context_window(): int { return 200000; }
 
-    /** Sonnet 5: best speed/intelligence trade-off; Opus/Fable cost 2-5x more output. */
-    public function default_model(): string { return 'claude-sonnet-5'; }
+    /** Cheapest current tier; Sonnet and Opus are the step-ups (same as the extension). */
+    public function default_model(): string { return 'claude-haiku-5-5'; }
 
     public function models(): array {
-        // Current GA lineup. Output caps per Anthropic docs (Claude 5 family 128k,
-        // Haiku 4.5 64k); default ~80%. Ids are aliases that resolve to the
-        // latest pinned snapshot. Most-capable first, matching the extension.
+        // Haiku / Sonnet / Opus 5.5, cheapest first — same lineup as the
+        // extension. All 128k max output; default ~80%.
         return array(
-            array( 'id' => 'claude-fable-5',   'name' => 'Claude Fable 5',   'max_tokens' => 128000, 'default_tokens' => 100000 ),
-            array( 'id' => 'claude-opus-5',    'name' => 'Claude Opus 5',    'max_tokens' => 128000, 'default_tokens' => 100000 ),
-            array( 'id' => 'claude-sonnet-5',  'name' => 'Claude Sonnet 5',  'max_tokens' => 128000, 'default_tokens' => 100000 ),
-            array( 'id' => 'claude-haiku-4-5', 'name' => 'Claude Haiku 4.5', 'max_tokens' => 64000,  'default_tokens' => 52000 ),
+            array( 'id' => 'claude-haiku-5-5',  'name' => 'Claude Haiku 5.5',  'max_tokens' => 128000, 'default_tokens' => 100000 ),
+            array( 'id' => 'claude-sonnet-5-5', 'name' => 'Claude Sonnet 5.5', 'max_tokens' => 128000, 'default_tokens' => 100000 ),
+            array( 'id' => 'claude-opus-5-5',   'name' => 'Claude Opus 5.5',   'max_tokens' => 128000, 'default_tokens' => 100000 ),
         );
+    }
+
+    /** Keeps a saved tier when its id is no longer offered. */
+    protected function replacement_for_retired( string $model ): string {
+        $m = strtolower( $model );
+        if ( false !== strpos( $m, 'haiku' ) ) {
+            return 'claude-haiku-5-5';
+        }
+        if ( false !== strpos( $m, 'sonnet' ) ) {
+            return 'claude-sonnet-5-5';
+        }
+        if ( false !== strpos( $m, 'opus' ) || false !== strpos( $m, 'fable' ) ) {
+            return 'claude-opus-5-5';
+        }
+        return $this->default_model();
     }
 
     public function make_request( array $config, array $request ) {
