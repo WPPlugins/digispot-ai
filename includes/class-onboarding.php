@@ -120,7 +120,7 @@ class Digispot_Onboarding {
             array(
                 'id'    => 'business',
                 'label' => __( 'Add your business details (optional)', 'digispot-ai' ),
-                'href'  => '/content/local-seo',
+                'href'  => '/appearance/local-seo',
                 'done'  => $this->has_business_profile(),
             ),
             array(
@@ -138,7 +138,7 @@ class Digispot_Onboarding {
             array(
                 'id'    => 'site',
                 'label' => __( 'Set your site title & logo', 'digispot-ai' ),
-                'href'  => '/settings/site',
+                'href'  => '/appearance/schema',
                 'done'  => $this->has_site_identity(),
             ),
             array(
@@ -149,6 +149,16 @@ class Digispot_Onboarding {
             ),
         );
 
+        if ( Digispot_Addons::teasers_enabled() && ! Digispot_Addons::is_pro_active() ) {
+            $steps[] = array(
+                'id'    => 'pro',
+                'label' => __( 'Add Digispot AI Pro (optional)', 'digispot-ai' ),
+                'href'  => '/settings/pro',
+                'done'  => false,
+                'optional' => true,
+            );
+        }
+
         foreach ( $steps as &$step ) {
             $step['skipped'] = in_array( $step['id'], $skipped, true );
             $step['done']    = (bool) $step['done'];
@@ -157,7 +167,7 @@ class Digispot_Onboarding {
 
         $complete = true;
         foreach ( $steps as $s ) {
-            if ( ! $s['done'] && ! $s['skipped'] ) {
+            if ( ! $s['done'] && ! $s['skipped'] && empty( $s['optional'] ) ) {
                 $complete = false;
                 break;
             }

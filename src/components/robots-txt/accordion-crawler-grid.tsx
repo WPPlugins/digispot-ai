@@ -6,20 +6,22 @@ import { Switch } from "../ui/switch"
 import { Badge } from "../ui/badge"
 import { Button } from "../ui/button"
 import { Input } from "../ui/input"
-import * as Icons from "lucide-react"
-import { ChevronDown, ChevronRight, Plus, Zap } from "lucide-react"
+import { Archive, BarChart3, Bot, ChevronDown, ChevronRight, Plus, Search, Share2, Wrench, Zap, type LucideIcon } from "lucide-react"
 import { CRAWLER_CATEGORIES } from "./constants/crawlers"
 import type { Crawler } from "./types/RobotsTypes"
 import { __ } from '@wordpress/i18n';
 
-/** Resolve a lucide icon by its kebab-case name (e.g. 'bar-chart-3' → BarChart3). */
-function lucide(name: string = "bot"): React.ComponentType<{ className?: string }> {
-  if (!name) name = "bot"
-  const pascal = name
-    .split("-")
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join("")
-  return (Icons as any)[pascal] ?? Icons.Bot
+/**
+ * Crawler icons by kebab-case name (constants/crawlers.ts, plus "wrench" for
+ * custom crawlers). A named map keeps the rest of the icon library out of the
+ * admin app's download. Unknown names show the bot icon.
+ */
+const CRAWLER_ICONS: Record<string, LucideIcon> = {
+  archive: Archive, "bar-chart-3": BarChart3, bot: Bot, search: Search, "share-2": Share2, wrench: Wrench,
+}
+
+function lucide(name: string = "bot"): LucideIcon {
+  return CRAWLER_ICONS[name || "bot"] ?? Bot
 }
 
 interface AccordionCrawlerGridProps {

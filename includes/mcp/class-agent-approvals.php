@@ -137,7 +137,7 @@ class Digispot_Agent_Approvals {
 	 * @param string $ability Ability name.
 	 * @param array  $args    Validated input (dry_run stripped).
 	 * @param array  $preview Dry-run result.
-	 * @param string $reason  high_impact|approval.
+	 * @param string $reason  high_impact|suggest|approval.
 	 */
 	public static function queue( $ability, array $args, array $preview, $reason ) {
 		global $wpdb;
@@ -166,7 +166,9 @@ class Digispot_Agent_Approvals {
 			'reason'      => $reason,
 			'message'     => ( 'high_impact' === $reason
 				? __( 'This is a high-impact SEO change (canonical, indexing, redirects or page content), so the site owner must approve it first. Nothing has changed yet.', 'digispot-ai' )
-				: __( 'The site owner reviews AI agent changes before they go live. The change is queued; nothing has changed yet.', 'digispot-ai' ) )
+				: ( 'suggest' === $reason
+					? __( 'This app is approved to suggest changes only. Your suggestion is waiting for the site owner to preview and approve it; nothing has changed yet.', 'digispot-ai' )
+					: __( 'The site owner reviews AI agent changes before they go live. The change is queued; nothing has changed yet.', 'digispot-ai' ) ) )
 				. ' ' . __( 'Check the outcome later with get-approval-status (approval_id).', 'digispot-ai' ),
 			'preview'     => $preview,
 		);
@@ -286,6 +288,46 @@ class Digispot_Agent_Approvals {
 			: $wpdb->get_results( $wpdb->prepare( "SELECT * FROM {$table} ORDER BY status = 'pending' DESC, id DESC LIMIT %d", $limit ), ARRAY_A );
 		// phpcs:enable
 		return array_map( array( __CLASS__, 'present' ), (array) $rows );
+	}
+
+	/**
+	 * Pending requests that would change one post (for the editor panel), newest first.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function pending_for_post( $post_id ) {
+		global $wpdb;
+		$post_id = (int) $post_id;
+		self::expire();
+		$table = self::table();
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$rows = (array) $wpdb->get_results( "SELECT * FROM {$table} WHERE status = 'pending' ORDER BY id DESC LIMIT 200", ARRAY_A );
+		$out  = array();
+		foreach ( $rows as $row ) {
+			if ( in_array( $post_id, self::post_ids( json_decode( (string) $row['args_json'], true ) ), true ) ) {
+				$out[] = self::present( $row );
+			}
+		}
+		return $out;
+	}
+
+	/** Post IDs a queued request would change: post_id / source_id, and each page of a batch. */
+	private static function post_ids( $args ) {
+		if ( ! is_array( $args ) ) {
+			return array();
+		}
+		$ids = array();
+		foreach ( array( 'post_id', 'source_id' ) as $k ) {
+			if ( isset( $args[ $k ] ) && is_numeric( $args[ $k ] ) ) {
+				$ids[] = (int) $args[ $k ];
+			}
+		}
+		foreach ( (array) ( $args['pages'] ?? array() ) as $page ) {
+			if ( is_array( $page ) && isset( $page['post_id'] ) && is_numeric( $page['post_id'] ) ) {
+				$ids[] = (int) $page['post_id'];
+			}
+		}
+		return $ids;
 	}
 
 	public static function pending_count() {

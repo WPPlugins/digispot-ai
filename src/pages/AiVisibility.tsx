@@ -8,6 +8,8 @@ import { Badge } from '../components/ui/badge';
 import AppNotice from '../components/ui/app-notice';
 import { ListSkeleton } from '../components/ui/skeleton';
 import { toUserApiMessage } from '../api/apiErrors';
+import { AddonSlot } from '../sdk/AddonSlot';
+import { SearchAiSteps } from '../components/keywords/SearchAiSteps';
 import { getAiVisibility, type AiCrawlerAccess, type AiVisibility as Data } from '../api/aiVisibilityApi';
 
 type Tone = 'success' | 'warning' | 'default' | 'outline';
@@ -129,7 +131,7 @@ function LlmsArea({ d }: { d: Data }) {
   const l = d.llms_txt;
   const live = l.module_enabled && l.enabled;
   return (
-    <Area icon={<FileText size={16} />} title="llms.txt" status={live ? __('Published', 'digispot-ai') : __('Off', 'digispot-ai')} tone={live ? 'success' : 'outline'} to={l.module_enabled ? '/ai-seo/llms' : '/settings/modules'} action={l.module_enabled ? __('Manage llms.txt', 'digispot-ai') : __('Turn on llms.txt in Modules', 'digispot-ai')}>
+    <Area icon={<FileText size={16} />} title="llms.txt" status={live ? __('Published', 'digispot-ai') : __('Off', 'digispot-ai')} tone={live ? 'success' : 'outline'} to={l.module_enabled ? '/appearance/llms' : '/settings/modules'} action={l.module_enabled ? __('Manage llms.txt', 'digispot-ai') : __('Turn on llms.txt in Modules', 'digispot-ai')}>
       <p>{__('A markdown index of your key pages for AI tools that read it. Optional: AI search engines find pages through crawling, your sitemap and robots.txt, and few say they use llms.txt yet.', 'digispot-ai')}</p>
       {live && (
         <a href={l.url} target="_blank" rel="noreferrer" className="mt-1 inline-block font-mono text-2xs text-gray-500 hover:text-brand-600">
@@ -143,6 +145,23 @@ function LlmsArea({ d }: { d: Data }) {
 function AgentArea({ d }: { d: Data }) {
   const a = d.agent;
   const hours = a.on ? Math.max(1, Math.round((a.until * 1000 - Date.now()) / 3600000)) : 0;
+  // "Until you revoke it" approvals carry a far-future expiry; more than a year reads as no end.
+  const days = Math.round(hours / 24);
+  const access = !a.on
+    ? __('Lets an AI assistant you use (Claude, ChatGPT, Cursor) work on this site’s SEO through MCP. This is about your own tools, not how AI search sees the site.', 'digispot-ai')
+    : hours > 24 * 366
+      ? __('AI agents such as Claude or ChatGPT can read and propose changes until you revoke their access, within your guardrails.', 'digispot-ai')
+      : hours > 48
+        ? sprintf(
+            /* translators: %d: days left */
+            _n('AI agents such as Claude or ChatGPT can read and propose changes for about %d more day, within your guardrails.', 'AI agents such as Claude or ChatGPT can read and propose changes for about %d more days, within your guardrails.', days, 'digispot-ai'),
+            days,
+          )
+        : sprintf(
+            /* translators: %d: hours left */
+            _n('AI agents such as Claude or ChatGPT can read and propose changes for about %d more hour, within your guardrails.', 'AI agents such as Claude or ChatGPT can read and propose changes for about %d more hours, within your guardrails.', hours, 'digispot-ai'),
+            hours,
+          );
   return (
     <Area
       icon={<Bot size={16} />}
@@ -152,22 +171,21 @@ function AgentArea({ d }: { d: Data }) {
       to={a.module_enabled ? '/ai-agent' : '/settings/modules'}
       action={a.module_enabled ? __('Manage AI Agent', 'digispot-ai') : __('Turn on AI Agent in Modules', 'digispot-ai')}
     >
-      <p>
-        {a.on
-          ? sprintf(
-              /* translators: %d: hours left */
-              _n('AI agents such as Claude or ChatGPT can read and propose changes for about %d more hour, within your guardrails.', 'AI agents such as Claude or ChatGPT can read and propose changes for about %d more hours, within your guardrails.', hours, 'digispot-ai'),
-              hours,
-            )
-          : __('Lets an AI assistant you use (Claude, ChatGPT, Cursor) work on this site’s SEO through MCP. This is about your own tools, not how AI search sees the site.', 'digispot-ai')}
-      </p>
+      <p>{access}</p>
     </Area>
   );
 }
 
-export default function AiVisibility() {
+/**
+ * Search & AI → AI Visibility: how AI assistants reach this site. `embedded` = below an add-on's
+ * page on the same tab (Pro's AI answers or its locked teaser), so it drops the page header and
+ * the step bar that page already shows.
+ */
+export default function AiVisibility({ embedded = false }: { embedded?: boolean }) {
   const [data, setData] = useState<Data | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const dataset = window.digispotAiData;
+  const showSteps = !embedded && !!(dataset?.proTeasers || dataset?.addons?.['digispot-ai-pro']);
 
   const load = useCallback(() => {
     setError(null);
@@ -178,12 +196,20 @@ export default function AiVisibility() {
   useEffect(load, [load]);
 
   return (
-    <div>
-      <PageHeader
-        title={__('AI visibility', 'digispot-ai')}
-        description={__('Everything that decides how AI assistants see this site, in one place. Each part is managed on its own screen.', 'digispot-ai')}
-        icon={<Sparkles size={18} className="text-brand-600" />}
-      />
+    <div className="space-y-4">
+      {embedded ? (
+        <div>
+          <h2 className="text-sm font-semibold text-gray-900">{__('Can AI assistants reach this site?', 'digispot-ai')}</h2>
+          <p className="text-xs text-gray-600">{__('Everything that decides how AI assistants see this site. Each part is managed on its own screen.', 'digispot-ai')}</p>
+        </div>
+      ) : (
+        <PageHeader
+          title={__('AI Visibility', 'digispot-ai')}
+          description={__('Everything that decides how AI assistants see this site, in one place. Each part is managed on its own screen.', 'digispot-ai')}
+          icon={<Sparkles size={18} className="text-brand-600" />}
+        />
+      )}
+      {showSteps && <SearchAiSteps current="ai" />}
       {error && <AppNotice variant="error" message={error} action={{ label: __('Retry', 'digispot-ai'), onClick: load }} />}
       {!data && !error && <ListSkeleton rows={4} />}
       {data && (
@@ -192,6 +218,7 @@ export default function AiVisibility() {
           <TrafficArea d={data} />
           <LlmsArea d={data} />
           <AgentArea d={data} />
+          <AddonSlot name="ai-visibility.cards" className="contents" />
         </div>
       )}
     </div>

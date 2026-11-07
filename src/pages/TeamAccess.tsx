@@ -21,7 +21,7 @@ const LEVELS: Array<{ title: string; text: string }> = [
   },
   {
     title: __('Use SEO tools', 'digispot-ai'),
-    text: __('Opens the SEO workspace: Dashboard, SEO Audit, AI Fixes, Content, Keywords and Performance, across the whole site.', 'digispot-ai'),
+    text: __('Opens the SEO workspace: Overview, SEO Audit (issues, content and AI fixes), Search & AI and Analytics, across the whole site.', 'digispot-ai'),
   },
   {
     title: __('Change Digispot settings', 'digispot-ai'),

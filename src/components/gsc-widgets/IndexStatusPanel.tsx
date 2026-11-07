@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { ScanSearch, RefreshCw, AlertTriangle, Info } from 'lucide-react';
 import {
   getIndexStatusSummary,
@@ -32,7 +32,12 @@ function ago(iso: string | null): string {
  */
 export default function IndexStatusPanel() {
   const [summary, setSummary] = useState<IndexStatusSummary | null>(null);
-  const [bucket, setBucket] = useState<IndexBucket | ''>('');
+  // ?bucket=not_indexed (the Overview's "N not indexed" link) opens the list filtered.
+  const [searchParams] = useSearchParams();
+  const [bucket, setBucket] = useState<IndexBucket | ''>(() => {
+    const b = searchParams.get('bucket');
+    return BUCKETS.some((x) => x.key === b) ? (b as IndexBucket) : '';
+  });
   const [rows, setRows] = useState<IndexStatusRow[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);

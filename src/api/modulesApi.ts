@@ -16,6 +16,10 @@ export interface ModuleInfo {
   requires: AccessRequirement;
   /** True while no Digispot AI account is connected — the module cannot be enabled. */
   locked: boolean;
+  /** Add-on that provides the module ('' / absent = built in). */
+  addon?: string;
+  /** App path where the module is configured, when it has one. */
+  path?: string;
 }
 
 interface Envelope<T> {

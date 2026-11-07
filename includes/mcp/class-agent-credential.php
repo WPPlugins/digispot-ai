@@ -21,25 +21,50 @@ class Digispot_Agent_Credential {
 	const APP_PASSWORD = 'app_password';
 	const OAUTH        = 'oauth';
 
-	/** @var array{id: string, name: string, write: bool}|null OAuth grant that signed in this request. */
+	/** @var array{id: string, name: string, level: string}|null OAuth grant that signed in this request. */
 	private static $oauth = null;
 
 	/** Called by the OAuth sign-in when a Bearer token is accepted. */
-	public static function set_oauth( string $grant_id, string $name, bool $can_write = true ) {
+	/**
+	 * Called by the OAuth sign-in when a Bearer token is accepted.
+	 *
+	 * @param string $level read | suggest | write (Digispot_Mcp_OAuth_Store::level()).
+	 */
+	public static function set_oauth( string $grant_id, string $name, string $level = 'write' ) {
 		self::$oauth = array(
 			'id'    => strtolower( $grant_id ),
 			'name'  => $name,
-			'write' => $can_write,
+			'level' => in_array( $level, array( 'read', 'suggest', 'write' ), true ) ? $level : 'read',
 		);
 	}
 
 	/**
-	 * Whether this credential may make changes. Application passwords follow the
-	 * account's role and the guardrails; an OAuth grant also needs the owner to
-	 * have approved "Read and SEO changes".
+	 * Whether this credential may call the change tools. Both kinds need the owner to
+	 * have allowed "Suggest changes" or "Make SEO changes": an OAuth grant in its scope,
+	 * an application password on the Connections list (default: make changes).
 	 */
 	public static function can_write(): bool {
-		return null === self::$oauth || self::$oauth['write'];
+		return 'read' !== self::level();
+	}
+
+	/** The owner allowed this credential to suggest only: every change it asks for waits for approval. */
+	public static function suggest_only(): bool {
+		return 'suggest' === self::level();
+	}
+
+	/**
+	 * read | suggest | write. An OAuth grant carries its own; an application
+	 * password has its own or the default level; anything else (wp-admin, the
+	 * owner's WP-CLI / STDIO or signed-in MCP session) is write here: those
+	 * sessions keep every tool, and Digispot_Agent_Guard::needs_approval() applies
+	 * the default level to their changes.
+	 */
+	private static function level(): string {
+		if ( null !== self::$oauth ) {
+			return self::$oauth['level'];
+		}
+		$uuid = self::app_password_uuid();
+		return '' !== $uuid && class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::level_for( $uuid ) : 'write';
 	}
 
 	/** Forget the OAuth credential (tests, and the end of a nested run). */

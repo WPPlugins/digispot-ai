@@ -51,7 +51,7 @@ class Digispot_Checker_Local_Schema_Completeness extends Digispot_Checker_Base {
 				'score'          => 40,
 				'message'        => __( 'No LocalBusiness schema found on this location page', 'digispot-ai' ),
 				'recommendation' => __( 'Add LocalBusiness schema with address, geo, opening hours and phone.', 'digispot-ai' ),
-				'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/content/local-seo' ),
+				'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/appearance/local-seo' ),
 			) );
 		}
 
@@ -86,7 +86,7 @@ class Digispot_Checker_Local_Schema_Completeness extends Digispot_Checker_Base {
 			'message'        => sprintf( /* translators: %s: missing */ __( 'LocalBusiness schema is missing: %s', 'digispot-ai' ), implode( ', ', $missing ) ),
 			'recommendation' => __( 'Complete the LocalBusiness schema -- these fields are what make a location eligible for Google\'s local pack.', 'digispot-ai' ),
 			'evidence'       => array( 'missing' => $missing ),
-			'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/content/local-seo' ),
+			'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/appearance/local-seo' ),
 		) );
 	}
 }

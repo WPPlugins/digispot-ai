@@ -80,7 +80,7 @@ final class Digispot_Auto_Linker {
 		) {$charset};"
 		);
 		if ( self::table_ready( true ) ) {
-			update_option( self::DB_OPTION, self::DB_VERSION, false );
+			update_option( self::DB_OPTION, self::DB_VERSION, true ); // Read on every request: autoloaded.
 		}
 	}
 

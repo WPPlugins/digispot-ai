@@ -56,9 +56,9 @@ class Digispot_Checker_Video_Schema extends Digispot_Checker_Base {
 				'score'          => 60,
 				'impact'         => 'medium',
 				'message'        => self::missing_schema_message( $count ),
-				'recommendation' => __( 'Turn on "Add video schema automatically" in Settings → Site & Branding, or choose the Video schema type for this page, so the video can show in Google\'s video results.', 'digispot-ai' ),
+				'recommendation' => __( 'Turn on "Add video schema automatically" in Search Appearance → Site & schema, or choose the Video schema type for this page, so the video can show in Google\'s video results.', 'digispot-ai' ),
 				'evidence'       => array( 'videos' => $count, 'auto' => false ),
-				'fix'            => array( 'label' => __( 'Open schema settings', 'digispot-ai' ), 'href' => '/settings/site' ),
+				'fix'            => array( 'label' => __( 'Open schema settings', 'digispot-ai' ), 'href' => '/appearance/schema' ),
 			) );
 		}
 

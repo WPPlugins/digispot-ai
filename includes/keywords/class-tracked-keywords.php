@@ -39,7 +39,8 @@ class Digispot_Tracked_Keywords {
 	/** Position used for a missing side when ranking winners and losers. */
 	const UNRANKED_POSITION = 100;
 
-	const SOURCES = array( 'manual', 'focus', 'suggested' );
+	/** `starter` = picked from the site's own topics while the list was empty (Auto-suggested). */
+	const SOURCES = array( 'manual', 'focus', 'suggested', 'starter' );
 
 	const STATES = array( 'up', 'down', 'steady', 'new', 'lost', 'not_ranking' );
 
@@ -88,7 +89,7 @@ class Digispot_Tracked_Keywords {
 	 * daily table is backfilled from whatever the query grain still holds.
 	 *
 	 * @param string[] $keywords Raw keywords.
-	 * @param string   $source   manual|focus|suggested.
+	 * @param string   $source   manual|focus|suggested|starter.
 	 * @param int      $post_id  Page the owner wants to rank (optional).
 	 * @return array{added:int[],existing:int[],invalid:int,over_cap:int}|WP_Error
 	 */
@@ -235,6 +236,14 @@ class Digispot_Tracked_Keywords {
 		}
 		$deleted = $wpdb->delete( self::table(), array( 'id' => $id ), array( '%d' ) );
 		$wpdb->delete( self::daily_table(), array( 'keyword_id' => $id ), array( '%d' ) );
+		if ( $deleted ) {
+			/**
+			 * A tracked keyword was removed (add-ons drop what they keep for it).
+			 *
+			 * @param int $id Tracked keyword id.
+			 */
+			do_action( 'digispot_tracked_keyword_removed', $id );
+		}
 		return (bool) $deleted;
 	}
 
@@ -339,11 +348,12 @@ class Digispot_Tracked_Keywords {
 
 	/**
 	 * Every tracked keyword with its two-period numbers and state (no series,
-	 * no page resolution). At most CAP rows, one grouped query.
+	 * no page resolution). At most CAP rows, one grouped query. Also read by
+	 * Digispot_Keywords_Overview.
 	 *
 	 * @return array<int, array>
 	 */
-	private static function compute( $window ) {
+	public static function compute( $window ) {
 		global $wpdb;
 		if ( ! self::ready() ) {
 			return array();
@@ -445,7 +455,8 @@ class Digispot_Tracked_Keywords {
 	 * Paged list for the Tracked view.
 	 *
 	 * @param int   $window 7 or 28 (any positive number works).
-	 * @param array $args   state, search, page, per_page, orderby (position|clicks|impressions|change|keyword).
+	 * @param array $args   state, search, page, per_page, orderby (position|clicks|impressions|change|keyword),
+	 *                      ids (optional: only these keyword ids, e.g. one Overview standing).
 	 * @return array{items:array,total:int,tracked:int,state_counts:array,period:array,page:int,per_page:int}
 	 */
 	public static function rows( $window = 28, array $args = array() ) {
@@ -455,17 +466,24 @@ class Digispot_Tracked_Keywords {
 		$page     = max( 1, (int) ( $args['page'] ?? 1 ) );
 		$per_page = max( 1, min( 100, (int) ( $args['per_page'] ?? 50 ) ) );
 		$orderby  = isset( $args['orderby'] ) ? (string) $args['orderby'] : 'position';
+		$only     = isset( $args['ids'] ) && is_array( $args['ids'] ) ? array_fill_keys( array_map( 'intval', $args['ids'] ), true ) : null;
 
 		$all    = self::compute( $window );
 		$counts = array_fill_keys( self::STATES, 0 );
 		foreach ( $all as $row ) {
-			$counts[ $row['state'] ]++;
+			// With an ids filter the state chips count that subset.
+			if ( null === $only || isset( $only[ $row['id'] ] ) ) {
+				$counts[ $row['state'] ]++;
+			}
 		}
 
 		$list = array_values(
 			array_filter(
 				$all,
-				static function ( $row ) use ( $state, $search ) {
+				static function ( $row ) use ( $state, $search, $only ) {
+					if ( null !== $only && ! isset( $only[ $row['id'] ] ) ) {
+						return false;
+					}
 					if ( '' !== $state && $row['state'] !== $state ) {
 						return false;
 					}
@@ -595,7 +613,7 @@ class Digispot_Tracked_Keywords {
 	}
 
 	/** Search Console page key → {post_id, title, url}. */
-	private static function resolve_page( $page_key ) {
+	public static function resolve_page( $page_key ) {
 		if ( class_exists( 'Digispot_GSC_Query_Helper' ) ) {
 			return Digispot_GSC_Query_Helper::resolve_slug_key( $page_key );
 		}
@@ -697,5 +715,19 @@ class Digispot_Tracked_Keywords {
 			},
 			(array) $rows
 		);
+	}
+
+	/**
+	 * Ids of the keywords saved from one source (e.g. `starter`, the Auto-suggested lane).
+	 *
+	 * @return int[]
+	 */
+	public static function ids_by_source( $source ) {
+		global $wpdb;
+		if ( ! self::ready() || ! in_array( $source, self::SOURCES, true ) ) {
+			return array();
+		}
+		// phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQL.NotPrepared -- prefixed plugin table; value prepared.
+		return array_map( 'intval', (array) $wpdb->get_col( $wpdb->prepare( 'SELECT id FROM ' . self::table() . ' WHERE source = %s ORDER BY id DESC LIMIT %d', $source, self::CAP ) ) );
 	}
 }

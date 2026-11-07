@@ -18,7 +18,8 @@
  *      what guarantees nothing is stored for eternity.
  *
  * Schedules (registered in init.php):
- *   - digispot_crawl_verify   : every_minute  (pending backlog + IP origins)
+ *   - digispot_crawl_verify      : every 15 minutes (pending backlog + IP origins)
+ *   - digispot_crawl_verify_soon : one-off, a minute after new rows arrive
  *   - digispot_crawl_maintain : daily         (refresh ranges + decay)
  *
  * @package Digispot_AI
@@ -72,6 +73,8 @@ class Digispot_Crawl_Cron {
         require_once __DIR__ . '/class-crawl-events.php';
         add_action( 'digispot_crawl_verify', array( $this, 'verify_pending' ) );
         add_action( 'digispot_crawl_verify', array( $this, 'resolve_origins' ), 20 );
+        add_action( 'digispot_crawl_verify_soon', array( $this, 'verify_pending' ) );
+        add_action( 'digispot_crawl_verify_soon', array( $this, 'resolve_origins' ), 20 );
         add_action( 'digispot_crawl_maintain', array( $this, 'maintain' ) );
         // One-shot after the module is enabled, so verification works on day one.
         add_action( 'digispot_crawl_bootstrap_ranges', array( $this, 'refresh_ranges' ) );
@@ -92,7 +95,7 @@ class Digispot_Crawl_Cron {
      * @param int  $limit      Rows to resolve (0 = VERIFY_BATCH).
      * @param bool $local_only Inside a request (the admin list): only published-range
      *                         checks, no DNS / ASN lookups and no table maintenance;
-     *                         the every-minute cron does the rest.
+     *                         the verify cron does the rest.
      */
     public function verify_pending( $limit = 0, $local_only = false ) {
         global $wpdb;
@@ -138,7 +141,7 @@ class Digispot_Crawl_Cron {
             // Same crawler IP already judged on another row (bot_ip index): reuse it.
             $verdict = $wpdb->get_var(
                 $wpdb->prepare(
-                    "SELECT verification FROM {$this->hot_table} WHERE bot_id = %s AND ip = %s AND verification <> 'pending' LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+                    "SELECT verification FROM {$this->hot_table} WHERE bot_id = %s AND ip = %s AND verification NOT IN ('pending', 'claimed') LIMIT 1", // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
                     $r['bot_id'],
                     $r['ip']
                 )
@@ -148,7 +151,7 @@ class Digispot_Crawl_Cron {
                 if ( $local_only && ( 'dns' === $hint || 0 === strpos( $hint, 'asn:' ) ) ) {
                     continue; // Network lookup: left for the cron.
                 }
-                $verdict = $verifier->verify( $r['bot_id'], $hint, $r['ip'] );
+                $verdict = $verifier->verify( $r['bot_id'], $hint, $r['ip'], ! $local_only );
             }
 
             $wpdb->query(
@@ -165,11 +168,15 @@ class Digispot_Crawl_Cron {
         // Keep the hot table inside its window and cap all day, not only at the daily run.
         if ( ! $local_only ) {
             $this->keep_bounded();
+            // A full batch may mean more are waiting: run again in a minute.
+            if ( count( $rows ) >= $limit && function_exists( 'digispot_crawl_log_queue_verify' ) ) {
+                digispot_crawl_log_queue_verify();
+            }
         }
     }
 
     /**
-     * Every-minute bound on the hot tables: roll rows past the detail window
+     * Frequent bound on the hot tables (each verify run): roll rows past the detail window
      * into daily counts, then enforce the row caps. One index probe each when
      * there is nothing to do; at most 10 s of chunked work when there is.
      * The referrals table is included: any visitor can add rows to it with a
@@ -216,6 +223,43 @@ class Digispot_Crawl_Cron {
             ),
             false
         );
+        if ( $lists ) {
+            // Small autoloaded flag, so requests never load the large list to check it.
+            update_option( 'digispot_crawl_ranges_at', time(), true );
+            $this->recheck_claimed( $lists );
+        }
+    }
+
+    /**
+     * Rows judged "claimed" because the evidence was missing (list not fetched,
+     * owner lookup failed) go back to pending, so a list that arrived later or
+     * a lookup that works now can still verify or flag them.
+     *
+     * @param array $lists Cached lists by source id.
+     */
+    private function recheck_claimed( array $lists ) {
+        global $wpdb;
+        $sets = array();
+        foreach ( digispot_ip_range_sources() as $id => $src ) {
+            if ( ! empty( $lists[ $id ] ) ) {
+                $sets[ $src['set'] ] = true;
+            }
+        }
+        $bots = array();
+        foreach ( digispot_crawler_dictionary() as $c ) {
+            if ( isset( $sets[ $c['verify'] ] ) || 0 === strpos( $c['verify'], 'asn:' ) || 'dns' === $c['verify'] ) {
+                $bots[] = $c['id'];
+            }
+        }
+        if ( ! $bots ) {
+            return;
+        }
+        $in = implode( ',', array_fill( 0, count( $bots ), '%s' ) );
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- table name from $wpdb->prefix; values bound via prepare().
+        $n = $wpdb->query( $wpdb->prepare( "UPDATE {$this->hot_table} SET verification = 'pending' WHERE verification = 'claimed' AND ip IS NOT NULL AND ip <> '' AND bot_id IN ({$in})", $bots ) );
+        if ( $n && function_exists( 'digispot_crawl_log_queue_verify' ) ) {
+            digispot_crawl_log_queue_verify();
+        }
     }
 
     /**
@@ -223,7 +267,8 @@ class Digispot_Crawl_Cron {
      * vendor in the registry uses) and return a flat CIDR list.
      */
     private function fetch_cidr_list( $url ) {
-        $resp = wp_remote_get( $url, array( 'timeout' => 10 ) );
+        // Published lists are tens of KB; cap the download well above that.
+        $resp = wp_remote_get( $url, array( 'timeout' => 10, 'limit_response_size' => 2 * MB_IN_BYTES ) );
         if ( is_wp_error( $resp ) || 200 !== (int) wp_remote_retrieve_response_code( $resp ) ) {
             return array();
         }

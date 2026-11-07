@@ -26,8 +26,9 @@ class Digispot_SEO_Database_Installer {
 	 * columns, new indexes, new tables) — never for a destructive change.
 	 * 2.0.0 was 1.0.0's shipped schema; 2.1.0 adds digispot_seo_pack_scores;
 	 * 2.2.0 adds digispot_content_facts + digispot_content_terms.
+	 * 2.2.2 adds idx_issue_summary on digispot_seo_issues (site issue summary).
 	 */
-	const DB_VERSION = '2.2.1';
+	const DB_VERSION = '2.2.2';
 
 	/**
 	 * Version-gated ensure-schema, called on every request from
@@ -156,7 +157,8 @@ class Digispot_SEO_Database_Installer {
 			KEY idx_fixed_manually (fixed_manually),
 			KEY idx_ignored (ignored),
 			KEY idx_composite_lookup (post_id, severity, category),
-			KEY idx_composite_run (run_id, post_id, checker_id)
+			KEY idx_composite_run (run_id, post_id, checker_id),
+			KEY idx_issue_summary (post_id, status, severity, score, checker_id)
 		) $charset_collate;";
 
 		dbDelta( $sql_issues );

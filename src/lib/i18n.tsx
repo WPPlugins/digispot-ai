@@ -69,6 +69,7 @@ export function valueLabel(value: string | null | undefined): string {
     Content: __('Content', 'digispot-ai'),
     Local: __('Local', 'digispot-ai'),
     Other: __('Other', 'digispot-ai'),
+    Pro: __('Pro', 'digispot-ai'),
     Technical: __('Technical', 'digispot-ai'),
     dropping: __('dropping', 'digispot-ai'),
     rising: __('rising', 'digispot-ai'),

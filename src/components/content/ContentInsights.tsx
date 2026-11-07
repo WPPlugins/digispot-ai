@@ -44,7 +44,7 @@ export function ContentInsights({ insights, thinThreshold }: { insights: Content
   return (
     <ul className="divide-y divide-gray-100">
       {insights.map((insight) => {
-        const to = insight.filter ? `/content/pages?filter=${insight.filter}` : '/content/keywords?view=site'
+        const to = insight.filter ? `/seo-audit/content/pages?filter=${insight.filter}` : '/search-ai/keywords?tab=potential&source=phrases'
         return (
           <li key={insight.id} className="flex items-center gap-3 py-2">
             <span className={`h-2 w-2 shrink-0 rounded-full ${DOT[insight.severity]}`} aria-hidden />

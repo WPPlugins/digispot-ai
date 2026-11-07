@@ -128,6 +128,8 @@ const SeoAudit: React.FC = () => {
   const [auditSuccess, setAuditSuccess] = useState<string | null>(null);
   const [recentCompleted, setRecentCompleted] = useState<RecentCompleted[]>([]);
   const batchTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  /** Pages waiting in the queue at the last read; the batch call runs only while > 0. */
+  const pendingRef = useRef(0);
   const currentPageRef = useRef(1);
   const filterGradeRef = useRef(filterGrade);
   const filterPostTypeRef = useRef(filterPostType);
@@ -258,9 +260,9 @@ const SeoAudit: React.FC = () => {
     }
   };
 
-  // Start / stop the active batch-processing poll.
-  // While there are pending or processing items, we POST to process-batch every
-  // 3 seconds — each call processes ~3 pages synchronously on the server.
+  // Start / stop the audit progress poll (every 3 s while the queue is active).
+  // While pages are pending it POSTs process-batch (~3 pages on the server);
+  // when only cron-held pages remain it reads the stats.
   const startBatchPolling = useCallback(() => {
     if (batchTimerRef.current) return; // already running
 
@@ -271,11 +273,20 @@ const SeoAudit: React.FC = () => {
       if (inFlight) return;
       inFlight = true;
       try {
-        const result = await processBatch();
-        setQueueStats(result.stats);
-        setRecentCompleted(result.recent_completed);
+        // Only pages still waiting need this screen's help; while cron is
+        // already working the last ones, read the stats instead.
+        let stats: QueueStats;
+        if (pendingRef.current > 0) {
+          const result = await processBatch();
+          stats = result.stats;
+          setRecentCompleted(result.recent_completed);
+        } else {
+          stats = await getQueueStats();
+        }
+        pendingRef.current = stats.pending;
+        setQueueStats(stats);
 
-        const active = result.stats.pending + result.stats.processing;
+        const active = stats.pending + stats.processing;
         if (active === 0) {
           // Queue drained — stop polling and refresh page data.
           stopBatchPolling();
@@ -311,6 +322,7 @@ const SeoAudit: React.FC = () => {
   // When queueStats becomes available (from fetchData), start polling if active.
   useEffect(() => {
     if (queueStats && (queueStats.pending > 0 || queueStats.processing > 0)) {
+      pendingRef.current = queueStats.pending;
       startBatchPolling();
     }
   }, [queueStats?.pending, queueStats?.processing]);
@@ -536,7 +548,7 @@ const SeoAudit: React.FC = () => {
               sub={siteStats.criticalIssues > 0 ? __('Click to see and fix them', 'digispot-ai') : __('Nothing critical right now', 'digispot-ai')}
               icon={<AlertTriangle size={20} />}
               tone={siteStats.criticalIssues > 0 ? 'red' : 'green'}
-              onClick={siteStats.criticalIssues > 0 ? () => navigate('/ai-seo') : undefined}
+              onClick={siteStats.criticalIssues > 0 ? () => navigate('/seo-audit/issues') : undefined}
             />
           </div>
 
@@ -652,11 +664,11 @@ const SeoAudit: React.FC = () => {
               </p>
             </div>
             <Link
-              to="/ai-seo"
+              to="/seo-audit/issues"
               className="inline-flex items-center gap-1.5 rounded-lg bg-brand-500 px-3 py-2 text-xs font-semibold text-white hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-blue-600/25 hover:ring-2 hover:ring-blue-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 shadow-xs"
             >
               <Sparkles size={14} />
-              {__('Open AI Fixes', 'digispot-ai')}
+              {__('Open Issues', 'digispot-ai')}
               <ChevronRight size={14} />
             </Link>
           </div>

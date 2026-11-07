@@ -189,7 +189,7 @@ class Digispot_Page_Schema_Metabox {
                 <div style="background: #fff3cd; border: 1px solid #ffc107; padding: 10px; border-radius: 4px;">
                     <p style="margin: 0; font-size: 12px;">
                         <strong>Note:</strong> No site-level schema is configured.
-                        <a href="<?php echo esc_url( admin_url('admin.php?page=digispot-ai-settings#site-settings') ); ?>">Configure site schema</a>
+                        <a href="<?php echo esc_url( admin_url('admin.php?page=digispot-ai-appearance#/appearance/schema') ); ?>">Configure site schema</a>
                         for better SEO.
                     </p>
                 </div>

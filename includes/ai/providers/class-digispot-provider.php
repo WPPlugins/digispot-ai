@@ -78,7 +78,7 @@ class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
         // All platform traffic goes through the shared client (auth header, client
         // identification, TLS policy, timeouts) — never a bare wp_remote_post here.
         $client = new Digispot_Cloud_Client();
-        $res    = $client->post( self::ACTION_PATH, $body, array( 'token' => $token, 'timeout' => 30 ) );
+        $res    = $client->post( self::ACTION_PATH, $body, array( 'token' => $token, 'timeout' => Digispot_AI_Provider_Base::TIMEOUT ) );
 
         if ( empty( $res['ok'] ) ) {
             switch ( $res['code'] ) {

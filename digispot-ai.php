@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Digispot AI
  * Description: SEO optimization powered by Digispot AI
- * Version: 1.0.2
+ * Version: 1.0.3
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Digispot AI
@@ -18,7 +18,14 @@ if (!defined('WPINC')) {
     die;
 }
 
-define('DIGISPOT_AI_VERSION', '1.0.2');
+define('DIGISPOT_AI_VERSION', '1.0.3');
+/**
+ * Add-on API version (integer). An add-on such as Digispot AI Pro declares the version it
+ * was built against when it registers (Digispot_Addons::register()); a different number
+ * means the hooks, module contract, REST helpers or window.digispotAi surface changed in a
+ * way the add-on cannot rely on. Bump only on a breaking change; additive changes keep it.
+ */
+define('DIGISPOT_AI_ADDON_API_VERSION', 1);
 define('DIGISPOT_AI_PLUGIN_DIR', plugin_dir_path(__FILE__));
 define('DIGISPOT_AI_PLUGIN_URL', plugin_dir_url(__FILE__));
 
@@ -343,7 +350,14 @@ Digispot_Fix_Log_REST::init();
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/interface-module.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-module-base.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-access.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-addons.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-addons-rest.php';
+Digispot_Addons_REST::init();
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-menu-notice.php';
+Digispot_Menu_Notice::init();
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-client-ip.php';
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-ip-blocklist.php';
+Digispot_Ip_Blocklist::init();
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-rest-batch.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/class-module-registry.php';
 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/core/modules.php';
@@ -414,7 +428,8 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/builders/class-builder-panel.php
 Digispot_Builder_Panel::boot();
 
 /**
- * Boot the module registry: let modules self-register, then start enabled ones.
+ * Boot the module registry: let modules (and add-ons) self-register, then start
+ * enabled ones. Pro modules the add-on did not provide stay as locked stubs.
  */
 add_action(
     'plugins_loaded',
@@ -422,6 +437,22 @@ add_action(
         $registry = Digispot_Module_Registry::instance();
         do_action( 'digispot_register_modules', $registry );
         $registry->boot();
+        // Locked Pro stubs never run (disabled, empty register()); they carry translated names,
+        // so they join the registry at init, when translations may load.
+        add_action(
+            'init',
+            function () use ( $registry ) {
+                Digispot_Addons::register_pro_stubs( $registry );
+            },
+            1
+        );
+        /**
+         * Digispot AI is fully loaded: modules are registered and booted. Add-ons
+         * that need a booted module (not just its registration) start here.
+         *
+         * @param Digispot_Module_Registry $registry The module registry.
+         */
+        do_action( 'digispot_ai_loaded', $registry );
     },
     20
 );
@@ -488,6 +519,8 @@ define('DIGISPOT_AI_PROVISION_VERSION', 1);
  *                           its first load instead (digispot_ai_maybe_provision()).
  */
 function digispot_ai_activate($network_wide = false) {
+    // First, so a fresh install is told apart from an update before any table exists.
+    Digispot_Menu_Notice::record_version();
     digispot_ai_provision_site(true);
 
     // Lifecycle telemetry. No-ops unless the site owner has explicitly opted in;
@@ -593,7 +626,7 @@ function digispot_ai_deactivate() {
     if ( function_exists( 'digispot_crawl_log_clear_cron' ) ) {
         digispot_crawl_log_clear_cron();
     }
-    foreach ( array( 'digispot_process_seo_queue', 'digispot_site_audit_daily', 'digispot_indexnow_submit' ) as $digispot_hook ) {
+    foreach ( array( 'digispot_process_seo_queue', 'digispot_site_audit_daily', 'digispot_indexnow_submit', 'digispot_sitemap_regenerate', 'digispot_overview_snapshot' ) as $digispot_hook ) {
         wp_unschedule_hook( $digispot_hook );
     }
 

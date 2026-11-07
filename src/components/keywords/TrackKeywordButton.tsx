@@ -13,7 +13,7 @@ interface TrackKeywordButtonProps {
   className?: string
 }
 
-/** "Track" on a keyword row; turns into a "Tracked" link to Content → Keywords → Tracked. */
+/** "Track" on a keyword row; turns into a "Tracked" link to Search & AI → Keywords → Your keywords. */
 export function TrackKeywordButton({ keyword, postId, source = 'suggested', className = '' }: TrackKeywordButtonProps) {
   const tracked = useTrackedSet()
   const [busy, setBusy] = useState(false)
@@ -25,9 +25,9 @@ export function TrackKeywordButton({ keyword, postId, source = 'suggested', clas
   if (tracked.set.has(key)) {
     return (
       <Link
-        to="/content/keywords?view=tracked"
+        to="/search-ai/keywords?tab=saved"
         className={`inline-flex items-center gap-0.5 rounded px-1.5 py-px text-2xs font-semibold text-green-700 hover:bg-green-50 ${className}`}
-        title={__('Tracked: see it under Keywords → Tracked keywords', 'digispot-ai')}
+        title={__('Saved: see it under Keywords → Your keywords', 'digispot-ai')}
       >
         <Check size={11} aria-hidden /> {__('Tracked', 'digispot-ai')}
       </Link>

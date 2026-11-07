@@ -13,6 +13,8 @@ if (!defined('ABSPATH')) {
     exit;
 }
 
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-page-fetcher.php';
+
 class Digispot_Elementor_Integration {
 
     /**
@@ -209,7 +211,7 @@ class Digispot_Elementor_Integration {
             $real_score = $result['seo_meta']['estimated_score'] ?? null;
             if (file_exists(DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php')) {
                 require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-seo-analyzer.php';
-                delete_transient('digispot_rendered_' . $page_id);
+                Digispot_Page_Fetcher::cache_forget((int) $page_id);
                 try {
                     $analyzer = new Digispot_SEO_Analyzer();
                     $audit = $analyzer->analyze_post($page_id);

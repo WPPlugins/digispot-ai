@@ -134,6 +134,39 @@ const copyPhpFiles = () => {
   };
 };
 
+// Splits the admin app (src/main.tsx) so its entry file holds only the
+// bootstrap. Pages are React.lazy chunks; everything the shell loads up front
+// goes to 'app-core' (our code) and 'vendor' (node_modules), so a lazy page
+// imports those chunks and never the entry (see noEntryImports). Modules the
+// editor entries also use are left to Rollup's shared chunks, so the post
+// editors never download the admin app.
+const APP_ENTRY = '/src/main.tsx';
+const OTHER_ENTRIES = ['/src/editors/gutenberg/main.tsx', '/src/editors/classic/main.ts', '/src/editors/builder-panel/main.tsx'];
+type ModuleInfoLookup = (id: string) => { importedIds: readonly string[] } | null;
+const staticReach = (roots: string[], getModuleInfo: ModuleInfoLookup): Set<string> => {
+  const seen = new Set<string>();
+  const queue = [...roots];
+  while (queue.length) {
+    const id = queue.pop() as string;
+    if (seen.has(id)) continue;
+    seen.add(id);
+    queue.push(...(getModuleInfo(id)?.importedIds ?? []));
+  }
+  return seen;
+};
+let appOnly: Set<string> | null = null;
+const appChunk = (id: string, getModuleInfo: ModuleInfoLookup): string | undefined => {
+  if (!appOnly) {
+    const root = process.cwd();
+    const app = staticReach([root + APP_ENTRY], getModuleInfo);
+    const editors = staticReach(OTHER_ENTRIES.map((e) => root + e), getModuleInfo);
+    appOnly = new Set([...app].filter((m) => !editors.has(m)));
+  }
+  // Stylesheets stay with the entry so the CSS keeps its enqueued name (digispot-ai-app.css).
+  if (!appOnly.has(id) || id === process.cwd() + APP_ENTRY || /\.css($|\?)/.test(id)) return undefined;
+  return id.includes('/node_modules/') ? 'vendor' : 'app-core';
+};
+
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react(), copyStaticAdminAssets(), copyPhpFiles(), i18nChunkMap(), noEntryImports()],
@@ -181,7 +214,8 @@ export default defineConfig({
         // entries with ?ver=, the chunk's import has none, and the browser
         // would run the entry (the whole app) a second time. Rollup's
         // CommonJS helpers are the usual culprit, so they get their own chunk.
-        manualChunks: (id) => (id.includes('commonjsHelpers') ? 'cjs-helpers' : undefined),
+        manualChunks: (id, { getModuleInfo }) =>
+          id.includes('commonjsHelpers') ? 'cjs-helpers' : appChunk(id, getModuleInfo),
         // Vite already names each entry's CSS after its entry key
         // (digispot-ai-app.css / digispot-ai-gutenberg-editor.css), so keep that
         // name. Forcing every .css to the single literal 'digispot-ai-app.css'

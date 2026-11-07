@@ -4,17 +4,24 @@ import { ChevronRight, Eye, PenLine, ShieldCheck } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Switch } from '../ui/switch';
 import AppNotice from '../ui/app-notice';
+import { InfoTooltip } from '../ui/info-tooltip';
 import { Skeleton } from '../ui/skeleton';
 import { toUserApiMessage } from '../../api/apiErrors';
-import { getMcpGuard, updateMcpGuard, type McpGuard, type McpGuardSettings } from '../../api/mcpApi';
+import { AppSelect } from '../ui/app-select';
+import { getMcpGuard, updateMcpGuard, type McpAppLevel, type McpGuard, type McpGuardSettings } from '../../api/mcpApi';
+import { appLevelOptions } from './AgentActivity';
 
-type Patch = Partial<Omit<McpGuardSettings, 'paused'>>;
+type Patch = Partial<Omit<McpGuardSettings, 'paused' | 'held' | 'levels'>>;
 
-function Row({ title, hint, children }: { title: string; hint?: React.ReactNode; children: React.ReactNode }) {
+/** One setting: a short hint under the title; anything longer goes in the hover tip. */
+function Row({ title, hint, tip, children }: { title: string; hint?: React.ReactNode; tip?: string; children: React.ReactNode }) {
   return (
     <div className="flex items-start justify-between gap-3 py-2.5">
       <div className="min-w-0">
-        <div className="text-sm text-gray-900">{title}</div>
+        <div className="flex items-center gap-1.5 text-sm text-gray-900">
+          {title}
+          {tip && <InfoTooltip content={tip} />}
+        </div>
         {hint && <div className="text-xs text-gray-500">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
@@ -105,26 +112,33 @@ export function GuardrailsCard({ environment, onSaved }: { environment: string; 
           {__('Guardrails', 'digispot-ai')}
         </h2>
         <p className="text-xs text-gray-500">
-          {__('Every change an agent makes is logged with before and after, and can be undone. These rules decide what it may change in the first place.', 'digispot-ai')}
+          {__('Every agent change is logged with before and after and can be undone. These rules decide what an agent may change at all.', 'digispot-ai')}
         </p>
         {error && <AppNotice className="mt-2" variant="error" message={error} onDismiss={() => setError(null)} />}
 
         <div className="mt-2 divide-y divide-gray-100">
           <Row
-            title={__('Review changes before they go live', 'digispot-ai')}
+            title={__('New connections may', 'digispot-ai')}
+            tip={__('Each connection has its own level, changed any time under Activity → Connections. This is the level an application password starts with, and the choice preselected when an app signs in or you create an API token.', 'digispot-ai')}
             hint={
-              <>
-                {__('Agent changes wait in the approvals queue with a preview. Canonical and redirect changes always wait, whatever this is set to.', 'digispot-ai')}
-                {!s.approval && environment === 'production' && (
-                  <span className="mt-0.5 block text-amber-700">{__('Recommended on a live site.', 'digispot-ai')}</span>
-                )}
-              </>
+              s.default_level === 'write' && environment === 'production'
+                ? <span className="text-amber-700">{__('On a live site, Suggest changes is the safer start.', 'digispot-ai')}</span>
+                : __('The level a new app, token or application password starts with.', 'digispot-ai')
             }
           >
-            <Switch checked={s.approval} onCheckedChange={(v) => save({ approval: v })} aria-label={__('Review changes before they go live', 'digispot-ai')} />
+            <div className="w-44">
+              <AppSelect
+                size="sm"
+                aria-label={__('New connections may', 'digispot-ai')}
+                value={s.default_level}
+                onChange={(v) => save({ default_level: v as McpAppLevel })}
+                contentClassName="w-80"
+                options={appLevelOptions()}
+              />
+            </div>
           </Row>
 
-          <Row title={__('Change limits per agent', 'digispot-ai')} hint={__('Changes allowed per hour and per day, counted per agent. 0 means no limit.', 'digispot-ai')}>
+          <Row title={__('Change limits per agent', 'digispot-ai')} hint={__('Per hour and per day, counted per agent. 0 = no limit.', 'digispot-ai')}>
             <div className="flex items-center gap-2 text-xs text-gray-600">
               <LimitInput value={s.hourly_limit} label={__('Changes per hour', 'digispot-ai')} onSave={(n) => save({ hourly_limit: n })} />
               <span>{__('/ hour', 'digispot-ai')}</span>
@@ -135,7 +149,8 @@ export function GuardrailsCard({ environment, onSaved }: { environment: string; 
 
           <Row
             title={__('Keyword lookups per agent', 'digispot-ai')}
-            hint={__('Keyword demand and Web Vitals lookups each agent may run per day. They use the free lookup allowance you share with your team; cached results are always free. 0 means no limit.', 'digispot-ai')}
+            tip={__('Lookups use the free allowance you share with your team; cached results are always free.', 'digispot-ai')}
+            hint={__('Keyword demand and Web Vitals lookups per day. 0 = no limit.', 'digispot-ai')}
           >
             <div className="flex items-center gap-2 text-xs text-gray-600">
               <LimitInput value={s.lookup_limit} label={__('Lookups per day', 'digispot-ai')} onSave={(n) => save({ lookup_limit: n })} />
@@ -190,8 +205,19 @@ export function GuardrailsCard({ environment, onSaved }: { environment: string; 
             </label>
           </div>
 
-          <Row title={__('Email alerts', 'digispot-ai')} hint={__('A new agent, a known agent calling from a new network, a blocked call, an agent hitting its limit, or a change waiting for you. At most one email per agent per hour for each kind.', 'digispot-ai')}>
+          <Row
+            title={__('Email alerts', 'digispot-ai')}
+            tip={__('At most one email per agent per hour for each kind of alert.', 'digispot-ai')}
+            hint={__('New agent, new network, blocked call, limit reached, or a change waiting for you.', 'digispot-ai')}
+          >
             <Switch checked={s.alerts.enabled} onCheckedChange={(v) => save({ alerts: { ...s.alerts, enabled: v } })} aria-label={__('Email alerts', 'digispot-ai')} />
+          </Row>
+          <Row
+            title={__('Hold agents on a new network', 'digispot-ai')}
+            tip={__('A credential calling from a network it never used before is paused before the call runs; resume it under Activity → Connections. Its first connection is never held, and signed-in administrators are not held.', 'digispot-ai')}
+            hint={__('Pause an agent that calls from an unknown network until you resume it.', 'digispot-ai')}
+          >
+            <Switch checked={s.hold_new_network} onCheckedChange={(v) => save({ hold_new_network: v })} aria-label={__('Hold agents on a new network', 'digispot-ai')} />
           </Row>
           {s.alerts.enabled && (
             <label className="block pb-2.5 text-xs text-gray-600">
@@ -212,19 +238,24 @@ export function GuardrailsCard({ environment, onSaved }: { environment: string; 
         <div className="divide-y divide-gray-100">
           <Row
             title={__('Hide the last part of IP addresses', 'digispot-ai')}
-            hint={__('The activity log and CSV keep only the network part (203.0.113.45 is kept as 203.0.113.0). Helps with privacy laws such as the GDPR.', 'digispot-ai')}
+            tip={__('Helps with privacy laws such as the GDPR.', 'digispot-ai')}
+            hint={__('The log and CSV keep 203.0.113.45 as 203.0.113.0.', 'digispot-ai')}
           >
             <Switch checked={s.mask_ip} onCheckedChange={(v) => save({ mask_ip: v })} aria-label={__('Hide the last part of IP addresses', 'digispot-ai')} />
           </Row>
           <Row
             title={__('Site is behind Cloudflare', 'digispot-ai')}
-            hint={__('Log the visitor IP Cloudflare passes on, but only for requests that really come from Cloudflare.', 'digispot-ai')}
+            tip={__('Only for requests that really come from a Cloudflare edge; anyone else sending that header is ignored.', 'digispot-ai')}
+            hint={__('Log the visitor IP Cloudflare passes on.', 'digispot-ai')}
           >
             <Switch checked={s.cloudflare} onCheckedChange={(v) => save({ cloudflare: v })} aria-label={__('Site is behind Cloudflare', 'digispot-ai')} />
           </Row>
           <label className="block py-2.5 text-xs text-gray-600">
-            <span className="block text-sm text-gray-900">{__('Trusted proxies', 'digispot-ai')}</span>
-            {__('IP addresses or ranges of your load balancer or proxy, one per line. Their forwarded IP is used; everyone else’s is ignored, so agents cannot fake theirs.', 'digispot-ai')}
+            <span className="flex items-center gap-1.5 text-sm text-gray-900">
+              {__('Trusted proxies', 'digispot-ai')}
+              <InfoTooltip content={__('Only a listed proxy’s forwarded IP is used; everyone else’s is ignored, so agents cannot fake theirs.', 'digispot-ai')} />
+            </span>
+            {__('Load balancer or proxy IPs or ranges, one per line.', 'digispot-ai')}
             <textarea
               rows={3}
               value={proxies}
@@ -249,7 +280,7 @@ export function GuardrailsCard({ environment, onSaved }: { environment: string; 
               guard.abilities.length,
             )}
           </summary>
-          <p className="px-2.5 pb-1 text-3xs text-gray-500">
+          <p className="px-2.5 pb-1 text-xs text-gray-500">
             {__('Every tool registered on this site, from any plugin. Untick one to block it for all agents.', 'digispot-ai')}
           </p>
           <div className="max-h-72 overflow-auto">

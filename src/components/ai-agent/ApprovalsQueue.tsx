@@ -491,9 +491,9 @@ export function ApprovalsQueue({ refreshKey, onDecided }: { refreshKey: number; 
               </h2>
               <p className="mt-0.5 text-xs text-gray-500">
                 {pending.length > 0
-                  ? __('Nothing on your site changes until you approve. Approved changes are saved in the change history and can be undone.', 'digispot-ai')
+                  ? __('Nothing changes until you approve. Approved changes go to the change history and can be undone.', 'digispot-ai')
                   : items
-                    ? __("You're all caught up. Changes that need your OK show up here with a before and after preview.", 'digispot-ai')
+                    ? __('All caught up. Changes that need your OK show up here with a before and after preview.', 'digispot-ai')
                     : __('Loading requests…', 'digispot-ai')}
               </p>
             </div>
@@ -559,6 +559,13 @@ export function ApprovalsQueue({ refreshKey, onDecided }: { refreshKey: number; 
                         <span title={__('Changes page content, canonical URLs or schema, so it always needs your OK.', 'digispot-ai')}>
                           <Badge variant="warning" size="xs">
                             {__('High impact', 'digispot-ai')}
+                          </Badge>
+                        </span>
+                      )}
+                      {item.reason === 'suggest' && (
+                        <span title={__('From an app set to Suggest changes: it always waits for you.', 'digispot-ai')}>
+                          <Badge variant="default" size="xs">
+                            {__('Suggestion', 'digispot-ai')}
                           </Badge>
                         </span>
                       )}

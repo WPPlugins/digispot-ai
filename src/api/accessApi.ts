@@ -5,7 +5,7 @@ import { __ } from '@wordpress/i18n';
 export type CreditPool = 'ai' | 'data' | 'pulse';
 
 /** Access tier a feature needs: free, a Digispot AI account, or credits from one pool. */
-export type AccessRequirement = '' | 'account' | `credits:${CreditPool}`;
+export type AccessRequirement = '' | 'account' | 'pro' | `credits:${CreditPool}`;
 
 export interface PoolBalance {
   used: number;
@@ -20,11 +20,18 @@ export interface PoolBalance {
 export interface AccessSummary {
   account: boolean;
   plan: string | null;
+  /** Whether this account's plan includes Digispot AI Pro (null when not connected or unknown). */
+  plan_includes_pro?: boolean | null;
   pools: Record<CreditPool, PoolBalance | null>;
   connect_path: string;
   billing_url: string;
   /** Paid keyword research: whether this user may start it, and what it costs (display only). */
-  keyword_research?: { can_spend: boolean; costs: { research: number; exact: number } };
+  keyword_research?: { can_spend: boolean; costs: { research: number; exact: number }; /** 1.0.3: markets paid data covers. */ markets?: string[] };
+  /** The Digispot AI Pro add-on is registered (absent in older payloads). */
+  pro?: boolean;
+  pro_url?: string;
+  /** Registered add-ons: slug → version. */
+  addons?: Record<string, string>;
 }
 
 export function fetchAccess(refresh = false): Promise<AccessSummary> {

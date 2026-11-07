@@ -20,6 +20,8 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-page-fetcher.php';
+
 final class Digispot_Cache_Purger {
 
 	const OPTION_LAST_PURGE = 'digispot_head_last_purge';
@@ -192,7 +194,7 @@ final class Digispot_Cache_Purger {
 		if ( count( $ids ) > self::BULK_THRESHOLD ) {
 			foreach ( $ids as $post_id ) {
 				clean_post_cache( (int) $post_id );
-				delete_transient( 'digispot_rendered_' . (int) $post_id );
+				Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 				self::$purged[ (int) $post_id ] = true;
 			}
 			self::purge_all();
@@ -234,7 +236,7 @@ final class Digispot_Cache_Purger {
 		$url = (string) get_permalink( $post_id );
 
 		clean_post_cache( $post_id );
-		delete_transient( 'digispot_rendered_' . $post_id );
+		Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 
 		$ran = array();
 		foreach ( self::vendors() as $vendor ) {

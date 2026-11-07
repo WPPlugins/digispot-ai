@@ -206,7 +206,7 @@ class Digispot_Checker_Meta_Title extends Digispot_Checker_Base {
 		$recommended = Digispot_Theme_Compat::title_rewrite_recommended();
 		$enabled     = Digispot_Theme_Compat::title_rewrite_enabled();
 		if ( $recommended && ! $enabled ) {
-			$recommendation = __( 'Your theme writes its own page title. Turn on Title rewrite (Settings → Site & Branding → Theme & Cache) so your Digispot title is used.', 'digispot-ai' );
+			$recommendation = __( 'Your theme writes its own page title. Turn on Title rewrite (Search Appearance → Site & schema → Theme & Cache) so your Digispot title is used.', 'digispot-ai' );
 		} elseif ( $enabled ) {
 			$recommendation = __( 'Title rewrite is on, but another plugin changes the page before Digispot can. Check your theme and plugin SEO options.', 'digispot-ai' );
 		} else {

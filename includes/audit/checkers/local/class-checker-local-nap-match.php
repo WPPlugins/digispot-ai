@@ -138,7 +138,7 @@ class Digispot_Checker_Local_Nap_Match extends Digispot_Checker_Base {
 			'message'        => $message,
 			'recommendation' => __( 'Make sure the visible name, address and phone number on this page exactly match your business record.', 'digispot-ai' ),
 			'evidence'       => array( 'mismatched' => $missing ),
-			'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/content/local-seo' ),
+			'fix'            => array( 'label' => __( 'Open Local SEO', 'digispot-ai' ), 'href' => '/appearance/local-seo' ),
 		) );
 	}
 }

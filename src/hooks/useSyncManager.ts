@@ -1,10 +1,16 @@
 import { useState, useMemo, useCallback, useEffect } from 'react';
 import { getApi, readResponseJson } from '../api/getApi';
+import { getLatestSyncJob, startBackgroundSync } from '../api/googleApi';
 import { onGoogleConnectionChanged } from '../lib/googleConnectionEvents';
 import { canAccess } from '../lib/access';
 import { __, _x, _nx, sprintf } from '@wordpress/i18n';
 
 export type SyncServiceType = 'gsc' | 'ga4' | 'gbp';
+
+const BACKGROUND_SYNC_POLL_MS = 5000;
+/** No job row by then: WP-Cron is not running on this site. */
+const BACKGROUND_SYNC_START_MS = 30000;
+const BACKGROUND_SYNC_LIMIT_MS = 10 * 60 * 1000;
 
 export interface UseSyncManagerReturn {
   syncing: boolean;
@@ -223,6 +229,28 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
     return Math.max(0, Math.ceil(timeRemaining / 60000));
   }, [lastSyncTime]);
 
+  /**
+   * GSC and GA4 sync in WP-Cron so "Sync now" never hits a host's request
+   * time limit. Resolves with the finished job, or null when the background
+   * run never started (cron off): the caller then syncs inside the request.
+   */
+  const runInBackground = useCallback(async (svc: 'gsc' | 'ga4') => {
+    const start = await startBackgroundSync(svc);
+    const since = (start.requested_at || Math.floor(Date.now() / 1000)) - 5;
+    const begun = Date.now();
+    let seen = false;
+    while (Date.now() - begun < BACKGROUND_SYNC_LIMIT_MS) {
+      await new Promise((resolve) => setTimeout(resolve, BACKGROUND_SYNC_POLL_MS));
+      const job = await getLatestSyncJob(svc);
+      const ours = !!job && (job.started_at_unix ?? 0) >= since;
+      if (ours && job.status === 'completed') return job;
+      if (ours && job.status === 'failed') throw new Error(job.error || __('Sync failed', 'digispot-ai'));
+      seen = seen || ours;
+      if (!seen && Date.now() - begun > BACKGROUND_SYNC_START_MS) return null;
+    }
+    throw new Error(__('The sync is still running in the background. Check back in a few minutes.', 'digispot-ai'));
+  }, []);
+
   const triggerSync = useCallback(async () => {
     const serviceName = serviceNames[service];
     // Pulling fresh data from Google is a site-settings action; the scheduled sync still runs for everyone.
@@ -236,6 +264,19 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
     setSyncError(null);
 
     try {
+      if (service === 'gsc' || service === 'ga4') {
+        const job = await runInBackground(service);
+        if (job) {
+          setLastSyncTime(Date.now());
+          setSyncStatus(sprintf(_x('%s synced successfully', '%s: service name', 'digispot-ai'), serviceName));
+          setTimeout(() => {
+            setSyncStatus(null);
+            setSyncing(false);
+          }, 3000);
+          return { status: 'completed', service, pages_synced: job.pages_synced };
+        }
+      }
+
       const response = await getApi(`/google/sync/${service}`, {
         method: 'POST',
       });
@@ -286,7 +327,7 @@ export function useSyncManager(service: SyncServiceType): UseSyncManagerReturn {
 
       throw error;
     }
-  }, [service]);
+  }, [service, runInBackground]);
 
   const clearSyncError = useCallback(() => {
     setSyncError(null);

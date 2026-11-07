@@ -11,8 +11,9 @@
  *   access on + group shared (Digispot abilities) → agent paused → ability
  *   denied → protected content (writes) → write rate limit.
  * Digispot write abilities then ask needs_approval(): high-impact changes
- * (canonical, redirects) always queue; everything else queues while
- * approval mode is on. Queued writes live in Digispot_Agent_Approvals.
+ * (canonical, redirects, content, schema…) always queue; everything else
+ * follows the connection's level (suggest = queue, make changes = apply).
+ * Queued writes live in Digispot_Agent_Approvals.
  *
  * Guard errors carry a clear message for the agent. Checks are fail-open
  * on internal errors: only an explicit rule ever blocks a call.
@@ -31,7 +32,11 @@ class Digispot_Agent_Guard {
 	/** Abilities that are plumbing for the adapter itself; never guarded or deniable. */
 	const PLUMBING_PREFIX = 'mcp-adapter/';
 
+	const LEVELS = array( 'read', 'suggest', 'write' );
+
 	public static function init() {
+		// On init: this file loads before the core helpers settings() reads.
+		add_action( 'init', array( __CLASS__, 'migrate_levels' ), 1 );
 		add_filter( 'wp_pre_execute_ability', array( __CLASS__, 'pre_execute' ), 10, 4 );
 		add_filter( 'wp_ability_permission_result', array( __CLASS__, 'permission_result' ), 10, 4 );
 		add_action( 'digispot_mcp_activity_recorded', array( __CLASS__, 'on_activity' ), 10, 2 );
@@ -41,7 +46,9 @@ class Digispot_Agent_Guard {
 
 	public static function defaults() {
 		return array(
-			'approval'        => true,
+			// What a connection without its own level may do (application passwords
+			// with no level set; preselected on sign-in and API-token forms).
+			'default_level'   => 'suggest',
 			'hourly_limit'    => 30,
 			'daily_limit'     => 200,
 			// Digispot Cloud lookups (keyword demand, web vitals) per agent per
@@ -49,6 +56,14 @@ class Digispot_Agent_Guard {
 			'lookup_limit'    => 100,
 			'deny'            => array(),
 			'paused'          => array(),
+			// Application password uuid => read | suggest | write. Missing = the
+			// default level; an OAuth grant carries its level in its scope.
+			'levels'          => array(),
+			// Pause an application-password agent the first time it calls a tool
+			// from a network it never used, until the owner resumes it.
+			'hold_new_network' => false,
+			// Agent key => {net, at}: why an agent is paused by the hold.
+			'held'            => array(),
 			'protect_core'    => true,
 			'protected_ids'   => array(),
 			'protected_types' => array(),
@@ -67,13 +82,31 @@ class Digispot_Agent_Guard {
 		$s = get_option( self::OPTION, array() );
 		$s = is_array( $s ) ? $s : array();
 		$d = self::defaults();
+		// Before 1.0.3 a global review switch (`approval`, on by default) queued
+		// every change: that is today's "suggest" default.
+		$default = $s['default_level'] ?? ( array_key_exists( 'approval', $s ) && ! $s['approval'] ? 'write' : $d['default_level'] );
 		return array(
-			'approval'        => (bool) ( $s['approval'] ?? $d['approval'] ),
+			'default_level'   => in_array( $default, self::LEVELS, true ) ? $default : $d['default_level'],
 			'hourly_limit'    => max( 0, (int) ( $s['hourly_limit'] ?? $d['hourly_limit'] ) ),
 			'daily_limit'     => max( 0, (int) ( $s['daily_limit'] ?? $d['daily_limit'] ) ),
 			'lookup_limit'    => max( 0, (int) ( $s['lookup_limit'] ?? $d['lookup_limit'] ) ),
 			'deny'            => array_values( array_filter( array_map( 'strval', (array) ( $s['deny'] ?? array() ) ) ) ),
 			'paused'          => array_values( array_filter( array_map( 'strval', (array) ( $s['paused'] ?? array() ) ) ) ),
+			'levels'          => array_filter(
+				(array) ( $s['levels'] ?? array() ),
+				static function ( $level, $key ) {
+					return in_array( $level, self::LEVELS, true ) && preg_match( '/^[a-f0-9-]{36}$/', (string) $key );
+				},
+				ARRAY_FILTER_USE_BOTH
+			),
+			'hold_new_network' => (bool) ( $s['hold_new_network'] ?? false ),
+			'held'            => array_filter(
+				(array) ( $s['held'] ?? array() ),
+				static function ( $v, $key ) {
+					return is_array( $v ) && '' !== self::clean_key( $key );
+				},
+				ARRAY_FILTER_USE_BOTH
+			),
 			'protect_core'    => (bool) ( $s['protect_core'] ?? $d['protect_core'] ),
 			'protected_ids'   => array_values( array_filter( array_map( 'absint', (array) ( $s['protected_ids'] ?? array() ) ) ) ),
 			'protected_types' => array_values( array_filter( array_map( 'sanitize_key', (array) ( $s['protected_types'] ?? array() ) ) ) ),
@@ -95,7 +128,10 @@ class Digispot_Agent_Guard {
 	 */
 	public static function update( array $patch ) {
 		$s = self::settings();
-		foreach ( array( 'approval', 'protect_core', 'mask_ip', 'cloudflare' ) as $k ) {
+		if ( isset( $patch['default_level'] ) && in_array( $patch['default_level'], self::LEVELS, true ) ) {
+			$s['default_level'] = $patch['default_level'];
+		}
+		foreach ( array( 'protect_core', 'mask_ip', 'cloudflare', 'hold_new_network' ) as $k ) {
 			if ( array_key_exists( $k, $patch ) ) {
 				$s[ $k ] = (bool) $patch[ $k ];
 			}
@@ -153,6 +189,8 @@ class Digispot_Agent_Guard {
 		$list = array_diff( $s['paused'], array( $key ) );
 		if ( $paused ) {
 			$list[] = $key;
+		} else {
+			unset( $s['held'][ $key ] ); // Resuming a held agent approves its new network.
 		}
 		$s['paused'] = array_values( $list );
 		update_option( self::OPTION, $s, false );
@@ -167,6 +205,51 @@ class Digispot_Agent_Guard {
 
 	public static function is_paused( $key ) {
 		return in_array( $key, self::settings()['paused'], true );
+	}
+
+	/**
+	 * What one application password may do: read, suggest (every change waits for
+	 * approval) or write. OAuth grants keep their level in the grant instead.
+	 */
+	public static function set_level( $uuid, $level ) {
+		$uuid = self::clean_key( $uuid );
+		if ( ! preg_match( '/^[a-f0-9-]{36}$/', $uuid ) || ! in_array( $level, array( 'read', 'suggest', 'write' ), true ) ) {
+			return false;
+		}
+		$s                    = self::settings();
+		$s['levels'][ $uuid ] = $level;
+		update_option( self::OPTION, $s, false );
+		return true;
+	}
+
+	/** read | suggest | write for an application password uuid (its own level, else the default). */
+	public static function level_for( $uuid ) {
+		$s = self::settings();
+		return $s['levels'][ strtolower( (string) $uuid ) ] ?? $s['default_level'];
+	}
+
+	/**
+	 * 1.0.3: the connection's level alone decides (read / suggest / make changes);
+	 * the global review switch is gone. Keeps every existing connection doing what
+	 * it did: with the switch on (the default) a "make changes" connection had every
+	 * change queued, so OAuth grants at write move to suggest and the default level
+	 * becomes suggest; with it off, the default is write. Runs once.
+	 */
+	public static function migrate_levels() {
+		$raw = get_option( self::OPTION, array() );
+		$raw = is_array( $raw ) ? $raw : array();
+		if ( isset( $raw['default_level'] ) ) {
+			return;
+		}
+		$review = ! array_key_exists( 'approval', $raw ) || (bool) $raw['approval'];
+		if ( $review && class_exists( 'Digispot_Mcp_OAuth_Store' ) ) {
+			foreach ( Digispot_Mcp_OAuth_Store::write_grant_ids() as $grant_id ) {
+				Digispot_Mcp_OAuth_Store::set_level( $grant_id, 'suggest' );
+			}
+		}
+		$s                  = self::settings();
+		$s['default_level'] = $review ? 'suggest' : 'write';
+		update_option( self::OPTION, $s, false );
 	}
 
 	/* ---------------------------------------------------------- agent identity */
@@ -314,7 +397,7 @@ class Digispot_Agent_Guard {
 		$s = self::settings();
 
 		// 1. Access switch + group sharing (Digispot tools; others follow the REST gate).
-		if ( 0 === strpos( $name, 'digispot/' ) && is_object( $ability ) ) {
+		if ( is_object( $ability ) && Digispot_Mcp_Access::is_ours( $name ) ) {
 			$allowed = Digispot_Mcp_Access::allows( (string) $ability->get_category(), 'read' );
 			if ( is_wp_error( $allowed ) ) {
 				return self::block( $agent, $name, $allowed );
@@ -339,9 +422,14 @@ class Digispot_Agent_Guard {
 			}
 			return true;
 		}
-		// 3c. An app approved to read only (OAuth) may preview changes but never make them.
+		// 3b'. A suggest-only app's changes must be able to wait for approval, and only
+		// Digispot's change tools queue: other plugins' change tools are refused.
+		if ( Digispot_Agent_Credential::suggest_only() && ! Digispot_Mcp_Access::is_ours( $name ) ) {
+			return self::block( $agent, $name, new WP_Error( 'digispot_suggest_only', __( 'This app is approved to suggest changes only. Tools from other plugins that change the site are not available to it; Digispot\'s SEO tools send each change to the site owner for approval.', 'digispot-ai' ), array( 'status' => 403 ) ) );
+		}
+		// 3c. A credential set to read only (OAuth grant or application password) may preview changes but never make them.
 		if ( ! Digispot_Agent_Credential::can_write() && ! ( is_array( $input ) && ! empty( $input['dry_run'] ) ) ) {
-			return self::block( $agent, $name, new WP_Error( 'digispot_read_only_signin', __( 'This app was approved to read only. To let it make SEO changes, connect it again and choose “Read and SEO changes”.', 'digispot-ai' ), array( 'status' => 403 ) ) );
+			return self::block( $agent, $name, new WP_Error( 'digispot_read_only_signin', __( 'This app is approved to read only. The site owner can let it suggest or make changes under Digispot AI → AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ), array( 'status' => 403 ) ) );
 		}
 		// 4. Protected content.
 		foreach ( self::target_ids( $input ) as $id ) {
@@ -386,19 +474,43 @@ class Digispot_Agent_Guard {
 				$s['deny']
 			)
 		);
+		$foreign_writes = ( ! Digispot_Agent_Credential::can_write() || Digispot_Agent_Credential::suggest_only() ) ? self::foreign_write_tools() : array();
 		foreach ( $tools as $name ) {
 			$name = (string) $name;
 			if ( 0 === strpos( $name, self::PLUMBING_PREFIX ) || 0 === strpos( $name, 'mcp-adapter-' ) ) {
 				continue;
 			}
 			if ( in_array( $agent['key'], $s['paused'], true ) ) {
-				return self::block( $agent, $name, self::paused_error() );
+				return self::block( $agent, $name, self::paused_error( $agent['key'] ) );
 			}
 			if ( in_array( $name, $deny, true ) ) {
 				return self::block( $agent, $name, self::denied_error() );
 			}
+			// Read-only and suggest-only apps: another plugin's change tool cannot wait for
+			// approval, so it is refused here too (core runs the ability hooks only from 7.1).
+			if ( isset( $foreign_writes[ $name ] ) ) {
+				return self::block( $agent, $name, new WP_Error( 'digispot_suggest_only', __( 'This app may not use tools from other plugins that change the site. The site owner decides this under Digispot AI → AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ), array( 'status' => 403 ) ) );
+			}
 		}
 		return true;
+	}
+
+	/**
+	 * Change tools from other plugins, by ability name and MCP tool name ("/" → "-").
+	 *
+	 * @return array<string, true>
+	 */
+	public static function foreign_write_tools() {
+		$out = array();
+		foreach ( function_exists( 'wp_get_abilities' ) ? (array) wp_get_abilities() : array() as $ability ) {
+			$name = is_object( $ability ) ? (string) $ability->get_name() : '';
+			if ( '' === $name || Digispot_Mcp_Access::is_ours( $name ) || 0 === strpos( $name, self::PLUMBING_PREFIX ) || ! self::is_write( $ability ) ) {
+				continue;
+			}
+			$out[ $name ]                          = true;
+			$out[ str_replace( '/', '-', $name ) ] = true;
+		}
+		return $out;
 	}
 
 	/** wp_pre_execute_ability: short-circuit with a guard error. */
@@ -426,7 +538,7 @@ class Digispot_Agent_Guard {
 		}
 		$s = self::settings();
 		if ( in_array( $agent['key'], $s['paused'], true ) ) {
-			return self::block( $agent, (string) $name, self::paused_error() );
+			return self::block( $agent, (string) $name, self::paused_error( $agent['key'] ) );
 		}
 		if ( in_array( (string) $name, $s['deny'], true ) ) {
 			return self::block( $agent, (string) $name, self::denied_error() );
@@ -434,8 +546,48 @@ class Digispot_Agent_Guard {
 		return $permission;
 	}
 
-	private static function paused_error() {
+	private static function paused_error( $key = '' ) {
+		if ( '' !== $key && isset( self::settings()['held'][ $key ] ) ) {
+			return new WP_Error( 'digispot_agent_held', __( 'This agent connected from a new network, so it is paused until the site owner resumes it in Digispot AI → AI Agent (MCP) → Activity.', 'digispot-ai' ), array( 'status' => 403 ) );
+		}
 		return new WP_Error( 'digispot_agent_paused', __( 'The site owner has paused this agent. Ask them to resume it in Digispot AI → AI Agent (MCP).', 'digispot-ai' ), array( 'status' => 403 ) );
+	}
+
+	/**
+	 * Hold new networks: a credential (application password, sign-in or API
+	 * token) calling a tool from a network (IPv4 /24, IPv6 /48) it never used is
+	 * paused before the call runs, until the owner resumes it. Its first ever
+	 * connection is not held: the owner approved that when creating it.
+	 * Runs ahead of check_tool_calls(), which then refuses the paused call.
+	 */
+	public static function hold_new_network() {
+		$s = self::settings();
+		if ( ! $s['hold_new_network'] || '' === Digispot_Agent_Credential::kind() ) {
+			return;
+		}
+		$agent = self::agent();
+		if ( null === $agent || in_array( $agent['key'], $s['paused'], true ) ) {
+			return;
+		}
+		$ip  = Digispot_Mcp_Access::client_ip();
+		$net = Digispot_Client_Ip::mask( $ip );
+		$row = array(
+			'app_uuid' => $agent['key'],
+			'user_id'  => $agent['user_id'],
+			'id'       => PHP_INT_MAX,
+		);
+		if ( '' === $net || ! self::is_new_network( $row, $net ) ) {
+			return;
+		}
+		$s['paused'][]              = $agent['key'];
+		$s['held'][ $agent['key'] ] = array(
+			'net' => $net,
+			'ip'  => $ip,
+			'at'  => time(),
+		);
+		update_option( self::OPTION, $s, false );
+		/* translators: %s: IP address */
+		self::alert( 'held', $agent, '', sprintf( __( 'IP address: %s', 'digispot-ai' ), $ip ) );
 	}
 
 	private static function denied_error() {
@@ -527,7 +679,7 @@ class Digispot_Agent_Guard {
 	 * Should this Digispot write be queued instead of applied?
 	 *
 	 * @param bool $high_impact Canonical, redirects, robots: always reviewed.
-	 * @return string '' (apply now), 'high_impact' or 'approval'.
+	 * @return string '' (apply now: the connection may make changes), 'high_impact' or 'suggest' (it may suggest only).
 	 */
 	public static function needs_approval( $high_impact ) {
 		if ( null === self::agent() ) {
@@ -536,7 +688,16 @@ class Digispot_Agent_Guard {
 		if ( $high_impact ) {
 			return 'high_impact';
 		}
-		return self::settings()['approval'] ? 'approval' : '';
+		if ( Digispot_Agent_Credential::suggest_only() ) {
+			return 'suggest';
+		}
+		// The owner's own session (WP-CLI / STDIO, signed in): no credential level, so
+		// the default decides; anything short of "make changes" queues (as the old
+		// review switch did) rather than refusing the owner.
+		if ( '' === Digispot_Agent_Credential::kind() && 'write' !== self::settings()['default_level'] ) {
+			return 'suggest';
+		}
+		return '';
 	}
 
 	/* --------------------------------------------------------------- catalogue */
@@ -574,9 +735,10 @@ class Digispot_Agent_Guard {
 
 	private static function source_label( $ns ) {
 		$known = array(
-			'digispot'    => 'Digispot AI',
-			'core'        => 'WordPress',
-			'mcp-adapter' => 'MCP Adapter',
+			'digispot'     => 'Digispot AI',
+			'digispot-pro' => 'Digispot AI Pro',
+			'core'         => 'WordPress',
+			'mcp-adapter'  => 'MCP Adapter',
 		);
 		return $known[ $ns ] ?? $ns;
 	}
@@ -649,12 +811,13 @@ class Digispot_Agent_Guard {
 		'blocked'   => HOUR_IN_SECONDS,
 		'burst'     => HOUR_IN_SECONDS,
 		'approval'  => 1800,
+		'held'      => 0,
 	);
 
 	/**
 	 * Email the owner, at most once per throttle window per agent and kind.
 	 *
-	 * @param string $kind   new_agent|new_ip|blocked|burst|approval.
+	 * @param string $kind   new_agent|new_ip|held|blocked|burst|approval.
 	 * @param array  $agent  Agent from agent().
 	 * @param string $tool   Ability name.
 	 * @param string $detail Extra line (IP, reason).
@@ -688,6 +851,12 @@ class Digispot_Agent_Guard {
 					$subject = sprintf( __( '[%1$s] AI agent connected from a new network: %2$s', 'digispot-ai' ), $site, $name );
 					/* translators: %s: agent name */
 					$body = sprintf( __( '%s called your site from a network it has not used before. If you do not recognise this, pause or revoke the agent.', 'digispot-ai' ), $name );
+					break;
+				case 'held':
+					/* translators: 1: site name, 2: agent name */
+					$subject = sprintf( __( '[%1$s] AI agent paused: new network: %2$s', 'digispot-ai' ), $site, $name );
+					/* translators: %s: agent name */
+					$body = sprintf( __( '%s called your site from a network it has not used before, so it is paused until you resume it. Resume it if you recognise the network; otherwise revoke it or block the address.', 'digispot-ai' ), $name );
 					break;
 				case 'blocked':
 					/* translators: 1: site name, 2: agent name */

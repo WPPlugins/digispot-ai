@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   ChevronDown,
@@ -21,6 +21,7 @@ import { useGoogleConnectionStatus } from '../hooks/useGoogleConnectionStatus';
 import QuickEditSEO from './QuickEditSEO';
 import { TopKeywordCell } from './keywords/TopKeywordCell';
 import type { PageDemandRow } from '../api/keywordPulseApi';
+import { alignClass, useAddonColumns } from '../sdk/AddonColumns';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { interpolate, valueLabel } from '../lib/i18n';
 
@@ -86,6 +87,9 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [expandedRows, setExpandedRows] = useState<Set<number>>(new Set());
   const [quickEditPost, setQuickEditPost] = useState<SeoPage | null>(null);
+  // What an add-on adds per page (Digispot AI Pro: Google rank and AI answers), keyed by post_id.
+  const addonRows = useMemo(() => pages as unknown as Array<Record<string, unknown>>, [pages]);
+  const addon = useAddonColumns('seo-audit.pages', addonRows);
 
   // A pack filter already asks the server to sort by that pack's score
   // (worst first) -- follow it here instead of re-sorting by overall_score,
@@ -180,7 +184,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
     <th
       scope="col"
       aria-sort={sortAria(field)}
-      className="px-4 py-3 text-2xs font-semibold text-gray-500 uppercase tracking-wider"
+      className="px-4 py-3 text-2xs font-semibold text-gray-500"
     >
       <button
         type="button"
@@ -312,6 +316,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
 
       {/* Table */}
       <div className="overflow-x-auto">
+        {addon.loaders}
         <table className="min-w-full divide-y divide-gray-200">
           <caption className="sr-only">{__('SEO audit results by page', 'digispot-ai')}</caption>
           <thead className="bg-gray-50/80">
@@ -324,9 +329,6 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
               )}
               <SortableHeader field="score" label={__('SEO Score', 'digispot-ai')} />
               <SortableHeader field="issues" label={__('Issues', 'digispot-ai')} />
-              <th scope="col" className="px-4 py-3 text-left text-2xs font-semibold text-gray-500 uppercase tracking-wider">
-                {__('Grade', 'digispot-ai')}
-              </th>
               {showGscMetrics && (
                 <>
                   <SortableHeader field="clicks" label="clicks" align="right">
@@ -343,7 +345,12 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                   </SortableHeader>
                 </>
               )}
-              <th scope="col" className="px-4 py-3 text-right text-2xs font-semibold text-gray-500 uppercase tracking-wider">
+              {addon.columns.map((c) => (
+                <th key={c.id} scope="col" className={`whitespace-nowrap px-4 py-3 text-2xs font-semibold text-gray-500 ${alignClass(c.align)}`}>
+                  <span title={c.title} className={c.title ? 'cursor-help underline decoration-dotted decoration-gray-300 underline-offset-4' : undefined}>{c.label}</span>
+                </th>
+              ))}
+              <th scope="col" className="sticky right-0 bg-gray-50 px-4 py-3 text-right text-2xs font-semibold text-gray-500 shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">
                 {__('Actions', 'digispot-ai')}
               </th>
             </tr>
@@ -399,6 +406,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
 
                     <td className="px-4 py-3.5 whitespace-nowrap">
                       {analyzed ? (
+                        <div className="flex flex-col items-start gap-1">
                         <div className="flex items-center gap-1.5">
                           <div
                             className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-bold border tabular-nums ${getScoreColor(
@@ -421,6 +429,10 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                               {activePack}: {page.pack_score}
                             </span>
                           ))}
+                        </div>
+                        <span className={`inline-flex px-2 py-0.5 text-2xs font-semibold rounded-full border ${gradeDisplay.color}`}>
+                          {gradeDisplay.label}
+                        </span>
                         </div>
                       ) : (
                         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
@@ -453,14 +465,6 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                       </div>
                     </td>
 
-                    <td className="px-4 py-3.5 whitespace-nowrap">
-                      <span
-                        className={`inline-flex px-2 py-0.5 text-2xs font-semibold rounded-full border ${gradeDisplay.color}`}
-                      >
-                        {gradeDisplay.label}
-                      </span>
-                    </td>
-
                     {showGscMetrics && (
                       <>
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
@@ -483,15 +487,22 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                       </>
                     )}
 
-                    <td className="px-4 py-3.5 text-right whitespace-nowrap">
+                    {addon.columns.map((c) => (
+                      <td key={c.id} className={`px-4 py-3.5 text-xs ${alignClass(c.align)}`}>
+                        {addon.cell(c, page as unknown as Record<string, unknown>)}
+                      </td>
+                    ))}
+
+                    <td className="sticky right-0 bg-white px-4 py-3.5 text-right whitespace-nowrap shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.12)]">
                       <div className="inline-flex items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => setQuickEditPost(page)}
-                          className="px-2 py-1 text-2xs font-medium text-gray-600 bg-gray-50 border border-gray-200 hover:bg-gray-100 rounded transition-colors shadow-xs"
-                          title={__('Quick Edit Meta', 'digispot-ai')}
+                          className="p-1.5 text-gray-600 bg-gray-50 border border-gray-200 hover:bg-gray-100 rounded transition-colors shadow-xs"
+                          title={__('Quick edit the SEO title, meta description and focus keyword', 'digispot-ai')}
+                          aria-label={__('Quick edit SEO title and description', 'digispot-ai')}
                         >
-                          <Edit size={12} className="inline mr-0.5" /> {__('Quick Edit', 'digispot-ai')}
+                          <Edit size={12} />
                         </button>
                         <Link
                           to={`/seo-audit/${page.post_id}`}
@@ -517,7 +528,7 @@ const SeoPagesList: React.FC<SeoPagesListProps> = ({
                   {/* Expanded Row: Category Breakdown */}
                   {isExpanded && (
                     <tr className="bg-gray-50/70 border-b border-gray-100">
-                      <td colSpan={(showGscMetrics ? 8 : 5) + (demand ? 1 : 0)} className="px-6 py-4">
+                      <td colSpan={(showGscMetrics ? 7 : 4) + (demand ? 1 : 0) + addon.columns.length} className="px-6 py-4">
                         <div className="space-y-3">
                           <div className="flex items-center justify-between">
                             <h4 className="text-xs font-bold text-gray-700 uppercase tracking-wide">

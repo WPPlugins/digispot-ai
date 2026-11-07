@@ -404,7 +404,6 @@ class Digispot_Sitemap_Generator {
         $query_args = array(
             'post_type'      => $post_type,  // This should be EXACT post type
             'post_status'    => 'publish',
-            'posts_per_page' => -1,
         );
         
         // WooCommerce: leave out products hidden from the shop (visibility
@@ -425,11 +424,8 @@ class Digispot_Sitemap_Generator {
             $query_args['tax_query'] = $tax_query; // phpcs:ignore WordPress.DB.SlowDBQuery.slow_db_query_tax_query -- sitemap build, not a page view.
         }
 
-        // Ids first, then posts in batches: memory stays flat on large sites
-        // (full post objects for every item used to be loaded at once).
-        $query_args['fields']        = 'ids';
-        $query_args['no_found_rows'] = true;
-        $ids = get_posts(Digispot_Multilingual::query_args($query_args));
+        // Ids a page at a time, then posts in batches: memory stays flat on
+        // large sites (no unbounded query, no full post objects held at once).
 
         $links_per_sitemap  = max(1, intval($config['links_per_sitemap']));
         $generated_sitemaps = [];
@@ -449,7 +445,7 @@ class Digispot_Sitemap_Generator {
             $buffer = [];
         };
 
-        foreach (array_chunk((array) $ids, 500) as $batch) {
+        foreach ($this->post_id_chunks($query_args) as $batch) {
             _prime_post_caches($batch, false, true);
             $posts = array_values(array_filter(array_map('get_post', $batch)));
             // Exclusions are keyed by post ID and apply to every post type.
@@ -475,6 +471,53 @@ class Digispot_Sitemap_Generator {
         return $generated_sitemaps;
     }
     
+    /** Posts read per query while building sitemaps. */
+    const ID_CHUNK = 500;
+
+    /**
+     * Published post ids matching $query_args, one page of ID_CHUNK at a
+     * time (newest first, id as tie-breaker so pages never overlap).
+     *
+     * @param array $query_args get_posts() arguments (no paging keys).
+     * @return Generator<int[]>
+     */
+    private function post_id_chunks(array $query_args) {
+        $query_args = array_merge($query_args, array(
+            'fields'                 => 'ids',
+            'no_found_rows'          => true,
+            'posts_per_page'         => self::ID_CHUNK,
+            'orderby'                => array('date' => 'DESC', 'ID' => 'DESC'),
+            'update_post_meta_cache' => false,
+            'update_post_term_cache' => false,
+        ));
+        for ($page = 1; ; $page++) {
+            $query_args['paged'] = $page;
+            $ids = array_map('intval', (array) get_posts(Digispot_Multilingual::query_args($query_args)));
+            if (!$ids) {
+                return;
+            }
+            yield $ids;
+            if (count($ids) < self::ID_CHUNK) {
+                return;
+            }
+        }
+    }
+
+    /** Full posts for $query_args, built from id chunks. */
+    private function posts_in_chunks(array $query_args) {
+        $posts = array();
+        foreach ($this->post_id_chunks($query_args) as $batch) {
+            _prime_post_caches($batch, false, false);
+            foreach ($batch as $id) {
+                $post = get_post($id);
+                if ($post) {
+                    $posts[] = $post;
+                }
+            }
+        }
+        return $posts;
+    }
+
     /**
      * Filter out excluded posts
      */
@@ -918,20 +961,18 @@ class Digispot_Sitemap_Generator {
         
         if (empty($enabled_post_types)) {
             // Fallback: Include only pages
-            $all_posts = get_posts(Digispot_Multilingual::query_args(array(
-                'post_type'      => 'page',
-                'post_status'    => 'publish',
-                'posts_per_page' => -1,
-            )));
+            $all_posts = $this->posts_in_chunks(array(
+                'post_type'   => 'page',
+                'post_status' => 'publish',
+            ));
             Digispot_Logger::warning( 'Digispot AI: No post types enabled, using pages fallback' );
         } else {
             // Get posts for the single enabled post type
             $post_type = $enabled_post_types[0];
-            $all_posts = get_posts(Digispot_Multilingual::query_args(array(
-                'post_type'      => $post_type,
-                'post_status'    => 'publish',
-                'posts_per_page' => -1,
-            )));
+            $all_posts = $this->posts_in_chunks(array(
+                'post_type'   => $post_type,
+                'post_status' => 'publish',
+            ));
             
             // Filter out excluded items (by post ID — all post types).
             $all_posts = $this->filter_excluded_posts($all_posts, $config);
@@ -1103,21 +1144,23 @@ class Digispot_Sitemap_Generator {
         // but the new implementation handles everything in the main method
         Digispot_Logger::debug( 'Digispot AI: Using legacy sitemap generation method. Consider updating your code.' );
         
-        $posts = get_posts(Digispot_Multilingual::query_args(array(
-            'post_type'      => $post_type,
-            'post_status'    => 'publish',
-            'posts_per_page' => -1,
-        )));
-
         $xml = new SimpleXMLElement('<?xml version="1.0" encoding="UTF-8"?><urlset></urlset>');
         $xml->addAttribute('xmlns', 'http://www.sitemaps.org/schemas/sitemap/0.9');
 
-        foreach ($posts as $post) {
-            $url = $xml->addChild('url');
-            $url->addChild('loc', esc_url(get_permalink($post)));
-            $url->addChild('lastmod', get_the_modified_time('c', $post));
-            $url->addChild('changefreq', 'weekly');
-            $url->addChild('priority', '0.7');
+        foreach ($this->post_id_chunks(array('post_type' => $post_type, 'post_status' => 'publish')) as $batch) {
+            _prime_post_caches($batch, false, false);
+            foreach ($batch as $id) {
+                $post = get_post($id);
+                if (!$post) {
+                    continue;
+                }
+                $url = $xml->addChild('url');
+                $url->addChild('loc', esc_url(get_permalink($post)));
+                $url->addChild('lastmod', get_the_modified_time('c', $post));
+                $url->addChild('changefreq', 'weekly');
+                $url->addChild('priority', '0.7');
+                clean_post_cache($id);
+            }
         }
 
         $filename = $sitemap_dir . "{$post_type}s-sitemap.xml";
@@ -1147,28 +1190,36 @@ class Digispot_Sitemap_Generator {
             return [];
         }
 
-        // Get ALL terms for this taxonomy (no limit)
-        $terms = get_terms(Digispot_Multilingual::query_args(array(
-            'taxonomy' => $taxonomy_info['wp_taxonomy'],
-            'hide_empty' => true,
-            'number' => 0  // Get ALL terms, we'll paginate them ourselves
-        )));
-        
-        if (is_wp_error($terms) || empty($terms)) {
-            Digispot_Logger::info( "Digispot AI: No {$taxonomy} found for sitemap generation" );
-            return [];
-        }
-        
-        Digispot_Logger::info( "Digispot AI: Found " . count($terms) . " {$taxonomy} terms for sitemap generation" );
-        
-        $links_per_sitemap = intval($config['links_per_sitemap']);
-        $total_terms = count($terms);
+        // One sitemap file's worth of terms per query: memory stays flat on
+        // sites with very large taxonomies.
+        $links_per_sitemap = max(1, intval($config['links_per_sitemap']));
+        $total_terms = 0;
         $generated_sitemaps = [];
-        
-        // Split terms into chunks for pagination
-        $term_chunks = array_chunk($terms, $links_per_sitemap);
-        
-        foreach ($term_chunks as $index => $chunk) {
+
+        // Name order as always, with the term id breaking ties so pages never overlap.
+        $tie_break = static function ($clauses) {
+            if (isset($clauses['orderby']) && false !== strpos($clauses['orderby'], 't.name')) {
+                $clauses['order'] .= ', t.term_id ASC';
+            }
+            return $clauses;
+        };
+        for ($index = 0; ; $index++) {
+            add_filter('terms_clauses', $tie_break);
+            $chunk = get_terms(Digispot_Multilingual::query_args(array(
+                'taxonomy'               => $taxonomy_info['wp_taxonomy'],
+                'hide_empty'             => true,
+                'number'                 => $links_per_sitemap,
+                'offset'                 => $index * $links_per_sitemap,
+                'orderby'                => 'name',
+                'order'                  => 'ASC',
+                'update_term_meta_cache' => false,
+            )));
+            remove_filter('terms_clauses', $tie_break);
+            if (is_wp_error($chunk) || empty($chunk)) {
+                break;
+            }
+            $total_terms += count($chunk);
+
             $sitemap_number = $index + 1;
             $filename = $sitemap_number === 1 
                 ? "{$taxonomy_info['filename_base']}-sitemap.xml" 
@@ -1183,6 +1234,14 @@ class Digispot_Sitemap_Generator {
                     'count' => count($chunk)
                 ];
             }
+            if (count($chunk) < $links_per_sitemap) {
+                break;
+            }
+        }
+
+        if (!$total_terms) {
+            Digispot_Logger::info( "Digispot AI: No {$taxonomy} found for sitemap generation" );
+            return [];
         }
         
         Digispot_Logger::debug( "Digispot AI: Generated " . count($generated_sitemaps) . " {$taxonomy} sitemap files for {$total_terms} total terms" );

@@ -2,9 +2,9 @@
 /**
  * Shared crawler dictionary.
  *
- * Single source of truth for the user-agent → bot mapping used by BOTH the
- * robots.txt manager and the crawl-log module. Keeping it here (instead of
- * duplicating the list) means a newly-tracked crawler is added once.
+ * Single source of truth for the user-agent → bot mapping used by the crawl
+ * log, crawl cleanup, fake-crawler protection and the AI-crawler audit check.
+ * Keeping it here means a newly-tracked crawler is added once.
  *
  * Each entry: id, name, ua (substring matched case-insensitively against the
  * request User-Agent), category (search/social/ai/seo/archive), and a `verify`
@@ -29,10 +29,9 @@ if ( ! defined( 'WPINC' ) ) {
 /**
  * The canonical crawler list.
  *
- * Ordered most-specific-first within a vendor where it matters (e.g. the
- * Google-Extended / OAI-SearchBot tokens are distinct UAs, not substrings of
- * each other, so order is not load-bearing — but we keep narrower tokens early
- * as a defensive habit).
+ * The first matching token wins, so a token that contains another one comes
+ * first (Applebot-Extended before Applebot). Most tokens are distinct
+ * (Google-Extended, OAI-SearchBot), but narrower ones stay early by habit.
  *
  * @return array<int, array{id:string,name:string,ua:string,category:string,verify:string}>
  */
@@ -44,11 +43,23 @@ function digispot_crawler_dictionary() {
 
     $cache = array(
         // --- Search engines ---------------------------------------------------
+        // Google: Googlebot and the other common / special-case crawlers verify
+        // against those two lists only; user-triggered fetchers have their own.
         array( 'id' => 'googlebot',    'name' => 'Googlebot',                   'ua' => 'Googlebot',          'category' => 'search',  'verify' => 'google' ),
+        array( 'id' => 'googleother',  'name' => 'GoogleOther',                 'ua' => 'GoogleOther',        'category' => 'search',  'verify' => 'google' ),
+        array( 'id' => 'googleinspectiontool', 'name' => 'Google-InspectionTool', 'ua' => 'Google-InspectionTool', 'category' => 'search', 'verify' => 'google' ),
+        array( 'id' => 'storebotgoogle', 'name' => 'Storebot-Google',           'ua' => 'Storebot-Google',    'category' => 'search',  'verify' => 'google' ),
+        array( 'id' => 'adsbotgoogle', 'name' => 'AdsBot-Google',               'ua' => 'AdsBot-Google',      'category' => 'search',  'verify' => 'google' ),
+        array( 'id' => 'mediapartnersgoogle', 'name' => 'Mediapartners-Google', 'ua' => 'Mediapartners-Google', 'category' => 'search', 'verify' => 'google' ),
+        array( 'id' => 'feedfetchergoogle', 'name' => 'FeedFetcher-Google',     'ua' => 'FeedFetcher-Google', 'category' => 'search',  'verify' => 'google_fetchers' ),
+        array( 'id' => 'googlesiteverification', 'name' => 'Google-Site-Verification', 'ua' => 'Google-Site-Verification', 'category' => 'search', 'verify' => 'google_fetchers' ),
         array( 'id' => 'bingbot',      'name' => 'Bingbot',                     'ua' => 'bingbot',            'category' => 'search',  'verify' => 'bing' ),
         array( 'id' => 'duckduckbot',  'name' => 'DuckDuckBot',                 'ua' => 'DuckDuckBot',        'category' => 'search',  'verify' => 'duckduckbot' ),
+        // Applebot-Extended first: "Applebot" is a substring of it.
+        array( 'id' => 'appleboteextended','name' => 'Applebot-Extended',       'ua' => 'Applebot-Extended',  'category' => 'ai',      'verify' => 'applebot' ),
         array( 'id' => 'applebot',     'name' => 'Applebot',                    'ua' => 'Applebot',           'category' => 'search',  'verify' => 'applebot' ),
         array( 'id' => 'yandexbot',    'name' => 'YandexBot',                   'ua' => 'YandexBot',          'category' => 'search',  'verify' => 'dns' ),
+        array( 'id' => 'baiduspider',  'name' => 'Baiduspider',                 'ua' => 'Baiduspider',        'category' => 'search',  'verify' => 'dns' ),
 
         // --- Social ----------------------------------------------------------
         array( 'id' => 'facebookbot',  'name' => 'Facebook/Instagram/WhatsApp', 'ua' => 'facebookexternalhit', 'category' => 'social', 'verify' => 'asn:32934' ),
@@ -56,17 +67,23 @@ function digispot_crawler_dictionary() {
         array( 'id' => 'linkedinbot',  'name' => 'LinkedIn',                    'ua' => 'LinkedInBot',        'category' => 'social',  'verify' => 'none' ),
 
         // --- AI crawlers -----------------------------------------------------
-        // Google-Extended (Gemini training) is verified by Google's ranges too.
+        // Google-Extended and Applebot-Extended are robots.txt tokens (AI training opt-outs), kept
+        // for the robots.txt manager; requests themselves arrive as Googlebot / Applebot.
         array( 'id' => 'gptbot',           'name' => 'GPTBot',             'ua' => 'GPTBot',             'category' => 'ai', 'verify' => 'openai_gptbot' ),
         array( 'id' => 'oaisearchbot',     'name' => 'OAI-SearchBot',      'ua' => 'OAI-SearchBot',      'category' => 'ai', 'verify' => 'openai_searchbot' ),
         array( 'id' => 'chatgptuser',      'name' => 'ChatGPT-User',       'ua' => 'ChatGPT-User',       'category' => 'ai', 'verify' => 'openai_chatgpt_user' ),
-        array( 'id' => 'claudebot',        'name' => 'ClaudeBot',          'ua' => 'ClaudeBot',          'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'claudeuser',       'name' => 'Claude-User',        'ua' => 'Claude-User',        'category' => 'ai', 'verify' => 'none' ),
-        array( 'id' => 'claudesearchbot',  'name' => 'Claude-SearchBot',   'ua' => 'Claude-SearchBot',   'category' => 'ai', 'verify' => 'none' ),
+        array( 'id' => 'claudebot',        'name' => 'ClaudeBot',          'ua' => 'ClaudeBot',          'category' => 'ai', 'verify' => 'anthropic' ),
+        array( 'id' => 'claudeuser',       'name' => 'Claude-User',        'ua' => 'Claude-User',        'category' => 'ai', 'verify' => 'anthropic' ),
+        array( 'id' => 'claudesearchbot',  'name' => 'Claude-SearchBot',   'ua' => 'Claude-SearchBot',   'category' => 'ai', 'verify' => 'anthropic' ),
         array( 'id' => 'bytespider',       'name' => 'Bytespider (ByteDance)', 'ua' => 'Bytespider',       'category' => 'ai', 'verify' => 'none' ),
         array( 'id' => 'googleextended',   'name' => 'Google-Extended',    'ua' => 'Google-Extended',    'category' => 'ai', 'verify' => 'google' ),
-        array( 'id' => 'appleboteextended','name' => 'Applebot-Extended',  'ua' => 'Applebot-Extended',  'category' => 'ai', 'verify' => 'applebot' ),
+        array( 'id' => 'googlecloudvertexbot', 'name' => 'Google-CloudVertexBot', 'ua' => 'Google-CloudVertexBot', 'category' => 'ai', 'verify' => 'google' ),
+        array( 'id' => 'googleagent',      'name' => 'Google-Agent',       'ua' => 'Google-Agent',       'category' => 'ai', 'verify' => 'google_agents' ),
+        array( 'id' => 'googlenotebooklm', 'name' => 'Google-NotebookLM',  'ua' => 'Google-NotebookLM',  'category' => 'ai', 'verify' => 'google_fetchers' ),
         array( 'id' => 'metaexternalagent','name' => 'Meta-ExternalAgent', 'ua' => 'meta-externalagent', 'category' => 'ai', 'verify' => 'asn:32934' ),
+        array( 'id' => 'metaexternalfetcher', 'name' => 'Meta-ExternalFetcher', 'ua' => 'meta-externalfetcher', 'category' => 'ai', 'verify' => 'asn:32934' ),
+        array( 'id' => 'amazonbot',        'name' => 'Amazonbot',          'ua' => 'Amazonbot',          'category' => 'ai', 'verify' => 'dns' ),
+        array( 'id' => 'duckassistbot',    'name' => 'DuckAssistBot',      'ua' => 'DuckAssistBot',      'category' => 'ai', 'verify' => 'duckassistbot' ),
         array( 'id' => 'ccbot',            'name' => 'CCBot',              'ua' => 'CCBot',              'category' => 'ai', 'verify' => 'ccbot' ),
         array( 'id' => 'perplexitybot',    'name' => 'PerplexityBot',      'ua' => 'PerplexityBot',      'category' => 'ai', 'verify' => 'perplexity_bot' ),
         array( 'id' => 'perplexityuser',   'name' => 'Perplexity-User',    'ua' => 'Perplexity-User',    'category' => 'ai', 'verify' => 'perplexity_user' ),
@@ -101,15 +118,16 @@ function digispot_ip_range_sources() {
         return $cache;
     }
 
-    $google_docs = 'https://developers.google.com/search/docs/crawling-indexing/verifying-googlebot';
+    $google_docs = 'https://developers.google.com/crawling/ipranges';
     $openai_docs = 'https://platform.openai.com/docs/bots';
     $pplx_docs   = 'https://docs.perplexity.ai/guides/bots';
 
     $cache = array(
-        'google_googlebot'     => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Googlebot (common crawlers)', 'url' => 'https://developers.google.com/static/search/apis/ipranges/googlebot.json', 'docs' => $google_docs ),
-        'google_special'       => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google special-case crawlers', 'url' => 'https://developers.google.com/static/search/apis/ipranges/special-crawlers.json', 'docs' => $google_docs ),
-        'google_user_fetchers' => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers', 'url' => 'https://developers.google.com/static/search/apis/ipranges/user-triggered-fetchers.json', 'docs' => $google_docs ),
-        'google_user_fetchers_google' => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers (Google-owned)', 'url' => 'https://developers.google.com/static/search/apis/ipranges/user-triggered-fetchers-google.json', 'docs' => $google_docs ),
+        'google_googlebot'     => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Googlebot (common crawlers)', 'url' => 'https://developers.google.com/static/crawling/ipranges/common-crawlers.json', 'docs' => $google_docs ),
+        'google_special'       => array( 'set' => 'google', 'operator' => 'Google', 'label' => 'Google special-case crawlers', 'url' => 'https://developers.google.com/static/crawling/ipranges/special-crawlers.json', 'docs' => $google_docs ),
+        'google_user_fetchers' => array( 'set' => 'google_fetchers', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers', 'url' => 'https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers.json', 'docs' => $google_docs ),
+        'google_user_fetchers_google' => array( 'set' => 'google_fetchers', 'operator' => 'Google', 'label' => 'Google user-triggered fetchers (Google-owned)', 'url' => 'https://developers.google.com/static/crawling/ipranges/user-triggered-fetchers-google.json', 'docs' => $google_docs ),
+        'google_user_agents'   => array( 'set' => 'google_agents', 'operator' => 'Google', 'label' => 'Google user-triggered agents', 'url' => 'https://developers.google.com/static/crawling/ipranges/user-triggered-agents.json', 'docs' => $google_docs ),
         'bing'                 => array( 'set' => 'bing', 'operator' => 'Microsoft', 'label' => 'Bingbot', 'url' => 'https://www.bing.com/toolbox/bingbot.json', 'docs' => 'https://www.bing.com/webmasters/help/how-to-verify-bingbot-3905dc26' ),
         'openai_gptbot'        => array( 'set' => 'openai_gptbot', 'operator' => 'OpenAI', 'label' => 'GPTBot', 'url' => 'https://openai.com/gptbot.json', 'docs' => $openai_docs ),
         'openai_searchbot'     => array( 'set' => 'openai_searchbot', 'operator' => 'OpenAI', 'label' => 'OAI-SearchBot', 'url' => 'https://openai.com/searchbot.json', 'docs' => $openai_docs ),
@@ -118,7 +136,9 @@ function digispot_ip_range_sources() {
         'perplexity_user'      => array( 'set' => 'perplexity_user', 'operator' => 'Perplexity', 'label' => 'Perplexity-User', 'url' => 'https://www.perplexity.ai/perplexity-user.json', 'docs' => $pplx_docs ),
         'applebot'             => array( 'set' => 'applebot', 'operator' => 'Apple', 'label' => 'Applebot', 'url' => 'https://search.developer.apple.com/applebot.json', 'docs' => 'https://support.apple.com/en-us/119829' ),
         'duckduckbot'          => array( 'set' => 'duckduckbot', 'operator' => 'DuckDuckGo', 'label' => 'DuckDuckBot', 'url' => 'https://duckduckgo.com/duckduckbot.json', 'docs' => 'https://duckduckgo.com/duckduckgo-help-pages/results/duckduckbot' ),
+        'duckassistbot'        => array( 'set' => 'duckassistbot', 'operator' => 'DuckDuckGo', 'label' => 'DuckAssistBot', 'url' => 'https://duckduckgo.com/duckassistbot.json', 'docs' => 'https://duckduckgo.com/duckduckgo-help-pages/results/duckassistbot' ),
         'ccbot'                => array( 'set' => 'ccbot', 'operator' => 'Common Crawl', 'label' => 'CCBot', 'url' => 'https://index.commoncrawl.org/ccbot.json', 'docs' => 'https://commoncrawl.org/ccbot' ),
+        'anthropic'            => array( 'set' => 'anthropic', 'operator' => 'Anthropic', 'label' => 'ClaudeBot, Claude-User, Claude-SearchBot', 'url' => 'https://claude.com/crawling/bots.json', 'docs' => 'https://support.claude.com/en/articles/8896518' ),
         'ahrefs'               => array( 'set' => 'ahrefs', 'operator' => 'Ahrefs', 'label' => 'AhrefsBot', 'url' => 'https://api.ahrefs.com/v3/public/crawler-ip-ranges', 'docs' => 'https://help.ahrefs.com/en/articles/78658-what-is-the-list-of-your-ip-ranges' ),
         'mistral_user'         => array( 'set' => 'mistral_user', 'operator' => 'Mistral AI', 'label' => 'MistralAI-User', 'url' => 'https://mistral.ai/mistralai-user-ips.json', 'docs' => 'https://docs.mistral.ai/robots' ),
     );

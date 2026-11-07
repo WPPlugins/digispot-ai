@@ -122,16 +122,9 @@ const SiteWideIssuesList: React.FC<SiteWideIssuesListProps> = ({
   const [filterCategory, setFilterCategory] = useState<string>('all');
   
   const aiFilterParam = searchParams.get('ai_filter');
-  // When onlyAiFixable prop is true, this toggle defaults to ON; user can switch it off to see all 27 checks.
-  const [aiFilterActive, setAiFilterActive] = useState<boolean>(() => {
-    if (aiFilterParam === '1') return true;
-    if (aiFilterParam === '0') return false;
-    // If the user navigates directly with a severity filter (e.g. ?severity=critical) 
-    // and didn't specify an ai_filter preference, default to showing ALL issues of that severity
-    // rather than hiding critical manual-fix issues.
-    if (severityParam) return false;
-    return onlyAiFixable;
-  });
+  // SEO Audit › Issues opens on every issue; the AI Fixes Only toggle (shown when onlyAiFixable
+  // is set) narrows the list, and ?ai_filter=1|0 links pick either view.
+  const [aiFilterActive, setAiFilterActive] = useState<boolean>(aiFilterParam === '1');
 
   const [quickEditPost, setQuickEditPost] = useState<{ id: number; title: string; url: string } | null>(null);
   const [notice, setNotice] = useState<AppNoticeData | null>(null);

@@ -3,7 +3,7 @@ import { __ } from '@wordpress/i18n';
 
 /** Sections whose nav item carries a "new" dot until the user first opens them. */
 const HIGHLIGHTED: Record<string, string> = {
-  'ai-seo': '/ai-seo',
+  appearance: '/appearance',
   'ai-agent': '/ai-agent',
 };
 

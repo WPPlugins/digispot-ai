@@ -738,6 +738,133 @@ class Digispot_GSC_Daily_Query {
         return $out;
     }
 
+    /**
+     * Current vs the previous equal window, both ending on the newest date
+     * held (so Search Console's lag never reads as a drop).
+     *
+     * @return array{cur:array,prior:array|null,through:string|null}
+     */
+    public function compare($days = 28) {
+        $bounds = $this->anchored_periods($this->table, $days);
+        if (null === $bounds) {
+            return array('cur' => $this->shape(array()) + array('days' => 0), 'prior' => null, 'through' => null);
+        }
+        list($now_since, $prev_since, $end) = $bounds;
+        $prev_end = gmdate('Y-m-d', strtotime($now_since . ' UTC') - DAY_IN_SECONDS);
+        $prior    = $this->totals_between($prev_since, $prev_end);
+        return array(
+            'cur'     => $this->totals_between($now_since, $end),
+            'prior'   => $prior['days'] > 0 ? $prior : null,
+            'through' => $end,
+        );
+    }
+
+    /** Pages with at least one click in the window. */
+    public function pages_with_clicks($days = 28) {
+        global $wpdb;
+        return (int) $wpdb->get_var(
+            $wpdb->prepare(
+                "SELECT COUNT(*) FROM (
+                    SELECT page_key FROM {$this->table}
+                    WHERE metric_date >= %s
+                    GROUP BY page_key
+                    HAVING SUM(clicks) > 0
+                 ) t",
+                $this->since($days)
+            )
+        );
+    }
+
+    /**
+     * Query counts and rounded-position buckets in one pass over a per-query
+     * derived table. `all` buckets every query (no impressions = p21);
+     * `seen` buckets only queries with $min impressions or more, so its
+     * buckets sum to `meaningful`.
+     *
+     * @return array{total:int,meaningful:int,all:array,seen:array}
+     */
+    public function query_stats($days = 28, $min = self::DEFAULT_MIN_IMPRESSIONS) {
+        global $wpdb;
+        $min = max(0, (int) $min);
+        $row = $wpdb->get_row(
+            $wpdb->prepare(
+                "SELECT COUNT(*) AS total,
+                        SUM(impressions >= %d) AS meaningful,
+                        SUM(rp <= 3) AS a_top3,
+                        SUM(rp BETWEEN 4 AND 10) AS a_p4_10,
+                        SUM(rp BETWEEN 11 AND 20) AS a_p11_20,
+                        SUM(rp > 20) AS a_p21,
+                        SUM(impressions >= %d AND rp <= 3) AS s_top3,
+                        SUM(impressions >= %d AND rp BETWEEN 4 AND 10) AS s_p4_10,
+                        SUM(impressions >= %d AND rp BETWEEN 11 AND 20) AS s_p11_20,
+                        SUM(impressions >= %d AND rp > 20) AS s_p21
+                 FROM (
+                    SELECT query, SUM(impressions) AS impressions,
+                           COALESCE(ROUND(SUM(position_sum) / NULLIF(SUM(impressions), 0)), 999) AS rp
+                    FROM {$this->query_table}
+                    WHERE metric_date >= %s
+                    GROUP BY query
+                 ) q",
+                $min, $min, $min, $min, $min,
+                $this->since($days)
+            ),
+            ARRAY_A
+        );
+        $row    = $row ?: array();
+        $bucket = static function ($p) use ($row) {
+            return array(
+                'top3'   => (int) ($row[$p . 'top3'] ?? 0),
+                'p4_10'  => (int) ($row[$p . 'p4_10'] ?? 0),
+                'p11_20' => (int) ($row[$p . 'p11_20'] ?? 0),
+                'p21'    => (int) ($row[$p . 'p21'] ?? 0),
+            );
+        };
+        return array(
+            'total'      => (int) ($row['total'] ?? 0),
+            'meaningful' => (int) ($row['meaningful'] ?? 0),
+            'all'        => $bucket('a_'),
+            'seen'       => $bucket('s_'),
+        );
+    }
+
+    /**
+     * Per-query totals for the window, most clicks first, capped. Feeds the
+     * brand split, quick wins and local-area searches from one read.
+     *
+     * @return array<int, array{query:string,page_key:string,clicks:int,impressions:int,position:float}>
+     */
+    public function query_rows($days = 28, $limit = 5000) {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT query,
+                        SUBSTRING_INDEX(GROUP_CONCAT(page_key ORDER BY impressions DESC), ',', 1) AS page_key,
+                        SUM(clicks) AS clicks,
+                        SUM(impressions) AS impressions,
+                        SUM(position_sum) / NULLIF(SUM(impressions), 0) AS position
+                 FROM {$this->query_table}
+                 WHERE metric_date >= %s
+                 GROUP BY query
+                 ORDER BY SUM(clicks) DESC, SUM(impressions) DESC
+                 LIMIT %d",
+                $this->since($days),
+                max(1, min(5000, (int) $limit))
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ($rows ?: array() as $row) {
+            $out[] = array(
+                'query'       => (string) $row['query'],
+                'page_key'    => (string) $row['page_key'],
+                'clicks'      => (int) $row['clicks'],
+                'impressions' => (int) $row['impressions'],
+                'position'    => round((float) $row['position'], 1),
+            );
+        }
+        return $out;
+    }
+
     /** When the most recent successful sync wrote rows. */
     public function last_synced_at() {
         global $wpdb;

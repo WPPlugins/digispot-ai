@@ -5,6 +5,7 @@ import { __, _x, _nx, sprintf } from '@wordpress/i18n';
 import SeoMetaPanel, { noteMetaFieldSaved } from './seo-meta-panel/SeoMetaPanel';
 import SocialCardsUnified from './SocialCardsUnified';
 import LinkOpportunities from './LinkOpportunities';
+import AgentSuggestions from './AgentSuggestions';
 import { coexistCompact } from '../../lib/coexistCopy';
 
 /** Score grade from the server ("excellent") as a translated label. */
@@ -609,6 +610,9 @@ function SearchedPhrases({ postId, adminUrl }: { postId: number; adminUrl: strin
 export default function SeoPanelCore({ bridge, suggestedFix, adminUrl, coexist, extraHeader, onState }: SeoPanelCoreProps) {
     const postId = bridge.postId;
     const [activeTab, setActiveTab] = useState('seo' as 'seo' | 'social' | 'issues');
+    // Bumped when an agent suggestion is approved in the sidebar: remounting the
+    // meta panel re-reads the saved fields and keeps the user's other unsaved edits.
+    const [metaVersion, setMetaVersion] = useState(0);
     // The SAVED analysis (GET /seo-audit/analysis/:id) — shown before the first
     // live preview lands, and whenever live scoring is off (module/filter).
     const [analysis, setAnalysis] = useState(null as AnalysisData | null);
@@ -735,6 +739,7 @@ export default function SeoPanelCore({ bridge, suggestedFix, adminUrl, coexist, 
             ]),
         ]),
 
+        createElement(AgentSuggestions, { key: 'agent', postId, adminUrl, notify: bridge.notify, onApplied: () => setMetaVersion((n: number) => n + 1) }),
         createElement(SearchedPhrases, { key: 'demand', postId, adminUrl }),
         createElement(LinkOpportunities, { key: 'links', postId, adminUrl }),
 
@@ -802,7 +807,7 @@ export default function SeoPanelCore({ bridge, suggestedFix, adminUrl, coexist, 
                     ) : null,
                 ])
                 : activeTab === 'seo'
-                    ? createElement(SeoMetaPanel, { postId, bridge, suggested_fix: suggestedFix })
+                    ? createElement(SeoMetaPanel, { key: `meta-${metaVersion}`, postId, bridge, suggested_fix: suggestedFix })
                     // Social tab is Gutenberg-only (gated at the tab button above): SocialCardsUnified reads core/editor directly, not through the bridge.
                     : createElement(SocialCardsUnified, { postId })
         ),

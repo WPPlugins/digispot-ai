@@ -533,7 +533,7 @@ class Digispot_Report_Email {
 			if ( $broken > 0 ) {
 				$out['broken_links'] = array(
 					'count' => $broken,
-					'url'   => admin_url( 'admin.php?page=digispot-ai' ) . '#/technical/broken-links',
+					'url'   => admin_url( 'admin.php?page=digispot-ai' ) . '#/seo-audit/links',
 				);
 			}
 		}
@@ -562,7 +562,7 @@ class Digispot_Report_Email {
 			return array(
 				'text'  => sprintf( /* translators: %s: keyword */ __( 'Look at “%s”: it dropped the most among your tracked keywords.', 'digispot-ai' ), $sections['keywords']['losers'][0]['keyword'] ),
 				'label' => __( 'See tracked keywords', 'digispot-ai' ),
-				'url'   => $app . '#/content/keywords?view=tracked',
+				'url'   => $app . '#/search-ai/keywords?tab=saved',
 			);
 		}
 		if ( ! empty( $sections['health']['broken_links'] ) ) {
@@ -585,7 +585,7 @@ class Digispot_Report_Email {
 			return array(
 				'text'  => __( 'Pick the keywords you care about and this report will show how they move.', 'digispot-ai' ),
 				'label' => __( 'Track keywords', 'digispot-ai' ),
-				'url'   => $app . '#/content/keywords?view=tracked',
+				'url'   => $app . '#/search-ai/keywords?tab=saved',
 			);
 		}
 		return array(

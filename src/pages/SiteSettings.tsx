@@ -156,7 +156,7 @@ export default function SiteSettings() {
   return (
     <div className="space-y-4 w-full">
       <PageHeader
-        title={__("Site & Branding", "digispot-ai")}
+        title={__("Site identity & schema", "digispot-ai")}
         description={__(
           "Configure your site branding, logo assets, social media graphs, and Organization schema markup for search engines.",
           "digispot-ai",

@@ -45,11 +45,23 @@ class Digispot_Sync_Housekeeping {
      * Register housekeeping cron job
      */
     public function register_housekeeping() {
-        if (!wp_next_scheduled('digispot_housekeeping')) {
-            wp_schedule_event(time(), 'digispot_5min', 'digispot_housekeeping');
+        add_action('digispot_housekeeping', [$this, 'run_housekeeping']);
+
+        // Schedule changes only on admin and cron requests, never on visitor page loads.
+        if (!is_admin() && !wp_doing_cron()) {
+            return;
         }
 
-        add_action('digispot_housekeeping', [$this, 'run_housekeeping']);
+        // Sync jobs exist only while Search Console or Analytics is connected, so
+        // the 5-minute check runs only then. Sites that never connected Google
+        // (and 1.0.2 installs that scheduled it anyway) lose the event here.
+        $needed = digispot_google_services_is_gsc_connected() || digispot_google_services_is_ga4_connected();
+        $next = wp_next_scheduled('digispot_housekeeping');
+        if ($needed && !$next) {
+            wp_schedule_event(time() + self::HOUSEKEEPING_INTERVAL, 'digispot_5min', 'digispot_housekeeping');
+        } elseif (!$needed && $next) {
+            wp_clear_scheduled_hook('digispot_housekeeping');
+        }
     }
 
     /**

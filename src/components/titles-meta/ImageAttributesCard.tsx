@@ -286,7 +286,7 @@ const ImageAttributesCard: React.FC = () => {
           )}
           {missing !== null && missing > 0 && (
             <Link
-              to="/ai-seo?issue=images&fix=image-alt"
+              to="/seo-audit/issues?issue=images&fix=image-alt"
               className="ml-auto inline-flex items-center gap-1.5 text-xs font-medium text-brand-600 hover:underline"
             >
               <Wand2 size={13} aria-hidden />

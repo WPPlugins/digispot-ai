@@ -12,8 +12,10 @@
  *   GET    /mcp/guard            → guardrail settings + every registered ability (source, read/write, denied)
  *   POST   /mcp/guard            → partial guardrail settings update
  *   POST   /mcp/agents/{key}/pause → {paused} pause or resume one agent (app-password uuid or user-{id})
- *   GET    /mcp/approvals        → queued agent writes (?status=)
+ *   POST   /mcp/agents/{uuid}/level → {level} read | suggest | write for one application password
+ *   GET    /mcp/approvals        → queued agent writes (?status=, or ?post_id= pending for one page)
  *   POST   /mcp/approvals/{id}   → {decision: approve|reject}; approve runs the write as you
+ *   POST   /mcp/apps/{grant}/level → {level: read|suggest|write} what a connected app may do
  *
  * Everything here is gated by the `ai_agents` module (Settings → Modules, on by default).
  *
@@ -244,7 +246,8 @@ add_action(
 						return digispot_mcp_guard_payload();
 					},
 					'args'                => array(
-						'approval'        => array( 'type' => 'boolean' ),
+						'default_level'   => array( 'type' => 'string', 'enum' => Digispot_Agent_Guard::LEVELS ),
+						'hold_new_network' => array( 'type' => 'boolean' ),
 						'hourly_limit'    => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => 10000 ),
 						'daily_limit'     => array( 'type' => 'integer', 'minimum' => 0, 'maximum' => 10000 ),
 						'deny'            => array( 'type' => 'array', 'items' => array( 'type' => 'string', 'maxLength' => 160 ), 'maxItems' => 500 ),
@@ -284,20 +287,40 @@ add_action(
 		);
 		register_rest_route(
 			'digispot-ai/v1',
+			'/mcp/agents/(?P<key>[a-f0-9-]{36})/level',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => $owner,
+				'callback'            => static function ( $request ) {
+					if ( ! Digispot_Agent_Guard::set_level( (string) $request['key'], (string) $request->get_param( 'level' ) ) ) {
+						return new WP_Error( 'digispot_mcp_bad_agent', __( 'Unknown agent.', 'digispot-ai' ), array( 'status' => 400 ) );
+					}
+					return rest_ensure_response( array( 'level' => Digispot_Agent_Guard::level_for( (string) $request['key'] ) ) );
+				},
+				'args'                => array(
+					'level' => array( 'type' => 'string', 'enum' => array( 'read', 'suggest', 'write' ), 'required' => true ),
+				),
+			)
+		);
+		register_rest_route(
+			'digispot-ai/v1',
 			'/mcp/approvals',
 			array(
 				'methods'             => 'GET',
 				'permission_callback' => $admin,
 				'callback'            => static function ( $request ) {
+					$post_id = (int) $request->get_param( 'post_id' );
 					return rest_ensure_response(
 						array(
-							'items'   => Digispot_Agent_Approvals::items( (string) $request->get_param( 'status' ) ),
+							// post_id: the editor panel's "AI suggestions waiting for you" (pending, this page only).
+							'items'   => $post_id ? Digispot_Agent_Approvals::pending_for_post( $post_id ) : Digispot_Agent_Approvals::items( (string) $request->get_param( 'status' ) ),
 							'pending' => Digispot_Agent_Approvals::pending_count(),
 						)
 					);
 				},
 				'args'                => array(
-					'status' => array( 'type' => 'string', 'enum' => array_merge( array( '' ), Digispot_Agent_Approvals::STATUSES ), 'default' => '' ),
+					'status'  => array( 'type' => 'string', 'enum' => array_merge( array( '' ), Digispot_Agent_Approvals::STATUSES ), 'default' => '' ),
+					'post_id' => array( 'type' => 'integer', 'minimum' => 0, 'default' => 0 ),
 				),
 			)
 		);
@@ -316,6 +339,24 @@ add_action(
 				),
 			)
 		);
+		// What a connected app (sign-in or API token) may do: read only, suggest, or make changes.
+		register_rest_route(
+			'digispot-ai/v1',
+			'/mcp/apps/(?P<grant_id>[a-f0-9-]{36})/level',
+			array(
+				'methods'             => 'POST',
+				'permission_callback' => $owner,
+				'callback'            => static function ( $request ) {
+					if ( ! Digispot_Mcp_OAuth_Store::set_level( (string) $request['grant_id'], (string) $request->get_param( 'level' ) ) ) {
+						return new WP_Error( 'digispot_app_missing', __( 'That app is not connected any more.', 'digispot-ai' ), array( 'status' => 404 ) );
+					}
+					return rest_ensure_response( array( 'level' => Digispot_Mcp_OAuth_Store::level( (array) Digispot_Mcp_OAuth_Store::grant( (string) $request['grant_id'] ) ) ) );
+				},
+				'args'                => array(
+					'level' => array( 'type' => 'string', 'enum' => Digispot_Mcp_OAuth_Store::LEVELS, 'required' => true ),
+				),
+			)
+		);
 		// API tokens for apps that cannot open a browser (OpenAI API, n8n, scripts).
 		// Shown once; listed and revoked with the connected apps.
 		register_rest_route(
@@ -327,7 +368,7 @@ add_action(
 				'callback'            => static function ( $request ) {
 					$result = Digispot_Mcp_Access::create_api_token(
 						(string) $request->get_param( 'name' ),
-						'write' === $request->get_param( 'access' ),
+						(string) $request->get_param( 'access' ),
 						(int) $request->get_param( 'lifetime' ),
 						(string) $request->get_param( 'account_access' )
 					);
@@ -335,7 +376,7 @@ add_action(
 				},
 				'args'                => array(
 					'name'           => array( 'type' => 'string', 'maxLength' => 60, 'default' => '' ),
-					'access'         => array( 'type' => 'string', 'enum' => array( 'read', 'write' ), 'default' => 'read' ),
+					'access'         => array( 'type' => 'string', 'enum' => Digispot_Mcp_OAuth_Store::LEVELS, 'default' => 'suggest' ),
 					'account_access' => array( 'type' => 'string', 'enum' => array( 'seo', 'admin' ), 'default' => 'seo' ),
 					'lifetime'       => array( 'type' => 'integer', 'enum' => Digispot_Mcp_OAuth_Store::LIFETIMES, 'default' => 2592000 ),
 				),
@@ -392,7 +433,7 @@ function digispot_mcp_ability_groups() {
 			continue;
 		}
 		$name = (string) $ability->get_name();
-		if ( 0 !== strpos( $name, 'digispot/' ) ) {
+		if ( ! Digispot_Mcp_Access::is_ours( $name ) ) {
 			continue;
 		}
 		$cat = (string) $ability->get_category();
@@ -496,6 +537,8 @@ function digispot_mcp_status_callback() {
 			'environment'     => function_exists( 'wp_get_environment_type' ) ? wp_get_environment_type() : 'production',
 			'abilities_api'   => function_exists( 'wp_register_ability' ),
 			'guard_hooks'     => class_exists( 'Digispot_Agent_Guard' ) && Digispot_Agent_Guard::core_runs_guard_hooks(),
+			// What a new connection may do unless the owner picks otherwise (read | suggest | write).
+			'default_level'   => Digispot_Agent_Guard::settings()['default_level'],
 			'adapter_active'  => class_exists( 'WP\\MCP\\Core\\McpAdapter' ),
 			'app_passwords'   => function_exists( 'wp_is_application_passwords_available' ) && wp_is_application_passwords_available(),
 			'https'           => is_ssl() || 'https' === wp_parse_url( home_url(), PHP_URL_SCHEME ),

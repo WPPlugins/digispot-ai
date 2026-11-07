@@ -38,7 +38,7 @@ class Digispot_Checker_Llms_Txt_Site extends Digispot_Checker_Base {
 				'score'              => 100,
 				'exclude_from_score' => true,
 				'message'            => __( 'llms.txt is off — a curated index of your content that AI answer engines can read directly', 'digispot-ai' ),
-				'fix'                => array( 'label' => __( 'Enable llms.txt', 'digispot-ai' ), 'href' => '/ai-seo/llms' ),
+				'fix'                => array( 'label' => __( 'Enable llms.txt', 'digispot-ai' ), 'href' => '/appearance/llms' ),
 			) );
 		}
 
@@ -58,7 +58,7 @@ class Digispot_Checker_Llms_Txt_Site extends Digispot_Checker_Base {
 			'score'          => 70,
 			'message'        => __( 'llms.txt module is on but not enabled', 'digispot-ai' ),
 			'recommendation' => __( 'Turn on llms.txt so AI answer engines have a curated, up-to-date index of your content.', 'digispot-ai' ),
-			'fix'            => array( 'label' => __( 'Enable llms.txt', 'digispot-ai' ), 'href' => '/ai-seo/llms' ),
+			'fix'            => array( 'label' => __( 'Enable llms.txt', 'digispot-ai' ), 'href' => '/appearance/llms' ),
 		) );
 	}
 }

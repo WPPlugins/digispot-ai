@@ -136,7 +136,14 @@ class Digispot_Google_Services_REST_API {
                 'service' => [
                     'required' => true,
                     'enum' => ['gsc', 'ga4', 'gbp']
-                ]
+                ],
+                // Optional: run the GSC/GA4 sync in WP-Cron and return at once;
+                // the screen polls /google/sync-history. Without it the sync
+                // runs inside this request, as in 1.0.2.
+                'background' => [
+                    'type' => 'boolean',
+                    'default' => false,
+                ],
             ]
         ]);
 
@@ -297,17 +304,24 @@ class Digispot_Google_Services_REST_API {
             return new WP_Error('pagespeed_unavailable', __('PageSpeed client unavailable.', 'digispot-ai'), ['status' => 500]);
         }
 
-        $result = Digispot_PageSpeed_Insights::analyze($url, $strategy, $force, 55);
+        // 25 s keeps the request inside shared-host limits (~30 s). A slower
+        // answer falls back to the last measurement below while a background
+        // retry measures again with the full timeout.
+        $result = Digispot_PageSpeed_Insights::analyze($url, $strategy, $force, 25);
         $stale  = null;
         if (!in_array($result['status'] ?? '', array('ok', 'no_key'), true)) {
             // PageSpeed didn't answer: show the last measurement (marked) and measure again in the background.
             $last = Digispot_PageSpeed_Insights::last_good($url, $strategy);
             if ('mobile' === $strategy) {
                 Digispot_PageSpeed_Insights::schedule_retry($url, (int) get_option('page_on_front'));
+            } else {
+                Digispot_PageSpeed_Insights::measure_later($url, $strategy);
             }
             if ($last) {
                 $stale  = (string) ($result['message'] ?? '');
                 $result = $last;
+            } elseif ('timeout' === ($result['status'] ?? '') || false !== stripos((string) ($result['message'] ?? ''), 'timed out')) {
+                $result['message'] = __('PageSpeed is still measuring this page. It finishes in the background; check again in a minute.', 'digispot-ai');
             }
         }
         if ('ok' !== ($result['status'] ?? '')) {
@@ -778,6 +792,10 @@ class Digispot_Google_Services_REST_API {
     public function sync_service($request) {
         $service = $request->get_param('service');
 
+        if (in_array($service, ['gsc', 'ga4'], true) && $request->get_param('background')) {
+            return $this->queue_background_sync($service);
+        }
+
         // GSC: one API call for the whole property (not per-WP-page batches)
         if ($service === 'gsc') {
             return $this->sync_gsc_direct();
@@ -810,6 +828,49 @@ class Digispot_Google_Services_REST_API {
         }
 
         return rest_ensure_response($result);
+    }
+
+    /**
+     * Start a full GSC/GA4 sync in WP-Cron. A full sync pages through several
+     * Google reports and can run past a shared host's 30-second request limit.
+     *
+     * @param string $service gsc|ga4
+     * @return WP_REST_Response {status: queued|running, service, requested_at}
+     */
+    private function queue_background_sync($service) {
+        global $wpdb;
+        $jobs_table = $wpdb->prefix . 'digispot_sync_jobs';
+        require_once plugin_dir_path(__FILE__) . 'class-intelligent-sync-manager.php';
+
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+        $running = $wpdb->get_row($wpdb->prepare("SELECT id, started_at FROM {$jobs_table} WHERE job_type = %s AND status = 'running' ORDER BY id DESC LIMIT 1", $service), ARRAY_A);
+        if ($running) {
+            $started = Digispot_Intelligent_Sync_Manager::mysql_local_to_unix($running['started_at']);
+            if ($started && time() - $started < Digispot_Intelligent_Sync_Manager::LOCK_TIMEOUT) {
+                return rest_ensure_response([
+                    'status' => 'running',
+                    'service' => $service,
+                    'requested_at' => (int) $started,
+                ]);
+            }
+            // Stuck past the lock timeout: same clean-up the direct sync does.
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+            $wpdb->query($wpdb->prepare("UPDATE {$jobs_table} SET status = 'failed', completed_at = %s, error_message = 'Superseded by a new sync' WHERE job_type = %s AND status IN ('running', 'pending')", current_time('mysql'), $service));
+        }
+
+        $hook = 'digispot_full_sync_' . $service;
+        if (!wp_next_scheduled($hook)) {
+            wp_schedule_single_event(time(), $hook);
+        }
+        if (function_exists('spawn_cron')) {
+            spawn_cron();
+        }
+
+        return rest_ensure_response([
+            'status' => 'queued',
+            'service' => $service,
+            'requested_at' => time(),
+        ]);
     }
 
     /**

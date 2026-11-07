@@ -77,6 +77,9 @@ require_once __DIR__ . '/keywords/init.php';
 
 // Scheduled SEO report email (off by default)
 require_once __DIR__ . '/reports/init.php';
+
+// Overview: one aggregate read of local data, rule-based summary, daily snapshot (core, not module-gated)
+require_once __DIR__ . '/overview/init.php';
 // Site Graph read abilities (Abilities API / MCP); B13's class-abilities.php will own the category.
 require_once __DIR__ . '/abilities/class-graph-abilities.php';
 
@@ -1451,23 +1454,26 @@ class Digispot_AI
         // Labels must match NAV_SECTIONS in src/constants/navigation.ts.
         // ---------------------------------------------------------------
         $sections = array(
-            array(esc_html__('Dashboard', 'digispot-ai'),     esc_html__('Dashboard', 'digispot-ai'),     'digispot-ai'),               // parent default
-            array(esc_html__('SEO Audit', 'digispot-ai'),     esc_html__('SEO Audit', 'digispot-ai'),     'digispot-ai-seo-audit'),
-            array(esc_html__('Performance', 'digispot-ai'),   esc_html__('Performance', 'digispot-ai'),   'digispot-ai-google-services'),
-            array(esc_html__('AI SEO', 'digispot-ai'),        esc_html__('AI SEO', 'digispot-ai'),        'digispot-ai-ai-settings'),
-            array(esc_html__('Content', 'digispot-ai'),       esc_html__('Content', 'digispot-ai'),       'digispot-ai-pages'),
-            array(esc_html__('Technical SEO', 'digispot-ai'), esc_html__('Technical SEO', 'digispot-ai'), 'digispot-ai-sitemap'),
-            array(esc_html__('Crawl Log', 'digispot-ai'),     esc_html__('Crawl Log', 'digispot-ai'),     'digispot-ai-crawl-log'),
-            array(esc_html__('AI Agent (MCP)', 'digispot-ai'), esc_html__('AI Agent (MCP)', 'digispot-ai'), 'digispot-ai-agent'),
-            array(esc_html__('Settings', 'digispot-ai'),      esc_html__('Settings', 'digispot-ai'),      'digispot-ai-settings'),
+            array(esc_html__('Overview', 'digispot-ai'),          esc_html__('Overview', 'digispot-ai'),          'digispot-ai'),               // parent default
+            array(esc_html__('SEO Audit', 'digispot-ai'),         esc_html__('SEO Audit', 'digispot-ai'),         'digispot-ai-seo-audit'),
+            array(esc_html__('Search & AI', 'digispot-ai'),       esc_html__('Search & AI', 'digispot-ai'),       'digispot-ai-search-ai'),
+            array(esc_html__('Analytics', 'digispot-ai'),         esc_html__('Analytics', 'digispot-ai'),         'digispot-ai-google-services'),
+            array(esc_html__('Search Appearance', 'digispot-ai'), esc_html__('Search Appearance', 'digispot-ai'), 'digispot-ai-appearance'),
+            array(esc_html__('Technical SEO', 'digispot-ai'),     esc_html__('Technical SEO', 'digispot-ai'),     'digispot-ai-sitemap'),
+            array(esc_html__('Crawl Log', 'digispot-ai'),         esc_html__('Crawl Log', 'digispot-ai'),         'digispot-ai-crawl-log'),
+            array(esc_html__('AI Agent (MCP)', 'digispot-ai'),    esc_html__('AI Agent (MCP)', 'digispot-ai'),    'digispot-ai-agent'),
+            array(esc_html__('Settings', 'digispot-ai'),          esc_html__('Settings', 'digispot-ai'),          'digispot-ai-settings'),
         );
         // Who sees each section: the workspace for SEO work, site settings for
-        // site-wide SEO configuration, administrators for AI agents.
+        // site-wide SEO configuration, administrators for AI agents and Settings
+        // (every Settings tab is admin-only since Site & Branding moved to
+        // Search Appearance).
         $section_caps = array(
-            'digispot-ai-sitemap'   => Digispot_Role_Manager::AREA_SETTINGS,
-            'digispot-ai-crawl-log' => Digispot_Role_Manager::AREA_SETTINGS,
-            'digispot-ai-settings'  => Digispot_Role_Manager::AREA_SETTINGS,
-            'digispot-ai-agent'     => 'manage_options',
+            'digispot-ai-appearance' => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-sitemap'    => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-crawl-log'  => Digispot_Role_Manager::AREA_SETTINGS,
+            'digispot-ai-settings'   => 'manage_options',
+            'digispot-ai-agent'      => 'manage_options',
         );
         foreach ($sections as $s) {
             // AI Agent module off: the page stays routable (bookmarks show a "turned off" notice) but leaves the menu.
@@ -1495,6 +1501,9 @@ class Digispot_AI
         // user, including administrators.
         // ---------------------------------------------------------------
         $legacy_slugs = array(
+            // 1.0.2 sections: Content and AI SEO merged into SEO Audit and Search Appearance (1.0.3).
+            'digispot-ai-pages',
+            'digispot-ai-ai-settings',
             'digispot-ai-redirects',
             'digispot-ai-local-seo',
             'digispot-ai-robots',
@@ -1596,7 +1605,9 @@ class Digispot_AI
     public function filter_admin_body_class($classes)
     {
         $screen = function_exists('get_current_screen') ? get_current_screen() : null;
-        if ($screen && strpos($screen->id, 'digispot-ai') !== false) {
+        // Not the AI app sign-in consent screen: it is plain wp-admin markup and needs WordPress's own spacing.
+        if ($screen && strpos($screen->id, 'digispot-ai') !== false
+            && ! (class_exists('Digispot_Mcp_OAuth') && 'admin_page_' . Digispot_Mcp_OAuth::CONSENT_PAGE === $screen->id)) {
             $classes .= ' digispot-ai-spa';
         }
         return $classes;
@@ -2385,8 +2396,16 @@ class Digispot_AI
         // Only load on plugin pages (main and all submenu pages). Match by
         // prefix instead of a hardcoded list — the old whitelist silently
         // missed newer submenus (indexnow/migration/crawl-log/setup), which
-        // rendered a blank page because the SPA bundle never enqueued.
-        if ('toplevel_page_digispot-ai' !== $hook && 0 !== strpos($hook, 'digispot-ai_page_digispot-ai')) {
+        // rendered a blank page because the SPA bundle never enqueued. Hidden
+        // legacy slugs (registered with an empty parent) get the admin_page_
+        // prefix and must load the app too, so their redirect runs.
+        if ('toplevel_page_digispot-ai' !== $hook
+            && 0 !== strpos($hook, 'digispot-ai_page_digispot-ai')
+            && 0 !== strpos($hook, 'admin_page_digispot-ai')) {
+            return;
+        }
+        // The AI app sign-in consent screen is plain wp-admin markup with no app container.
+        if (class_exists('Digispot_Mcp_OAuth') && 'admin_page_' . Digispot_Mcp_OAuth::CONSENT_PAGE === $hook) {
             return;
         }
 
@@ -2423,7 +2442,8 @@ class Digispot_AI
             'digispot-ai-app',
             DIGISPOT_AI_PLUGIN_URL . 'admin/js/digispot-ai-app.js',
             // wp-date: dates in the site's own format, timezone and language (src/lib/siteDate.ts).
-            array('wp-i18n', 'wp-date'),
+            // wp-hooks: window.digispotAi.hooks for add-ons (src/sdk/).
+            array('wp-i18n', 'wp-date', 'wp-hooks'),
             file_exists($js_file) ? filemtime($js_file) : DIGISPOT_AI_VERSION,
             true
         );
@@ -2484,6 +2504,24 @@ class Digispot_AI
                 // What this user can open: the app hides sections and tabs
                 // outside it (the REST routes enforce the same rules).
                 'access' => Digispot_Role_Manager::access_summary(),
+                // One-time "what moved" notice after an update from a pre-1.0.3 menu (per user).
+                'menuNotice' => class_exists('Digispot_Menu_Notice') && Digispot_Menu_Notice::should_show(),
+                // Add-ons (src/sdk/): plugin version + add-on API version the app exposes,
+                // registered add-ons (slug → version) and the Pro catalog the app shows as
+                // locked teaser tabs until the Pro add-on provides those modules.
+                'version' => DIGISPOT_AI_VERSION,
+                'addonApi' => DIGISPOT_AI_ADDON_API_VERSION,
+                'addons' => Digispot_Addons::versions(),
+                'proUrl' => Digispot_Addons::PRO_URL,
+                // The locked Pro tabs' steps: account download page, WordPress's upload screen
+                // (only for users who may install plugins) and whether the Pro zip is already here.
+                'proDownloadUrl' => Digispot_Addons::DOWNLOAD_URL,
+                'pluginUploadUrl' => current_user_can('install_plugins') ? admin_url('plugin-install.php?tab=upload') : '',
+                'proInstalled' => file_exists(WP_PLUGIN_DIR . '/' . Digispot_Addons::PRO_FILE),
+                // Active but not registered: Pro is dormant (it needs an update to match this version).
+                'proDormant' => function_exists('is_plugin_active') && is_plugin_active(Digispot_Addons::PRO_FILE) && ! Digispot_Addons::is_pro_active(),
+                'proTeasers' => Digispot_Addons::teasers_enabled(),
+                'proCatalog' => Digispot_Addons::pro_catalog(),
             )),
             'before'
         );
@@ -3419,53 +3457,70 @@ class Digispot_AI
 
         $table_issues = $wpdb->prefix . 'digispot_seo_issues';
 
-        $rows = $wpdb->get_results("
-            SELECT i.post_id, i.data, p.post_title
-            FROM {$table_issues} i
-            JOIN {$wpdb->posts} p ON i.post_id = p.ID
-            WHERE i.checker_id = 'images'
-              AND i.status = 'active'
-              AND p.post_status = 'publish'
-        ");
-
         $items = array();
         $seen = array(); // attachment_id => true (dedupe)
         // A hand-written alt="" marks a decorative image unless the owner turned that off
         // (Titles & meta → Images); a WordPress- or builder-generated alt="" is listed like a missing alt.
         $keep_decorative = Digispot_Image_SEO::respects_decorative();
 
-        foreach ($rows as $row) {
-            $data = maybe_unserialize($row->data);
-            $images = is_array($data) && isset($data['images']) ? $data['images'] : array();
-
-            $focus_keyword = get_post_meta($row->post_id, '_digispot_focus_keyword', true);
-
-            foreach ($images as $img) {
-                $attachment_id = isset($img['attachment_id']) ? (int) $img['attachment_id'] : 0;
-                $html_alt = isset($img['alt']) ? trim((string) $img['alt']) : '';
-                $library_alt = isset($img['wp_alt']) ? trim((string) $img['wp_alt']) : '';
-
-                // Already covered, decorative, or no attachment to write alt to.
-                $decorative = $keep_decorative && Digispot_Image_SEO::is_decorative_image((array) $img, (int) $row->post_id);
-                if ('' !== $html_alt || '' !== $library_alt || $decorative || $attachment_id <= 0) {
-                    continue;
-                }
-                if (isset($seen[$attachment_id])) {
-                    continue;
-                }
-                $seen[$attachment_id] = true;
-
-                $items[] = array(
-                    'attachment_id' => $attachment_id,
-                    'filename' => isset($img['filename']) ? $img['filename'] : basename((string) ($img['src'] ?? '')),
-                    'src' => isset($img['src']) ? $img['src'] : '',
-                    'page_id' => (int) $row->post_id,
-                    'page_title' => $row->post_title,
-                    'focus_keyword' => $focus_keyword ?: '',
-                    'current_alt' => '',
-                );
+        // Issue rows carry the page's image list (LONGTEXT), so read them in
+        // pages of 200 by id instead of all at once, and load each page's
+        // post meta in one query (focus keyword) instead of one per row.
+        $after = 0;
+        do {
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+            $rows = $wpdb->get_results($wpdb->prepare(
+                "SELECT i.id, i.post_id, i.data, p.post_title
+                FROM {$table_issues} i
+                JOIN {$wpdb->posts} p ON i.post_id = p.ID
+                WHERE i.checker_id = 'images'
+                  AND i.status = 'active'
+                  AND p.post_status = 'publish'
+                  AND i.id > %d
+                ORDER BY i.id ASC
+                LIMIT 200",
+                $after
+            ));
+            if (!$rows) {
+                break;
             }
-        }
+            $after = (int) end($rows)->id;
+            update_meta_cache('post', array_unique(array_map('intval', wp_list_pluck($rows, 'post_id'))));
+
+            foreach ($rows as $row) {
+                $data = maybe_unserialize($row->data);
+                $images = is_array($data) && isset($data['images']) ? $data['images'] : array();
+                $row->data = null; // Free the page's image list before the next row.
+
+                $focus_keyword = get_post_meta($row->post_id, '_digispot_focus_keyword', true);
+
+                foreach ($images as $img) {
+                    $attachment_id = isset($img['attachment_id']) ? (int) $img['attachment_id'] : 0;
+                    $html_alt = isset($img['alt']) ? trim((string) $img['alt']) : '';
+                    $library_alt = isset($img['wp_alt']) ? trim((string) $img['wp_alt']) : '';
+
+                    // Already covered, decorative, or no attachment to write alt to.
+                    $decorative = $keep_decorative && Digispot_Image_SEO::is_decorative_image((array) $img, (int) $row->post_id);
+                    if ('' !== $html_alt || '' !== $library_alt || $decorative || $attachment_id <= 0) {
+                        continue;
+                    }
+                    if (isset($seen[$attachment_id])) {
+                        continue;
+                    }
+                    $seen[$attachment_id] = true;
+
+                    $items[] = array(
+                        'attachment_id' => $attachment_id,
+                        'filename' => isset($img['filename']) ? $img['filename'] : basename((string) ($img['src'] ?? '')),
+                        'src' => isset($img['src']) ? $img['src'] : '',
+                        'page_id' => (int) $row->post_id,
+                        'page_title' => $row->post_title,
+                        'focus_keyword' => $focus_keyword ?: '',
+                        'current_alt' => '',
+                    );
+                }
+            }
+        } while (count($rows) === 200);
 
         return rest_ensure_response(array(
             'items' => $items,
@@ -4507,16 +4562,25 @@ class Digispot_AI
         global $wpdb;
 
         $table_name = $wpdb->prefix . 'digispot_site_settings';
+        $read_row   = static function () use ($wpdb, $table_name) {
+            // Get the latest site settings record
+            $result = Digispot_Database_Helper::safe_get_row(
+                "SELECT * FROM %i ORDER BY id DESC LIMIT 1",
+                $table_name,
+                array(),
+                ARRAY_A
+            );
+            if (is_wp_error($result) || '' !== (string) $wpdb->last_error) {
+                return null;
+            }
+            return $result ? $result : array();
+        };
 
-        // Get the latest site settings record
-        $result = Digispot_Database_Helper::safe_get_row(
-            "SELECT * FROM %i ORDER BY id DESC LIMIT 1",
-            $table_name,
-            array(),
-            ARRAY_A
-        );
+        // Read on every front-end request (site title/tagline filters): an
+        // autoloaded mirror of the row, cleared whenever the table is written.
+        $result = Digispot_Database_Helper::mirrored('digispot_site_settings_row', 12 * HOUR_IN_SECONDS, $read_row);
 
-        $cached = $result ? $result : array();
+        $cached = is_array($result) ? $result : array();
 
         return $cached;
     }
@@ -4548,9 +4612,13 @@ class Digispot_AI
             return false;
         }
 
-        // Parse the stored schema
+        // Parse the stored schema. Rows saved through a GET → POST round trip before 1.0.3 hold it
+        // JSON-encoded twice; decode once more rather than fatal on a string.
         $schema = json_decode($schema_raw, true);
-        if (!$schema || json_last_error() !== JSON_ERROR_NONE) {
+        if (is_string($schema)) {
+            $schema = json_decode($schema, true);
+        }
+        if (!is_array($schema) || !$schema) {
             return false;
         }
 
@@ -4771,9 +4839,10 @@ class Digispot_AI
 
         // Check if we have existing data
         $existing = Digispot_Database_Helper::safe_get_row(
-            "SELECT id, social_media_platforms, site_level_schema FROM %i ORDER BY id DESC LIMIT 1",
+            "SELECT id, site_title, site_url, meta_description, site_logo, favicon_logo, social_media_platforms, site_level_schema FROM %i ORDER BY id DESC LIMIT 1",
             $table_name
         );
+        $has_row = $existing && ! is_wp_error($existing);
 
         // Only overwrite social/schema when the client sent those keys.
         // submitBasicInfo used to omit social_media_platforms → PHP wrote []
@@ -4784,18 +4853,33 @@ class Digispot_AI
                 ? $existing->social_media_platforms
                 : wp_json_encode(array()) );
 
+        // GET answers the schema as a JSON string; a client that sends it back must not get it
+        // encoded a second time (that row then fatals enhance_site_schema()).
+        $schema_in = $data['site_level_schema'] ?? array();
+        if (is_string($schema_in)) {
+            $decoded   = json_decode($schema_in, true);
+            $schema_in = is_array($decoded) ? $decoded : array();
+        }
         $schema = array_key_exists('site_level_schema', $data)
-            ? wp_json_encode($data['site_level_schema'] ?? array())
-            : ( $existing && ! is_wp_error($existing) && isset($existing->site_level_schema)
+            ? wp_json_encode($schema_in)
+            : ( $has_row && isset($existing->site_level_schema)
                 ? $existing->site_level_schema
                 : wp_json_encode(array()) );
 
+        // A field the client did not send keeps its stored value (a title-only save must not wipe the description).
+        $keep = function ($key, $clean) use ($data, $has_row, $existing) {
+            if (array_key_exists($key, $data)) {
+                return $clean((string) ($data[$key] ?? ''));
+            }
+            return $has_row && isset($existing->$key) ? (string) $existing->$key : '';
+        };
+
         $site_data = array(
-            'site_title' => sanitize_text_field($data['site_title'] ?? ''),
-            'site_url' => esc_url_raw($data['site_url'] ?? ''),
-            'meta_description' => sanitize_textarea_field($data['meta_description'] ?? ''),
-            'site_logo' => esc_url_raw($data['site_logo'] ?? ''),
-            'favicon_logo' => esc_url_raw($data['favicon_logo'] ?? ''),
+            'site_title' => $keep('site_title', 'sanitize_text_field'),
+            'site_url' => $keep('site_url', 'esc_url_raw'),
+            'meta_description' => $keep('meta_description', 'sanitize_textarea_field'),
+            'site_logo' => $keep('site_logo', 'esc_url_raw'),
+            'favicon_logo' => $keep('favicon_logo', 'esc_url_raw'),
             'social_media_platforms' => $social,
             'site_level_schema' => $schema,
         );
@@ -5598,14 +5682,14 @@ class Digispot_AI
             ));
         }
 
-        // Get summary of issues grouped by checker
+        // Get summary of issues grouped by checker. Every column it reads is
+        // in idx_issue_summary (post_id, status, severity, score, checker_id),
+        // so the issue rows themselves (with their LONGTEXT data) are not read.
         // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- table name is $wpdb->prefix + fixed identifier; literals only in WHERE.
         $results = $wpdb->get_results("
             SELECT
                 i.checker_id,
-                MAX(i.checker_name) as checker_name,
-                MAX(i.category) as category,
-                IF(SUM(i.severity = 'critical') > 0, 'critical', 'warning') as severity,
+                SUM(i.severity = 'critical') as critical_rows,
                 COUNT(DISTINCT i.post_id) as affected_pages,
                 COUNT(DISTINCT IF(i.severity = 'critical', i.post_id, NULL)) as critical_pages,
                 MIN(i.score) as min_score,
@@ -5618,10 +5702,30 @@ class Digispot_AI
               AND (i.status = 'active' OR i.status IS NULL OR i.status = '')
             GROUP BY i.checker_id
             ORDER BY
-                IF(SUM(i.severity = 'critical') > 0, 1, 2),
+                IF(critical_rows > 0, 1, 2),
                 affected_pages DESC
             LIMIT 50
         ");
+
+        // Stored name and category per checker: one indexed row each (newest).
+        $labels = array();
+        if ($results) {
+            $parts = array();
+            $args = array();
+            foreach ($results as $row) {
+                $parts[] = "(SELECT checker_id, checker_name, category FROM {$table_issues} WHERE checker_id = %s ORDER BY id DESC LIMIT 1)";
+                $args[] = $row->checker_id;
+            }
+            // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- prefixed table; values bound below.
+            foreach ((array) $wpdb->get_results($wpdb->prepare(implode(' UNION ALL ', $parts), $args)) as $label) {
+                $labels[$label->checker_id] = $label;
+            }
+        }
+        foreach ($results as $row) {
+            $row->severity = (int) $row->critical_rows > 0 ? 'critical' : 'warning';
+            $row->checker_name = isset($labels[$row->checker_id]) ? $labels[$row->checker_id]->checker_name : '';
+            $row->category = isset($labels[$row->checker_id]) ? $labels[$row->checker_id]->category : '';
+        }
 
         require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/class-checker-registry.php';
         $registry = Digispot_Checker_Registry::instance();

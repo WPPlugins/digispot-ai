@@ -127,7 +127,7 @@ class Digispot_Redirects_Manager {
         // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery
         if ( $wpdb->get_var( $wpdb->prepare( 'SHOW COLUMNS FROM %i LIKE %s', $manager->table_name, 'group_name' ) ) ) {
             self::pause_collapsed_home_redirects( $manager->table_name );
-            update_option( self::DB_OPTION, self::DB_VERSION, false );
+            update_option( self::DB_OPTION, self::DB_VERSION, true ); // Read on every request: autoloaded.
         }
     }
 
@@ -180,22 +180,32 @@ class Digispot_Redirects_Manager {
             $args   = array($now, $now);
         }
 
+        // Active rule counts (autoloaded, cleared on any write to the table):
+        // a site with no rules of a kind skips that query. Null = unknown.
+        $state = self::rule_state();
+
         // 1. Exact match first (fast, indexed).
-        $redirect = Digispot_Database_Helper::safe_get_row(
-            "SELECT id, new_url, redirect_type, match_type FROM %i WHERE (old_url = %s OR old_url = %s) AND status = 'active' AND match_type = 'exact'" . $window . ' LIMIT 1',
-            $this->table_name,
-            array_merge(array($current_path, $current_path . '/'), $args)
-        );
+        $redirect = null;
+        if (null === $state || !empty($state['exact'])) {
+            $redirect = Digispot_Database_Helper::safe_get_row(
+                "SELECT id, new_url, redirect_type, match_type FROM %i WHERE (old_url = %s OR old_url = %s) AND status = 'active' AND match_type = 'exact'" . $window . ' LIMIT 1',
+                $this->table_name,
+                array_merge(array($current_path, $current_path . '/'), $args)
+            );
+        }
 
         // 2. Fall back to regex redirects, evaluated in id order. Bounded to
         // avoid CPU exhaustion from a catastrophic pattern: long paths skip
         // regex entirely, and only the first N active patterns are evaluated.
-        if (!$redirect && strlen($current_path) <= self::REGEX_MAX_PATH_LEN) {
-            $regex_rows = Digispot_Database_Helper::safe_get_results(
-                "SELECT id, old_url, new_url, redirect_type FROM %i WHERE status = 'active' AND match_type = 'regex'" . $window . ' ORDER BY id ASC LIMIT %d',
-                $this->table_name,
-                array_merge($args, array(self::REGEX_MAX_RULES))
-            );
+        if (!$redirect && strlen($current_path) <= self::REGEX_MAX_PATH_LEN && (null === $state || !empty($state['regex']))) {
+            $regex_rows = $this->regex_rules($state);
+            if (null === $regex_rows) {
+                $regex_rows = Digispot_Database_Helper::safe_get_results(
+                    "SELECT id, old_url, new_url, redirect_type FROM %i WHERE status = 'active' AND match_type = 'regex'" . $window . ' ORDER BY id ASC LIMIT %d',
+                    $this->table_name,
+                    array_merge($args, array(self::REGEX_MAX_RULES))
+                );
+            }
             foreach ((array) $regex_rows as $row) {
                 $matched = $this->regex_match($row->old_url, $current_path, $row->new_url);
                 if ($matched !== false) {
@@ -206,6 +216,84 @@ class Digispot_Redirects_Manager {
             }
         }
         return ($redirect && !is_wp_error($redirect)) ? $redirect : null;
+    }
+
+    /** Mirror of the active rule counts (Digispot_Database_Helper::MIRRORS). */
+    const STATE_OPTION = 'digispot_redirects_state';
+
+    /** Regex rules cached per rule-state generation; above this, query each time. */
+    const REGEX_CACHE_MAX = 500;
+
+    /**
+     * Active rule counts by match type, plus a generation id that changes
+     * whenever the table is written. Null when the table cannot be read.
+     *
+     * @return array{exact:int, regex:int, gen:string}|null
+     */
+    public static function rule_state() {
+        $table = (new self())->table_name;
+        $state = Digispot_Database_Helper::mirrored(self::STATE_OPTION, HOUR_IN_SECONDS, static function () use ($table) {
+            global $wpdb;
+            $rows = Digispot_Database_Helper::safe_get_results(
+                "SELECT match_type, COUNT(*) AS n FROM %i WHERE status = 'active' GROUP BY match_type",
+                $table
+            );
+            if (is_wp_error($rows) || '' !== (string) $wpdb->last_error) {
+                return null; // Missing table or a failed read: never cache "no rules".
+            }
+            $state = array('exact' => 0, 'regex' => 0, 'gen' => uniqid('', true));
+            foreach ((array) $rows as $row) {
+                if (isset($state[$row->match_type]) && 'gen' !== $row->match_type) {
+                    $state[$row->match_type] = (int) $row->n;
+                }
+            }
+            return $state;
+        });
+        return is_array($state) ? $state : null;
+    }
+
+    /**
+     * Active regex rules inside their time window, first REGEX_MAX_RULES in
+     * id order, read once per rule-state generation (object cache). Null =
+     * not cacheable here; the caller queries directly.
+     *
+     * @param array|null $state rule_state().
+     * @return object[]|null
+     */
+    private function regex_rules($state) {
+        if (null === $state || (int) $state['regex'] > self::REGEX_CACHE_MAX) {
+            return null;
+        }
+        $key  = 'regex_' . $state['gen'];
+        $rows = wp_cache_get($key, 'digispot_redirects');
+        if (!is_array($rows)) {
+            $windowed = self::schema_ready();
+            $rows     = Digispot_Database_Helper::safe_get_results(
+                'SELECT id, old_url, new_url, redirect_type' . ($windowed ? ', starts_at, ends_at' : '') . " FROM %i WHERE status = 'active' AND match_type = 'regex' ORDER BY id ASC LIMIT %d",
+                $this->table_name,
+                array(self::REGEX_CACHE_MAX)
+            );
+            if (is_wp_error($rows)) {
+                return null;
+            }
+            $rows = (array) $rows;
+            wp_cache_set($key, $rows, 'digispot_redirects', HOUR_IN_SECONDS);
+        }
+        $now = gmdate('Y-m-d H:i:s', self::now());
+        $out = array();
+        foreach ($rows as $row) {
+            if (!empty($row->starts_at) && $row->starts_at > $now) {
+                continue;
+            }
+            if (!empty($row->ends_at) && $row->ends_at <= $now) {
+                continue;
+            }
+            $out[] = (object) array('id' => $row->id, 'old_url' => $row->old_url, 'new_url' => $row->new_url, 'redirect_type' => $row->redirect_type);
+            if (count($out) >= self::REGEX_MAX_RULES) {
+                break;
+            }
+        }
+        return $out;
     }
 
     /**
@@ -305,11 +393,14 @@ class Digispot_Redirects_Manager {
      * Track a redirect hit
      */
     private function track_redirect_hit($redirect_id) {
-        Digispot_Database_Helper::safe_query(
-            "UPDATE %i SET hits = hits + 1, last_hit = %s WHERE id = %d",
-            $this->table_name,
-            array(current_time('mysql'), $redirect_id)
-        );
+        // A hit changes no rule: the request-path rule state stays valid.
+        Digispot_Database_Helper::quietly(function () use ($redirect_id) {
+            Digispot_Database_Helper::safe_query(
+                "UPDATE %i SET hits = hits + 1, last_hit = %s WHERE id = %d",
+                $this->table_name,
+                array(current_time('mysql'), $redirect_id)
+            );
+        });
     }
 
     /**

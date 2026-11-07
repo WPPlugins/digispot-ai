@@ -147,7 +147,7 @@ class Digispot_Checker_Merchant_Listing extends Digispot_Checker_Base {
 			$recommendation[] = __( 'Add the GTIN (barcode) or MPN and the brand in the product\'s Inventory tab.', 'digispot-ai' );
 		}
 		if ( in_array( __( 'shipping details', 'digispot-ai' ), $missing, true ) || in_array( __( 'return policy', 'digispot-ai' ), $missing, true ) ) {
-			$recommendation[] = __( 'State your shipping cost and return terms once under Technical SEO → WooCommerce; every product picks them up.', 'digispot-ai' );
+			$recommendation[] = __( 'State your shipping cost and return terms once under Search Appearance → WooCommerce; every product picks them up.', 'digispot-ai' );
 		}
 		if ( $stranded ) {
 			$recommendation[] = __( 'If it is coming back, add upsells so visitors have something to buy. If it is gone for good, unpublish it and redirect it to its category.', 'digispot-ai' );
@@ -166,7 +166,7 @@ class Digispot_Checker_Merchant_Listing extends Digispot_Checker_Base {
 				'missing'      => $missing,
 				'out_of_stock' => $stranded,
 			),
-			'fix'            => array( 'label' => __( 'Open WooCommerce settings', 'digispot-ai' ), 'href' => '/technical/woocommerce' ),
+			'fix'            => array( 'label' => __( 'Open WooCommerce settings', 'digispot-ai' ), 'href' => '/appearance/woocommerce' ),
 		) );
 	}
 }

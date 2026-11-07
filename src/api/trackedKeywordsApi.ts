@@ -5,7 +5,8 @@
 import { apiCall, apiSend } from './getApi'
 
 export type TrackedState = 'up' | 'down' | 'steady' | 'new' | 'lost' | 'not_ranking'
-export type TrackedSource = 'manual' | 'focus' | 'suggested'
+/** `starter` = Auto-suggested (picked from the site's own topics while the list was empty). */
+export type TrackedSource = 'manual' | 'focus' | 'suggested' | 'starter'
 export type TrackedWindow = 7 | 28
 export type TrackedOrder = 'position' | 'clicks' | 'impressions' | 'change' | 'keyword'
 
@@ -87,6 +88,10 @@ export interface TrackAddResult {
 export function getTrackedKeywords(params: {
   window?: TrackedWindow
   state?: TrackedState | ''
+  /** Only the keywords in one Overview standing (older servers ignore it). */
+  standing?: KeywordStanding | ''
+  /** One lane beside the standings (1.0.3; older servers ignore it). */
+  lane?: KeywordLane | ''
   search?: string
   page?: number
   per_page?: number
@@ -101,6 +106,77 @@ export function getTrackedKeywords(params: {
 
 export function getTrackedSummary(window: TrackedWindow = 28): Promise<TrackedSummary> {
   return apiCall<TrackedSummary>(`/keywords/tracked/summary?window=${window}`)
+}
+
+/** Where a tracked keyword stands (Keywords → Overview). Server: class-keywords-overview.php. */
+export type KeywordStanding = 'top3' | 'striking' | 'has_page' | 'no_page' | 'not_checked' | 'brand' | 'noise'
+
+export interface OverviewPage {
+  post_id: number | null
+  title: string
+  url: string
+  /** search = Google shows it; target = picked when tracking; focus = focus keyword; content = the page leads with the phrase. */
+  source: 'search' | 'target' | 'focus' | 'content'
+}
+
+export interface OverviewKeyword {
+  id: number
+  keyword: string
+  standing: KeywordStanding
+  position: number | null
+  /** Null when there is no Search Console data yet (unknown, not 0). */
+  clicks: number | null
+  impressions: number | null
+  /** Monthly searches from answers already cached on this site; null = unknown. */
+  searches: number | null
+  page: OverviewPage | null
+  /** Best-placed tracked competitor (an add-on's rank check or competitor gap); absent on older servers. */
+  rival?: KeywordRival | null
+}
+
+/** Lanes beside the standings: Rivals rank, you don't · Auto-suggested. */
+export type KeywordLane = 'rivals' | 'starter'
+
+export interface KeywordRival {
+  domain: string
+  position: number
+  url: string | null
+  /** serp = seen in a rank check; gap = the competitor's stored keyword gap. */
+  source: 'serp' | 'gap'
+}
+
+export interface OverviewTopPage {
+  post_id: number | null
+  title: string
+  url: string
+  keywords: number
+  searches: number | null
+  impressions: number | null
+  clicks: number | null
+  best_position: number | null
+  top_keyword: string
+}
+
+export interface KeywordsOverview extends TrackedContext {
+  window: TrackedWindow
+  period: TrackedPeriod
+  tracked: number
+  search_data: boolean
+  site_indexed: boolean
+  volumes_known: number
+  counts: Record<KeywordStanding, number>
+  ids: Record<KeywordStanding, number[]>
+  opportunities: OverviewKeyword[]
+  pages: OverviewTopPage[]
+  /** 1.0.3 (absent on older servers): lane counts and ids. */
+  lanes?: Record<KeywordLane, number>
+  lane_ids?: Record<KeywordLane, number[]>
+  /** An add-on reports where competitors rank. */
+  rivals_known?: boolean
+}
+
+export function getKeywordsOverview(window: TrackedWindow = 28): Promise<KeywordsOverview> {
+  return apiCall<KeywordsOverview>(`/keywords/overview?window=${window}`)
 }
 
 /** Just id + keyword of everything tracked (for "Tracked" markers on other screens). */
@@ -127,4 +203,42 @@ export function untrackKeyword(id: number): Promise<{ deleted: boolean }> {
 /** Same rule as the server: lowercase, single spaces, trimmed. */
 export function normalizeTracked(keyword: string): string {
   return keyword.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 191)
+}
+
+/** A keyword a tracked competitor ranks for (Potential › Rivals' keywords). */
+export interface RivalKeyword extends KeywordRival {
+  keyword: string
+  volume: number | null
+  intent: string | null
+}
+
+/** `provided` false = no add-on reports competitors' keywords (free alone). */
+export function getRivalKeywords(): Promise<{ provided: boolean; rows: RivalKeyword[]; total: number }> {
+  return apiCall('/keywords/potential/rivals')
+}
+
+export type StarterStatus = 'ok' | 'partial' | 'not-connected' | 'unsupported-market' | 'no-seeds' | 'empty' | 'skipped'
+
+export interface StarterState {
+  ran: boolean
+  at: string | null
+  status: StarterStatus | null
+  saved: number
+  /** Auto-suggested keywords in the list now. */
+  count: number
+  market: string | null
+  /** Not picked yet, the list is (nearly) empty and a Digispot account is connected. */
+  eligible: boolean
+}
+
+export function getStarterState(): Promise<StarterState> {
+  return apiCall<StarterState>('/keywords/starter')
+}
+
+export function runStarter(): Promise<StarterState & { status: StarterStatus; saved: number }> {
+  return apiSend('/keywords/starter')
+}
+
+export function removeStarter(): Promise<{ removed: number; kept: number }> {
+  return apiSend('/keywords/starter', undefined, 'DELETE')
 }

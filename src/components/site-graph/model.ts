@@ -508,7 +508,8 @@ export function coverageNote(data: SiteGraph): string | null {
   const c = data.link_coverage;
   if (!c || !c.pages || c.pages_with_links / c.pages >= LOW_COVERAGE) return null;
   return sprintf(
-    __('Link map covers %1$d of %2$d pages. Run the content backfill (coming soon) or re-save posts to fill it.', 'digispot-ai'),
+    /* translators: 1: pages that already have internal-link edges, 2: published pages counted */
+    __('Link map covers %1$d of %2$d pages. Orphan counts stay rough until more pages are audited — run SEO Audit or re-save posts so Digispot can map their links.', 'digispot-ai'),
     c.pages_with_links,
     c.pages,
   );

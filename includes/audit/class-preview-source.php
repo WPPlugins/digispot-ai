@@ -296,7 +296,7 @@ class Digispot_Preview_Source extends Digispot_Audit_Source {
 	 * @return string
 	 */
 	private function rendered_html_of_saved() {
-		$cached = get_transient( 'digispot_rendered_' . $this->post_id );
+		$cached = Digispot_Page_Fetcher::cache_get( (int) $this->post_id );
 		return is_string( $cached ) ? $cached : '';
 	}
 
@@ -465,7 +465,7 @@ class Digispot_Preview_Source extends Digispot_Audit_Source {
 
 		$head_html = $this->build_head_html( $post );
 
-		$donor = get_transient( 'digispot_rendered_' . $this->post_id );
+		$donor = Digispot_Page_Fetcher::cache_get( (int) $this->post_id );
 		$donor = is_string( $donor ) ? $donor : '';
 
 		$main = null;

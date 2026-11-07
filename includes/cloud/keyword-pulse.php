@@ -87,6 +87,81 @@ class Digispot_Keyword_Pulse {
         return null;
     }
 
+    /**
+     * Monthly searches already cached on this site for these keywords, in the site's market.
+     * Never calls the server: keywords nobody looked up yet are simply missing (unknown, not 0).
+     *
+     * @param string[] $keywords
+     * @return array<string, int> keyed by Digispot_Keyword_Pulse::normalize_keyword()
+     */
+    public static function cached_volumes( array $keywords ) {
+        $out = array();
+        foreach ( self::cached_metrics( $keywords ) as $norm => $m ) {
+            if ( null !== $m['volume'] ) {
+                $out[ $norm ] = $m['volume'];
+            }
+        }
+        return $out;
+    }
+
+    /**
+     * Search demand already cached on this site (Keyword Pulse answers, batch rows first), read in
+     * one query per lookup type. Never calls the server; keywords with no cached answer, or an
+     * answer with no data, are missing (unknown, not 0). Add-ons read estimates through this.
+     *
+     * @param string[] $keywords
+     * @param string   $market ISO-3166 alpha-2; '' = the site's default market.
+     * @return array<string, array{volume:?int,under_100:bool,intent:string}> keyed by normalize_keyword(); volume null when under 100.
+     */
+    public static function cached_metrics( array $keywords, $market = '' ) {
+        $market = self::normalize_market( $market );
+        if ( '' === $market ) {
+            $cached_markets = Digispot_Lookup_Cache::get( Digispot_Lookup_Cache::TYPE_KEYWORD_MARKET, 'all' );
+            $available      = is_array( $cached_markets ) && isset( $cached_markets['markets'] ) ? wp_list_pluck( (array) $cached_markets['markets'], 'market' ) : array();
+            $market         = self::default_market( $available );
+        }
+
+        $keys = array();
+        foreach ( $keywords as $kw ) {
+            $norm = self::normalize_keyword( $kw );
+            if ( '' === $norm ) {
+                continue;
+            }
+            $keys[ Digispot_Lookup_Cache::key( $market, $norm ) ] = $norm;
+            $legacy = self::legacy_normalize_keyword( $kw );
+            if ( '' !== $legacy && $legacy !== $norm ) {
+                $keys[ Digispot_Lookup_Cache::key( $market, $legacy ) ] = $norm;
+            }
+        }
+        $out = array();
+        // Batch rows first, then single lookups (an exact match.metrics) for anything still missing.
+        foreach ( array( Digispot_Lookup_Cache::TYPE_KEYWORD_METRIC, Digispot_Lookup_Cache::TYPE_KEYWORD ) as $type ) {
+            foreach ( Digispot_Lookup_Cache::get_many( $type, array_keys( $keys ) ) as $key => $payload ) {
+                $norm = $keys[ $key ];
+                if ( isset( $out[ $norm ] ) ) {
+                    continue;
+                }
+                $metrics = Digispot_Lookup_Cache::TYPE_KEYWORD === $type
+                    ? ( ( $payload['data']['match']['type'] ?? '' ) === 'exact' ? ( $payload['data']['match']['metrics'] ?? null ) : null )
+                    : ( ! empty( $payload['found'] ) ? ( $payload['metrics'] ?? null ) : null );
+                if ( ! is_array( $metrics ) ) {
+                    continue;
+                }
+                $under  = 'UNDER_100' === ( $metrics['volumeStatus'] ?? '' );
+                $volume = isset( $metrics['searchVolume'] ) && is_numeric( $metrics['searchVolume'] ) ? (int) $metrics['searchVolume'] : 0;
+                if ( ! $under && $volume <= 0 ) {
+                    continue;
+                }
+                $out[ $norm ] = array(
+                    'volume'    => $under ? null : $volume,
+                    'under_100' => $under,
+                    'intent'    => is_string( $metrics['intent'] ?? null ) ? sanitize_key( $metrics['intent'] ) : '',
+                );
+            }
+        }
+        return $out;
+    }
+
     /** Upper-case ISO-3166 alpha-2 market or '' when malformed. */
     public static function normalize_market( $market ) {
         $m = is_string( $market ) ? strtoupper( trim( $market ) ) : '';

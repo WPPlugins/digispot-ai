@@ -18,6 +18,8 @@ if ( ! defined( 'WPINC' ) ) {
 	die;
 }
 
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-page-fetcher.php';
+
 final class Digispot_Page_Inspector {
 
 	/** Comment markers SEO plugins print around their head tags: id => [start regex, end regex]. */
@@ -491,7 +493,7 @@ final class Digispot_Page_Inspector {
 			$purge   = Digispot_Cache_Purger::purge_post( $post_id );
 			$cleared = Digispot_Cache_Purger::names( $purge['vendors'] );
 		} else {
-			delete_transient( 'digispot_rendered_' . $post_id );
+			Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 		}
 		if ( ! $analyzer->analyze_post( $post_id ) ) {
 			return new WP_Error( 'digispot_audit_failed', __( 'The audit could not run on this page.', 'digispot-ai' ), array( 'status' => 500 ) );

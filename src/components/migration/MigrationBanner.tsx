@@ -225,7 +225,7 @@ export function MigrationBanner({ variant = 'dashboard', onImport, refreshKey = 
           </li>
           <li className="flex items-start gap-2 text-sm text-gray-700">
             <CheckCircle size={16} className="text-green-600 mt-0.5 flex-shrink-0" />
-            <span>{__('SEO audit with 27 checks per page', 'digispot-ai')}</span>
+            <span>{__('SEO audit with 75+ checks per page', 'digispot-ai')}</span>
           </li>
           <li className="flex items-start gap-2 text-sm text-gray-700">
             <CheckCircle size={16} className="text-green-600 mt-0.5 flex-shrink-0" />

@@ -13,9 +13,11 @@
  *   2. `asn:<n>`: the IP must be announced by that network — for vendors such as
  *      Meta that document ASN verification instead of publishing ranges. The ASN
  *      comes from Digispot_Ip_Intel (cached).
- *   3. `dns`: reverse-DNS for bots without published ranges (Yandex): PTR lookup
- *      of the IP must resolve to the vendor's domain, then forward-confirm that
- *      hostname back to the same IP (Google's own recommended recipe).
+ *   3. `dns`: reverse-DNS for bots without published ranges (Yandex, Baidu,
+ *      Amazonbot): PTR lookup of the IP must resolve to the vendor's domain,
+ *      then forward-confirm that hostname back to the same IP (Google's own
+ *      recommended recipe). Google, Bing and Apple also fall back to it while
+ *      their list is not fetched yet.
  *
  * EXPENSIVE — DNS + range matching — so it NEVER runs during a visitor request.
  * It is invoked only by the cron worker, which batch-resolves rows still marked
@@ -42,23 +44,32 @@ class Digispot_Crawl_Verifier {
     const OPT_RANGES = 'digispot_crawl_ip_ranges'; // { lists: { <source id>: [cidr...] }, fetched_at }
     const CACHE_TTL  = 21600; // 6h per-IP verdict cache
 
-    /** Reverse-DNS host suffixes that confirm a given verify hint. */
+    /**
+     * Reverse-DNS host suffixes that confirm a crawler, keyed by bot id (bots
+     * verified by DNS only) or by range set (the fallback while that set's
+     * list is not fetched yet).
+     */
     private $dns_suffixes = array(
-        'googlebot'    => array( '.googlebot.com', '.google.com' ),
-        'google'       => array( '.googlebot.com', '.google.com' ),
-        'bing'         => array( '.search.msn.com' ),
-        'yandexbot'    => array( '.yandex.ru', '.yandex.net', '.yandex.com' ),
+        'yandexbot'   => array( '.yandex.ru', '.yandex.net', '.yandex.com' ),
+        'baiduspider' => array( '.baidu.com', '.baidu.jp' ),
+        'amazonbot'   => array( '.crawl.amazonbot.amazon' ),
+        'google'      => array( '.googlebot.com', '.google.com' ),
+        'bing'        => array( '.search.msn.com' ),
+        'applebot'    => array( '.applebot.apple.com' ),
     );
 
     /**
      * Verify a single (bot_id, verify-hint, ip). Cached per (verify-key, ip).
      *
-     * @param string $bot_id  dictionary id (used to pick DNS suffix set)
-     * @param string $verify  hint from the dictionary: google|bing|dns|none
-     * @param string $ip      client IP
+     * @param string $bot_id        dictionary id (used to pick DNS suffix set)
+     * @param string $verify        hint from the dictionary: a range set, asn:<n>, dns or none
+     * @param string $ip            client IP
+     * @param bool   $allow_network DNS / owner lookups allowed. False on the request
+     *                              path (fake-crawler blocking) and in the local-only
+     *                              pass: only the cached lists are read there.
      * @return string verdict
      */
-    public function verify( $bot_id, $verify, $ip ) {
+    public function verify( $bot_id, $verify, $ip, $allow_network = true ) {
         if ( 'none' === $verify || '' === $ip ) {
             return 'claimed';
         }
@@ -72,16 +83,26 @@ class Digispot_Crawl_Verifier {
             return $cached;
         }
 
-        $verdict = $this->compute( $bot_id, $verify, $ip );
-        wp_cache_set( $cache_key, $verdict, 'digispot_crawl_verdict', self::CACHE_TTL );
+        $verdict = $this->compute( $bot_id, $verify, $ip, $allow_network );
+        // "claimed" means the evidence was missing (list not fetched, lookup
+        // failed): not cached, so the next check can still decide.
+        if ( 'claimed' !== $verdict ) {
+            wp_cache_set( $cache_key, $verdict, 'digispot_crawl_verdict', self::CACHE_TTL );
+        }
         return $verdict;
     }
 
-    private function compute( $bot_id, $verify, $ip ) {
+    private function compute( $bot_id, $verify, $ip, $allow_network ) {
         if ( 'dns' === $verify ) {
+            if ( ! $allow_network ) {
+                return 'claimed';
+            }
             return $this->reverse_dns_confirms( $bot_id, $ip ) ? 'verified_dns' : 'spoofed';
         }
         if ( 0 === strpos( $verify, 'asn:' ) ) {
+            if ( ! $allow_network ) {
+                return 'claimed';
+            }
             $origin = ( new Digispot_Ip_Intel() )->lookup( $ip );
             if ( empty( $origin['asn'] ) ) {
                 return 'claimed'; // owner lookup failed — can't confirm either way
@@ -90,7 +111,12 @@ class Digispot_Crawl_Verifier {
         }
         $res = $this->in_published_ranges( $verify, $ip );
         if ( 'unknown' === $res ) {
-            return 'claimed'; // ranges not fetched yet (or unknown set) — don't falsely flag spoofed
+            // List not fetched yet: the vendor's documented DNS check can still
+            // confirm. A failed lookup stays "claimed", never a false spoofed.
+            if ( $allow_network && isset( $this->dns_suffixes[ $verify ] ) && $this->reverse_dns_confirms( $verify, $ip ) ) {
+                return 'verified_dns';
+            }
+            return 'claimed';
         }
         if ( ! $res ) {
             return 'spoofed';
@@ -128,9 +154,11 @@ class Digispot_Crawl_Verifier {
 
     /**
      * Reverse + forward DNS confirmation (Google's recommended recipe).
+     *
+     * @param string $key Bot id or range set naming the suffixes to accept.
      */
-    public function reverse_dns_confirms( $bot_id, $ip ) {
-        $suffixes = isset( $this->dns_suffixes[ $bot_id ] ) ? $this->dns_suffixes[ $bot_id ] : array();
+    public function reverse_dns_confirms( $key, $ip ) {
+        $suffixes = isset( $this->dns_suffixes[ $key ] ) ? $this->dns_suffixes[ $key ] : array();
         if ( empty( $suffixes ) ) {
             return false;
         }

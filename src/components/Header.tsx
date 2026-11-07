@@ -136,7 +136,7 @@ const Header: React.FC = () => {
           </div>
         </div>
 
-        <nav className="flex gap-0.5 overflow-x-auto border-t border-gray-100 pl-6 pr-6 py-1.5 scrollbar-thin">
+        <nav className="flex gap-0.5 overflow-x-auto border-t border-gray-100 pl-4 pr-4 py-1.5 scrollbar-thin 2xl:pl-6 2xl:pr-6">
           {visibleSections().map((item) => {
             const Icon = item.icon;
             const isActive = isNavActive(item);
@@ -144,13 +144,13 @@ const Header: React.FC = () => {
               <Link
                 key={item.id}
                 to={item.path}
-                className={`flex items-center gap-1.5 px-3 py-2 text-sm font-medium whitespace-nowrap rounded-md shrink-0 ${
+                className={`flex items-center gap-1.5 px-2 py-2 text-[13px] font-medium whitespace-nowrap rounded-md shrink-0 2xl:px-3 2xl:text-sm ${
                   isActive
                     ? 'text-blue-700 bg-blue-50'
                     : 'text-gray-600 hover:text-blue-700 hover:bg-gray-50'
                 }`}
               >
-                <Icon size={15} className={isActive ? 'text-blue-600' : 'text-gray-400'} />
+                <Icon size={15} className={`hidden 2xl:block ${isActive ? 'text-blue-600' : 'text-gray-400'}`} />
                 {item.label}
                 {isNew(item.id) && <NewFeatureDot />}
               </Link>

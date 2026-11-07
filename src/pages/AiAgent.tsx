@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { AlertTriangle, Bot, CheckCircle2, ChevronRight, ExternalLink, Eye, History, PenLine, RefreshCw, XCircle } from 'lucide-react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { PageHeader } from '../components/ui/page-header';
 import { Card, CardContent } from '../components/ui/card';
 import { Button } from '../components/ui/button';
@@ -17,6 +17,7 @@ import { AgentAccounts } from '../components/ai-agent/AgentAccounts';
 import { CopyBlock } from '../components/ai-agent/CopyBlock';
 import { ApiTokenSetup } from '../components/ai-agent/ApiTokenSetup';
 import { InfoTooltip } from '../components/ui/info-tooltip';
+import { viewTabClass, viewTabListClass } from '../components/ui/tabs';
 import { SERVER_NAME, basicAuth, claudeCodeCommand, claudeCodeSignInCommand, cursorInstallLink, siteServerKey, vscodeInstallLink } from '../components/ai-agent/connectConfig';
 import { getMcpStatus, probeAuthHeader, updateMcpAccess, type McpAccessChange, type McpAgentAccount, type McpAgentAccountRow, type McpStatus, type McpToolGroup } from '../api/mcpApi';
 
@@ -54,7 +55,7 @@ const PROMPTS_BY_GROUP: Record<string, string[]> = {
 const SOURCE_LABEL: Record<McpToolGroup['source'], string> = {
   ready: '',
   reconnect: __('Google needs reconnecting: agents get the data synced so far.', 'digispot-ai'),
-  not_connected: __('Not connected yet: connect Google under Performance to fill this.', 'digispot-ai'),
+  not_connected: __('Not connected yet: connect Google under Analytics to fill this.', 'digispot-ai'),
 };
 
 function CheckIcon({ ok }: { ok: CheckRow['ok'] }) {
@@ -204,8 +205,17 @@ function AdapterSetup({ status: s, onRecheck }: { status: McpStatus; onRecheck: 
 
 type AgentView = 'connect' | 'permissions' | 'activity';
 
+/** Activity is four jobs (approve, review history, manage connections, read the log); one at a time keeps the page short. */
+type ActivityTab = 'approvals' | 'changes' | 'connections' | 'calls';
+const ACTIVITY_TABS: ActivityTab[] = ['approvals', 'changes', 'connections', 'calls'];
+
 function AiAgentScreen({ view }: { view: AgentView }) {
   const navigate = useNavigate();
+  // `#/ai-agent/activity?tab=connections` opens that sub-view directly (editor and Connect links use it).
+  const [params, setParams] = useSearchParams();
+  const tabParam = params.get('tab') as ActivityTab | null;
+  const activityTab: ActivityTab = tabParam && ACTIVITY_TABS.includes(tabParam) ? tabParam : 'approvals';
+  const setActivityTab = (t: ActivityTab) => setParams(t === 'approvals' ? {} : { tab: t }, { replace: true });
   const [status, setStatus] = useState<McpStatus | null>(null);
   const [header, setHeader] = useState<boolean | null | undefined>(undefined);
   const [error, setError] = useState<string | null>(null);
@@ -364,9 +374,9 @@ function AiAgentScreen({ view }: { view: AgentView }) {
       id: 'url',
       label: __('One URL (sign in)', 'digispot-ai'),
       steps: [
-        __('Claude (web or desktop): Settings → Connectors → Add custom connector, and paste the URL.', 'digispot-ai'),
-        __('ChatGPT: turn on developer mode for connectors in Settings, then create a connector with the URL.', 'digispot-ai'),
-        __('Your browser opens this site: sign in as an administrator, choose account access (SEO auditor or Full access), what the app may do, and for how long, then click Allow.', 'digispot-ai'),
+        __('Claude: Settings → Connectors → Add custom connector → paste the URL.', 'digispot-ai'),
+        __('ChatGPT: Settings → Connectors → Developer mode → create a connector with the URL.', 'digispot-ai'),
+        __('Your browser opens this site: pick the account, what the app may do and for how long, then Allow.', 'digispot-ai'),
       ],
       text: s?.oauth?.url ?? url,
       copyLabel: __('Copy the URL', 'digispot-ai'),
@@ -430,6 +440,14 @@ function AiAgentScreen({ view }: { view: AgentView }) {
     />
   );
 
+  const activityTabs: { id: ActivityTab; label: string; count?: number }[] = [
+    { id: 'approvals', label: __('Approvals', 'digispot-ai'), count: s?.approvals || 0 },
+    { id: 'changes', label: __('Changes', 'digispot-ai') },
+    { id: 'connections', label: __('Connections', 'digispot-ai') },
+    { id: 'calls', label: __('Call log', 'digispot-ai') },
+  ];
+  const refreshStatus = () => getMcpStatus().then(setStatus).catch(() => undefined);
+
   return (
     <div className="space-y-6 pb-12">
       <PageHeader
@@ -437,8 +455,8 @@ function AiAgentScreen({ view }: { view: AgentView }) {
         description={view === 'permissions'
           ? __('What agents can read, what they may change, and the guardrails around every change.', 'digispot-ai')
           : view === 'activity'
-            ? __('Changes waiting for approval, changes agents made (each one can be undone), and every agent connection.', 'digispot-ai')
-            : __('Connect Claude, Cursor or another AI app to your Digispot data in four steps.', 'digispot-ai')}
+            ? __('Changes waiting for your approval, changes agents made (each can be undone), connected apps and agents, and the call log.', 'digispot-ai')
+            : __('Connect Claude, Cursor or another AI app to your Digispot data in a few steps.', 'digispot-ai')}
         icon={<Bot size={16} />}
         actions={
           <Button variant="outline" size="sm" onClick={() => setRefreshKey((n) => n + 1)} disabled={loading}>
@@ -485,10 +503,28 @@ function AiAgentScreen({ view }: { view: AgentView }) {
 
                 {oneUrl ? (
                   <section>
-                    <SectionTitle>{__('2. Paste this URL into your app', 'digispot-ai')}</SectionTitle>
+                    <SectionTitle>
+                      <span className="inline-flex items-center gap-1.5">
+                        {__('2. Paste this URL into your app', 'digispot-ai')}
+                        <InfoTooltip content={__('No password to copy: the app gets its own sign-in, which you can revoke any time under Activity → Connections. Each approval creates or reuses an AI agent account, so your guardrails apply.', 'digispot-ai')} />
+                      </span>
+                    </SectionTitle>
                     <div className="space-y-2">
                       <CopyBlock text={active.text} label={active.copyLabel} />
-                      <div className="flex flex-wrap items-center gap-2">
+                      <ol className="list-decimal space-y-0.5 pl-5 text-xs text-gray-700">
+                        {active.steps.map((step) => (
+                          <li key={step}>{step}</li>
+                        ))}
+                      </ol>
+                      {(s.local || !s.https) && (
+                        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+                          {s.local
+                            ? __('Claude and ChatGPT connect from the internet, so they cannot reach a local site. Claude Code on this computer can, or use an API password setup.', 'digispot-ai')
+                            : __('Claude and ChatGPT only connect to sites on HTTPS. Switch the site to HTTPS first.', 'digispot-ai')}
+                        </p>
+                      )}
+                      <div className="flex flex-wrap items-center gap-2 pt-1">
+                        <span className="text-xs font-medium text-gray-700">{__('Or add it from an app:', 'digispot-ai')}</span>
                         <a href={cursorInstallLink(signInUrl)} className="inline-flex items-center gap-1.5 rounded-md border border-gray-300 bg-white px-2.5 py-1 text-xs font-medium text-gray-800 hover:bg-gray-50">
                           {__('Add to Cursor', 'digispot-ai')}
                         </a>
@@ -502,27 +538,12 @@ function AiAgentScreen({ view }: { view: AgentView }) {
                         <InfoTooltip content={__('Run this in the folder you use for this site, start Claude Code, type /mcp, choose this server and Authenticate. Works with local sites too, because Claude Code connects from your computer.', 'digispot-ai')} />
                       </div>
                       <CopyBlock text={claudeCodeSignInCommand(signInUrl)} label={__('Copy the Claude Code command', 'digispot-ai')} />
-                      <ol className="list-decimal space-y-0.5 pl-5 text-xs text-gray-700">
-                        {active.steps.map((step) => (
-                          <li key={step}>{step}</li>
-                        ))}
-                      </ol>
-                      <p className="text-xs text-gray-500">
-                        {__('No password to copy: the app gets its own sign-in, which you can revoke any time under Activity. Each approval creates or reuses an AI agent account, so your guardrails apply.', 'digispot-ai')}
-                      </p>
-                      {(s.local || !s.https) && (
-                        <p className="rounded-md border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
-                          {s.local
-                            ? __('Claude and ChatGPT connect from the internet, so they cannot reach a local site. Claude Code on this computer can, or use an API password setup.', 'digispot-ai')
-                            : __('Claude and ChatGPT only connect to sites on HTTPS. Switch the site to HTTPS first.', 'digispot-ai')}
-                        </p>
-                      )}
                     </div>
                   </section>
                 ) : apiToken ? (
                   <section>
                     <SectionTitle>{__('2. Create an API token', 'digispot-ai')}</SectionTitle>
-                    <ApiTokenSetup url={signInUrl} onCreated={() => getMcpStatus().then(setStatus).catch(() => undefined)} />
+                    <ApiTokenSetup url={signInUrl} defaultLevel={status?.default_level} onCreated={() => getMcpStatus().then(setStatus).catch(() => undefined)} />
                   </section>
                 ) : (
                 <>
@@ -558,7 +579,7 @@ function AiAgentScreen({ view }: { view: AgentView }) {
                       <CopyBlock text={active.text} label={active.copyLabel} downloadFilename={active.downloadFilename} />
                       <p className="text-xs text-gray-500">{__('Lost it later? Click the button in step 2 again for a new one.', 'digispot-ai')}</p>
                       <details className="group">
-                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-3xs text-gray-500 hover:text-brand-600">
+                        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-gray-500 hover:text-brand-600">
                           <ChevronRight size={12} className="transition-transform group-open:rotate-90" />
                           {__('Show the username and password on their own', 'digispot-ai')}
                         </summary>
@@ -574,11 +595,11 @@ function AiAgentScreen({ view }: { view: AgentView }) {
                     </p>
                   )}
                   <details className="mt-3 group">
-                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-3xs text-gray-500 hover:text-brand-600">
+                    <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-xs text-gray-500 hover:text-brand-600">
                       <ChevronRight size={12} className="transition-transform group-open:rotate-90" />
                       {__('Tips', 'digispot-ai')}
                     </summary>
-                    <div className="mt-2 space-y-1.5 border-l-2 border-brand-100 pl-4 text-3xs text-gray-500">
+                    <div className="mt-2 space-y-1.5 border-l-2 border-brand-100 pl-4 text-xs text-gray-500">
                       <p>{__('Connect from the project folder you use for this site, so the AI knows which site it is working on. Agencies: one folder per client site.', 'digispot-ai')}</p>
                       <p>{__('Already connected this site before? Remove the old entry first (claude mcp remove, or delete it from the config) so tools are not listed twice.', 'digispot-ai')}</p>
                       <p>{__('Cursor works best with about 40 tools across all servers: switch off the data groups you do not need under “Data you share”.', 'digispot-ai')}</p>
@@ -644,10 +665,11 @@ function AiAgentScreen({ view }: { view: AgentView }) {
           <div className="grid grid-cols-1 gap-6 text-sm lg:grid-cols-2 items-start">
             <Card>
               <CardContent className="p-4">
-                <h2 className="text-base font-semibold text-gray-900">{__('Data you share', 'digispot-ai')}</h2>
-                <p className="mb-3 mt-0.5 text-xs text-gray-500">
-                  {__('Everything is read-only except SEO changes, which stays off until you turn it on and then follows your guardrails. Turn off anything you would rather keep private.', 'digispot-ai')}
-                </p>
+                <h2 className="flex items-center gap-1.5 text-base font-semibold text-gray-900">
+                  {__('Data you share', 'digispot-ai')}
+                  <InfoTooltip content={__('Every group is read-only except SEO changes, which stays off until you turn it on and then follows your guardrails. A group that is off is invisible to agents.', 'digispot-ai')} />
+                </h2>
+                <p className="mb-3 mt-0.5 text-xs text-gray-500">{__('Turn off anything you would rather keep private.', 'digispot-ai')}</p>
                 {s.groups.length === 0 ? (
                   <p className="text-xs text-gray-500">
                     {s.abilities_api
@@ -670,31 +692,52 @@ function AiAgentScreen({ view }: { view: AgentView }) {
 
       {s && view === 'activity' && (
         <>
-          <ApprovalsQueue refreshKey={refreshKey} onDecided={() => setChangesKey((n) => n + 1)} />
-          <Card>
-            <CardContent className="space-y-4 p-4 sm:p-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div className="flex min-w-0 items-start gap-3">
-                  <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
-                    <History size={18} />
-                  </span>
-                  <div className="min-w-0">
-                    <h2 className="text-base font-semibold text-gray-900">{__('Changes made by agents', 'digispot-ai')}</h2>
-                    <p className="mt-0.5 text-xs text-gray-500">
-                      {__('Everything an AI agent changed on your site, newest first. Undo any change with one click.', 'digispot-ai')}
-                    </p>
-                  </div>
-                </div>
-                <Link to="/seo-audit/changes" className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
-                  {__('Full change history', 'digispot-ai')}
-                  <ChevronRight size={14} />
-                </Link>
-              </div>
-              <ChangeHistoryList key={changesKey} source="agent" perPage={8} />
-            </CardContent>
-          </Card>
+          <div role="tablist" aria-label={__('Agent activity', 'digispot-ai')} className={viewTabListClass}>
+            {activityTabs.map((t) => (
+              <button key={t.id} type="button" role="tab" aria-selected={activityTab === t.id} className={viewTabClass(activityTab === t.id)} onClick={() => setActivityTab(t.id)}>
+                {t.label}
+                {t.count ? (
+                  <span className="rounded-full bg-amber-100 px-1.5 py-px text-2xs font-semibold text-amber-800">{t.count}</span>
+                ) : null}
+              </button>
+            ))}
+          </div>
 
-          <AgentActivity refreshKey={refreshKey} />
+          {activityTab === 'approvals' && (
+            <ApprovalsQueue
+              refreshKey={refreshKey}
+              onDecided={() => {
+                setChangesKey((n) => n + 1);
+                refreshStatus();
+              }}
+            />
+          )}
+
+          {activityTab === 'changes' && (
+            <Card>
+              <CardContent className="space-y-4 p-4 sm:p-5">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="flex min-w-0 items-start gap-3">
+                    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-50 text-brand-600">
+                      <History size={18} />
+                    </span>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-semibold text-gray-900">{__('Changes made by agents', 'digispot-ai')}</h2>
+                      <p className="mt-0.5 text-xs text-gray-500">{__('Newest first. Undo any change with one click.', 'digispot-ai')}</p>
+                    </div>
+                  </div>
+                  <Link to="/seo-audit/changes" className="inline-flex shrink-0 items-center gap-1 text-xs font-medium text-brand-600 hover:underline">
+                    {__('Full change history', 'digispot-ai')}
+                    <ChevronRight size={14} />
+                  </Link>
+                </div>
+                <ChangeHistoryList key={changesKey} source="agent" perPage={8} />
+              </CardContent>
+            </Card>
+          )}
+
+          {activityTab === 'connections' && <AgentActivity refreshKey={refreshKey} section="connections" />}
+          {activityTab === 'calls' && <AgentActivity refreshKey={refreshKey} section="calls" />}
         </>
       )}
     </div>

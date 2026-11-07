@@ -40,7 +40,7 @@ class Digispot_Business_Profile {
 			return;
 		}
 		digispot_create_local_seo_table();
-		update_option( 'digispot_local_seo_db_version', self::DB_VERSION, false );
+		update_option( 'digispot_local_seo_db_version', self::DB_VERSION, true ); // Read on every request: autoloaded.
 	}
 
 	/**

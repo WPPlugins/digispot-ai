@@ -234,7 +234,7 @@ export default function ContentOverview() {
               tone={t.thin > 0 ? 'warn' : 'good'}
               sub={sprintf(_x('under %s words', '%s: word threshold', 'digispot-ai'), t.thin_threshold.toLocaleString())}
               hint={sprintf(_x('Fewer than %s words, not counting your home page and pages that only help visitors find their way', '%s: word threshold', 'digispot-ai'), t.thin_threshold.toLocaleString())}
-              to={t.thin > 0 ? '/content/pages?filter=thin' : undefined}
+              to={t.thin > 0 ? '/seo-audit/content/pages?filter=thin' : undefined}
             />
             <Kpi
               icon={<Unlink size={15} />}
@@ -242,7 +242,7 @@ export default function ContentOverview() {
               value={links.ready && links.orphans !== null ? links.orphans.toLocaleString() : '—'}
               tone={links.ready && (links.orphans ?? 0) > 0 ? 'warn' : links.ready ? 'good' : undefined}
               sub={links.ready ? __('no links point to them', 'digispot-ai') : __('link map still building', 'digispot-ai')}
-              to={links.ready && (links.orphans ?? 0) > 0 ? '/content/pages?filter=orphan' : undefined}
+              to={links.ready && (links.orphans ?? 0) > 0 ? '/seo-audit/content/pages?filter=orphan' : undefined}
             />
             <Kpi
               icon={<BookOpen size={15} />}
@@ -250,7 +250,7 @@ export default function ContentOverview() {
               value={t.hard_to_read.toLocaleString()}
               tone={t.hard_to_read > 0 ? 'warn' : 'good'}
               sub={__('long sentences or words', 'digispot-ai')}
-              to={t.hard_to_read > 0 ? '/content/pages?filter=hard_to_read' : undefined}
+              to={t.hard_to_read > 0 ? '/seo-audit/content/pages?filter=hard_to_read' : undefined}
             />
           </div>
         </div>
@@ -324,7 +324,7 @@ export default function ContentOverview() {
                 <li key={i} className="flex items-center justify-between gap-2 text-xs" title={intentHint(i)}>
                   <span className="flex items-center gap-2 text-gray-700">
                     <span className={`h-2.5 w-2.5 rounded-full ${INTENT_BAR[i]} ${i === 'unknown' ? 'border border-gray-300' : ''}`} aria-hidden />
-                    <Link to={`/content/pages?intent=${i}`} className="hover:text-brand-600 hover:underline">{intentLabel(i)}</Link>
+                    <Link to={`/seo-audit/content/pages?intent=${i}`} className="hover:text-brand-600 hover:underline">{intentLabel(i)}</Link>
                   </span>
                   <span className="tabular-nums text-gray-600">
                     {intent[i].toLocaleString()} <span className="text-gray-400">· {pct(intent[i])}%</span>
@@ -334,7 +334,7 @@ export default function ContentOverview() {
             </ul>
             {t.mismatch > 0 && (
               <Link
-                to="/content/pages?filter=mismatch"
+                to="/seo-audit/content/pages?filter=mismatch"
                 className="flex items-center gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 hover:bg-amber-100"
               >
                 <AlertTriangle size={13} className="shrink-0" />
@@ -352,9 +352,9 @@ export default function ContentOverview() {
           <CardContent>
             <ul className="space-y-3">
               <HeadingRow label={__('Exactly one H1', 'digispot-ai')} value={Math.max(0, t.pages - t.no_h1 - t.multi_h1)} total={t.pages} good />
-              <HeadingRow label={__('No H1', 'digispot-ai')} value={t.no_h1} total={t.pages} to="/content/pages?filter=h1" />
-              <HeadingRow label={__('More than one H1', 'digispot-ai')} value={t.multi_h1} total={t.pages} to="/content/pages?filter=h1" />
-              <HeadingRow label={__('Skips a heading level', 'digispot-ai')} value={t.skipped} total={t.pages} to="/content/pages?filter=skipped" />
+              <HeadingRow label={__('No H1', 'digispot-ai')} value={t.no_h1} total={t.pages} to="/seo-audit/content/pages?filter=h1" />
+              <HeadingRow label={__('More than one H1', 'digispot-ai')} value={t.multi_h1} total={t.pages} to="/seo-audit/content/pages?filter=h1" />
+              <HeadingRow label={__('Skips a heading level', 'digispot-ai')} value={t.skipped} total={t.pages} to="/seo-audit/content/pages?filter=skipped" />
               <HeadingRow label={__('Long page without subheadings', 'digispot-ai')} value={t.no_subheadings} total={t.pages} />
             </ul>
           </CardContent>
@@ -364,7 +364,7 @@ export default function ContentOverview() {
       <Card>
         <CardHeader className="flex items-center justify-between gap-2">
           <CardTitle>{__('Phrases you use most', 'digispot-ai')}</CardTitle>
-          <Link to="/content/keywords?view=site" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700">
+          <Link to="/search-ai/keywords?tab=potential&source=phrases" className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-700">
             {__('More phrases', 'digispot-ai')} <ArrowRight size={12} />
           </Link>
         </CardHeader>

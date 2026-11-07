@@ -119,6 +119,29 @@ class Digispot_PageSpeed_Insights {
 	}
 
 	/**
+	 * Measure a URL once in the background with the full timeout, so the next request finds a
+	 * last measurement (the desktop snapshot; mobile goes through schedule_retry()). One per
+	 * URL and strategy at a time.
+	 *
+	 * @param string $url      URL.
+	 * @param string $strategy mobile|desktop.
+	 * @return bool Whether a measurement is pending.
+	 */
+	public static function measure_later( $url, $strategy ) {
+		$strategy = 'desktop' === $strategy ? 'desktop' : 'mobile';
+		$args     = array( (string) $url, $strategy );
+		if ( wp_next_scheduled( 'digispot_psi_measure', $args ) ) {
+			return true;
+		}
+		return (bool) wp_schedule_single_event( time() + 5, 'digispot_psi_measure', $args );
+	}
+
+	/** Cron: the measurement measure_later() booked. */
+	public static function measure( $url, $strategy ) {
+		self::analyze( (string) $url, (string) $strategy, true, 60 );
+	}
+
+	/**
 	 * Cron: one background measurement.
 	 *
 	 * @param string $url     URL.
@@ -439,3 +462,4 @@ class Digispot_PageSpeed_Insights {
 }
 
 add_action( 'digispot_psi_retry', array( 'Digispot_PageSpeed_Insights', 'retry' ), 10, 3 );
+add_action( 'digispot_psi_measure', array( 'Digispot_PageSpeed_Insights', 'measure' ), 10, 2 );

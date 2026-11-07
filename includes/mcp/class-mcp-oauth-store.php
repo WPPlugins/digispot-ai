@@ -36,8 +36,13 @@ class Digispot_Mcp_OAuth_Store {
 	const MAX_CLIENTS   = 500;     // registrations kept; unused ones are pruned first
 	const LIFETIMES     = array( 86400, 2592000, 0 ); // 1 day, 30 days, until revoked
 
-	const SCOPE_READ  = 'digispot:read';
-	const SCOPE_WRITE = 'digispot:write';
+	const SCOPE_READ    = 'digispot:read';
+	const SCOPE_WRITE   = 'digispot:write';
+	// Suggest only: the app may call the change tools, but every change waits for the owner.
+	const SCOPE_SUGGEST = 'digispot:suggest';
+
+	/** What an approved app may do: read only, suggest changes for approval, or make changes. */
+	const LEVELS = array( 'read', 'suggest', 'write' );
 
 	/** client_id of API tokens created in wp-admin (no browser sign-in, no refresh). */
 	const API_CLIENT   = 'pat';
@@ -45,6 +50,17 @@ class Digispot_Mcp_OAuth_Store {
 
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'ensure_tables' ) );
+		add_action( 'deleted_user', array( __CLASS__, 'revoke_for_user' ) );
+	}
+
+	/** Deleting an agent account in Users signs out every app that ran as it. */
+	public static function revoke_for_user( $user_id ) {
+		global $wpdb;
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.NotPrepared -- prefixed plugin table; value prepared.
+		$ids = $wpdb->get_col( $wpdb->prepare( 'SELECT grant_id FROM ' . self::grants_table() . ' WHERE user_id = %d AND revoked_at IS NULL', (int) $user_id ) );
+		foreach ( (array) $ids as $id ) {
+			self::revoke( (string) $id );
+		}
 	}
 
 	public static function clients_table() {
@@ -248,7 +264,7 @@ class Digispot_Mcp_OAuth_Store {
 	 *
 	 * @return array{grant_id: string, token: string}|WP_Error
 	 */
-	public static function create_api_token( string $name, int $user_id, int $approved_by, bool $write, int $lifetime ) {
+	public static function create_api_token( string $name, int $user_id, int $approved_by, string $level, int $lifetime ) {
 		global $wpdb;
 		$lifetime = in_array( $lifetime, self::LIFETIMES, true ) ? $lifetime : 2592000;
 		$grant_id = wp_generate_uuid4();
@@ -264,7 +280,7 @@ class Digispot_Mcp_OAuth_Store {
 				'client_name' => mb_substr( $name, 0, 200 ),
 				'user_id'     => $user_id,
 				'approved_by' => $approved_by,
-				'scope'       => self::SCOPE_READ . ( $write ? ' ' . self::SCOPE_WRITE : '' ),
+				'scope'       => self::scope_for( $level ),
 				'expires_at'  => $expires,
 				'created_at'  => gmdate( 'Y-m-d H:i:s', $now ),
 			)
@@ -476,8 +492,47 @@ class Digispot_Mcp_OAuth_Store {
 		return rtrim( strtr( base64_encode( hash( 'sha256', $verifier, true ) ), '+/', '-_' ), '=' );
 	}
 
-	public static function has_write( array $g ) {
-		return in_array( self::SCOPE_WRITE, explode( ' ', (string) $g['scope'] ), true );
+	/** Scope string stored for a level (unknown levels read only). */
+	public static function scope_for( string $level ) {
+		if ( 'write' === $level ) {
+			return self::SCOPE_READ . ' ' . self::SCOPE_WRITE;
+		}
+		return 'suggest' === $level ? self::SCOPE_READ . ' ' . self::SCOPE_SUGGEST : self::SCOPE_READ;
+	}
+
+	/** Level of a grant row: read | suggest | write. */
+	public static function level( array $g ) {
+		$scopes = explode( ' ', (string) ( $g['scope'] ?? '' ) );
+		if ( in_array( self::SCOPE_WRITE, $scopes, true ) ) {
+			return 'write';
+		}
+		return in_array( self::SCOPE_SUGGEST, $scopes, true ) ? 'suggest' : 'read';
+	}
+
+	/**
+	 * Live grants allowed to make changes (scope holds digispot:write).
+	 *
+	 * @return string[]
+	 */
+	public static function write_grant_ids() {
+		global $wpdb;
+		$table = self::grants_table();
+		if ( $wpdb->get_var( $wpdb->prepare( 'SHOW TABLES LIKE %s', $table ) ) !== $table ) { // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			return array();
+		}
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		return array_map( 'strval', (array) $wpdb->get_col( $wpdb->prepare( "SELECT grant_id FROM {$table} WHERE revoked_at IS NULL AND scope LIKE %s", '%' . $wpdb->esc_like( self::SCOPE_WRITE ) . '%' ) ) );
+	}
+
+	/** Change what a live grant may do; its tokens follow on the next request. */
+	public static function set_level( string $grant_id, string $level ) {
+		global $wpdb;
+		$g = self::grant( $grant_id );
+		if ( ! $g || ! empty( $g['revoked_at'] ) || ! in_array( $level, self::LEVELS, true ) ) {
+			return false;
+		}
+		$wpdb->update( self::grants_table(), array( 'scope' => self::scope_for( $level ) ), array( 'grant_id' => strtolower( $grant_id ) ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
+		return true;
 	}
 
 	private static function grant_live( array $g ) {

@@ -1173,6 +1173,7 @@ class Digispot_Google_OAuth {
         if ('analytics' === $service) {
             $this->empty_plugin_tables(array(
                 'digispot_ga4_daily',
+                'digispot_ga4_dims_daily',
                 'digispot_ga4_country_stats',
                 'digispot_ga4_device_stats',
                 'digispot_ga4_daily_trends',
@@ -1182,6 +1183,9 @@ class Digispot_Google_OAuth {
             }
             $this->delete_sync_jobs(array('ga4'));
             $this->purge_page_metrics_if_orphan('analytics');
+            if (function_exists('digispot_overview_flush_cache')) {
+                digispot_overview_flush_cache();
+            }
             return;
         }
 

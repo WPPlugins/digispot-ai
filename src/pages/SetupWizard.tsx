@@ -376,7 +376,7 @@ export default function SetupWizard() {
             disabled={dismissing}
             className="inline-flex items-center gap-2 px-6 py-3 bg-brand-500 text-white rounded-lg text-sm font-semibold hover:bg-brand-600 disabled:opacity-50 transition-colors"
           >
-            {__('Go to Dashboard', 'digispot-ai')}
+            {__('Go to Overview', 'digispot-ai')}
           </button>
         </div>
       )}

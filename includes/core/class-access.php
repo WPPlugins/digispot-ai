@@ -7,6 +7,9 @@
  *   ''             Free. Works with no account, forever.
  *   'account'      Needs a Digispot AI Cloud account (a free plan is enough).
  *   'credits:POOL' Spends credits from one Digispot AI Cloud pool. Any plan, free or paid.
+ *   'pro'          Provided by the Digispot AI Pro add-on (see Digispot_Addons). Locked until
+ *                  that plugin is installed and registered; the add-on's own licence decides
+ *                  what its cloud calls may do.
  *
  * Digispot AI Cloud meters each capability from its own pool:
  *
@@ -33,6 +36,7 @@ class Digispot_Access {
 
     const ACCOUNT        = 'account';
     const CREDITS_PREFIX = 'credits:';
+    const PRO            = 'pro';
 
     /** Pool id → field prefix in GET /api/v1/extension/usage. */
     const POOLS = array(
@@ -57,9 +61,18 @@ class Digispot_Access {
         return self::$account;
     }
 
-    /** Whether a requirement can even be attempted: free always, anything else once an account is present. */
+    /**
+     * Whether a requirement can even be attempted: free always, Pro once the add-on is
+     * registered, anything else once an account is present.
+     */
     public static function available( string $requirement ): bool {
-        return '' === $requirement || self::has_account();
+        if ( '' === $requirement ) {
+            return true;
+        }
+        if ( self::PRO === $requirement ) {
+            return class_exists( 'Digispot_Addons' ) && Digispot_Addons::is_pro_active();
+        }
+        return self::has_account();
     }
 
     /** Pool id named by a requirement ('credits:data' → 'data'), or ''. */
@@ -97,6 +110,13 @@ class Digispot_Access {
 
     /** WP_Error for a shared tier failure, with what the UI needs to show the right call to action. */
     public static function error( string $tier, string $pool = '' ) {
+        if ( 'needs_pro' === $tier ) {
+            return new WP_Error(
+                'needs_pro',
+                __( 'This is part of Digispot AI Pro. Install the Pro add-on to use it.', 'digispot-ai' ),
+                array( 'status' => 403, 'pro_url' => Digispot_Addons::PRO_URL )
+            );
+        }
         if ( 'needs_credits' === $tier ) {
             return new WP_Error(
                 'needs_credits',
@@ -106,7 +126,10 @@ class Digispot_Access {
         }
         return new WP_Error(
             'needs_account',
-            __( 'Connect a free Digispot account to use this.', 'digispot-ai' ),
+            // A stored key the cloud refused needs reconnecting, not a first connection.
+            self::has_account()
+                ? __( 'Digispot AI did not accept this site\'s connection. Reconnect in Settings → Connections.', 'digispot-ai' )
+                : __( 'Connect a free Digispot account to use this.', 'digispot-ai' ),
             array( 'status' => 403, 'connect_path' => self::CONNECT_PATH )
         );
     }
@@ -118,10 +141,15 @@ class Digispot_Access {
     public static function usage( bool $refresh = false ): array {
         $pools = array_fill_keys( array_keys( self::POOLS ), null );
         $plan  = null;
+        $pro   = null;
         if ( self::has_account() ) {
             $u = digispot_cloud_usage( new Digispot_Cloud_Client(), $refresh );
             if ( is_array( $u ) ) {
                 $plan = ! empty( $u['planCode'] ) ? (string) $u['planCode'] : null;
+                // The server says which plans include Pro; an older server sends only the plan code.
+                $pro = is_bool( $u['wordpressPro'] ?? null )
+                    ? $u['wordpressPro']
+                    : ( null !== $plan && 'FREE' !== strtoupper( $plan ) );
                 foreach ( self::POOLS as $pool => $prefix ) {
                     if ( ! isset( $u[ $prefix . 'Limit' ] ) ) {
                         continue;
@@ -136,7 +164,7 @@ class Digispot_Access {
                 }
             }
         }
-        return array( 'plan' => $plan, 'pools' => $pools );
+        return array( 'plan' => $plan, 'plan_includes_pro' => $pro, 'pools' => $pools );
     }
 
     /** UI payload for GET /access. */
@@ -148,6 +176,9 @@ class Digispot_Access {
             'account'      => self::has_account(),
             'connect_path' => self::CONNECT_PATH,
             'billing_url'  => self::BILLING_URL,
+            'pro'          => Digispot_Addons::is_pro_active(),
+            'pro_url'      => Digispot_Addons::PRO_URL,
+            'addons'       => Digispot_Addons::versions(),
         ) + self::usage( $refresh );
 
         /**

@@ -208,7 +208,7 @@ export function toUserOAuthMessage(error: unknown): string {
     return __('Google sign-in configuration issue. Please contact support.', 'digispot-ai');
   }
   if (/access_denied|cancelled|canceled/i.test(raw)) {
-    return __('Google sign-in was cancelled. You can connect anytime from the Performance page.', 'digispot-ai');
+    return __('Google sign-in was cancelled. You can connect anytime from Analytics.', 'digispot-ai');
   }
   if (/network|fetch|failed to fetch/i.test(raw)) {
     return __('Could not reach the server. Check your connection and try again.', 'digispot-ai');
@@ -226,7 +226,7 @@ export function toUserOAuthMessage(error: unknown): string {
     return raw.trim();
   }
 
-  return __('Something went wrong while connecting to Google. Please try again from the Performance page.', 'digispot-ai');
+  return __('Something went wrong while connecting to Google. Please try again from Analytics.', 'digispot-ai');
 }
 
 /**
@@ -264,7 +264,7 @@ export function noticeFromGoogleOAuthError(
     return {
       title: __('Google sign-in cancelled', 'digispot-ai'),
       message:
-        __('You chose not to grant access. Digispot can still audit your site — connect Google later from Performance when you want traffic data.', 'digispot-ai'),
+        __('You chose not to grant access. Digispot can still audit your site — connect Google later from Analytics when you want traffic data.', 'digispot-ai'),
     };
   }
 
@@ -272,8 +272,8 @@ export function noticeFromGoogleOAuthError(
   return {
     title: __('Google sign-in failed', 'digispot-ai'),
     message: detail
-      ? sprintf(_x('%s. Try connecting again from the Performance page.', '%s: error detail from Google', 'digispot-ai'), detail.charAt(0).toUpperCase() + detail.slice(1))
-      : __('Google could not complete sign-in. Try connecting again from the Performance page.', 'digispot-ai'),
+      ? sprintf(_x('%s. Try connecting again from Analytics.', '%s: error detail from Google', 'digispot-ai'), detail.charAt(0).toUpperCase() + detail.slice(1))
+      : __('Google could not complete sign-in. Try connecting again from Analytics.', 'digispot-ai'),
   };
 }
 
@@ -1048,6 +1048,34 @@ export async function clearStuckSyncJobs(): Promise<{
     method: 'POST',
     body: JSON.stringify({}),
   });
+}
+
+/** Reply to a background "Sync now" (POST /google/sync/{service}?background=1). */
+export interface BackgroundSyncStart {
+  status: 'queued' | 'running';
+  service: 'gsc' | 'ga4';
+  requested_at: number;
+}
+
+/** One row of /google/sync-history. */
+export interface SyncJobRow {
+  id: number;
+  service: string;
+  status: 'running' | 'pending' | 'completed' | 'failed';
+  pages_synced: number;
+  error: string | null;
+  started_at_unix: number | null;
+}
+
+/** Start a full GSC/GA4 sync in the background; the caller polls getLatestSyncJob(). */
+export async function startBackgroundSync(service: 'gsc' | 'ga4'): Promise<BackgroundSyncStart> {
+  return apiJson<BackgroundSyncStart>(`${API_PATH}/sync/${service}?background=1`, { method: 'POST' });
+}
+
+/** The newest sync job for a service, or null when there is none. */
+export async function getLatestSyncJob(service: string): Promise<SyncJobRow | null> {
+  const data = await apiJson<{ items?: SyncJobRow[] }>(`${API_PATH}/sync-history?service=${encodeURIComponent(service)}&per_page=1&page=1`);
+  return data?.items?.[0] ?? null;
 }
 
 // ===================================================================

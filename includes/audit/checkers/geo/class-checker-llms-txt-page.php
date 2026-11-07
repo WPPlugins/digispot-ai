@@ -62,7 +62,7 @@ class Digispot_Checker_Llms_Txt_Page extends Digispot_Checker_Base {
 			'score'          => 70,
 			'message'        => __( 'This page is not listed in llms.txt yet', 'digispot-ai' ),
 			'recommendation' => __( 'llms.txt refreshes on a schedule -- if this page is meant to be included, check its content type is covered.', 'digispot-ai' ),
-			'fix'            => array( 'label' => __( 'Open llms.txt settings', 'digispot-ai' ), 'href' => '/ai-seo/llms' ),
+			'fix'            => array( 'label' => __( 'Open llms.txt settings', 'digispot-ai' ), 'href' => '/appearance/llms' ),
 		) );
 	}
 }

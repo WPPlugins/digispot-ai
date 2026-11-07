@@ -95,6 +95,11 @@ class Digispot_Crawl_Logger {
         //     crawler gate, so human page views never reach this table.
         //     Bounded by a hard row cap + short window; see Digispot_Crawl_Events.
         $this->record_event( $bot['id'], $bot['category'], $path, $ip, $ua );
+
+        // (6) Verify the new row in cron about a minute from now.
+        if ( function_exists( 'digispot_crawl_log_queue_verify' ) ) {
+            digispot_crawl_log_queue_verify();
+        }
     }
 
     /**
@@ -193,44 +198,15 @@ class Digispot_Crawl_Logger {
         }
 
         ( new Digispot_Referral_Store() )->record( $hit, $path, gmdate( 'Y-m-d' ) );
-    }
-
-    /**
-     * Best-effort client IP. Default: REMOTE_ADDR only (forwarded headers are
-     * spoofable). When the admin has explicitly opted in (they know their proxy
-     * is trustworthy), honor the address that proxy reports.
-     */
-    public function client_ip() {
-        $remote = isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '';
-
-        if ( get_option( 'digispot_crawl_trust_proxy', false ) ) {
-            // Proxies named in AI Agent → Guardrails: only their forwarded headers count (not spoofable).
-            $guard = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings() : array();
-            if ( ! empty( $guard['cloudflare'] ) || ! empty( $guard['trusted_proxies'] ) ) {
-                return Digispot_Client_Ip::resolve( (array) ( $guard['trusted_proxies'] ?? array() ), ! empty( $guard['cloudflare'] ) );
-            }
-            // No proxies named. CF-Connecting-IP counts only from a Cloudflare edge,
-            // and X-Forwarded-For only by its last hop (the one the site's own
-            // proxy appended). The first hop is whatever the client sent, so a
-            // fake "Googlebot" sending a Google IP there would read as verified.
-            $cf = Digispot_Client_Ip::resolve( array(), true );
-            if ( '' !== $cf && $cf !== $remote ) {
-                return $cf;
-            }
-            if ( ! empty( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) {
-                $parts = explode( ',', sanitize_text_field( wp_unslash( $_SERVER['HTTP_X_FORWARDED_FOR'] ) ) );
-                $last  = trim( (string) end( $parts ) );
-                if ( $this->is_ip( $last ) ) {
-                    return $last;
-                }
-            }
+        // The referrals table is bounded by the verify run.
+        if ( function_exists( 'digispot_crawl_log_queue_verify' ) ) {
+            digispot_crawl_log_queue_verify();
         }
-
-        return $this->is_ip( $remote ) ? $remote : '';
     }
 
-    private function is_ip( $ip ) {
-        return false !== filter_var( $ip, FILTER_VALIDATE_IP );
+    /** The visitor's IP, read the same way as the IP block list (Digispot_Client_Ip::visitor). */
+    public function client_ip() {
+        return Digispot_Client_Ip::visitor();
     }
 
     /**

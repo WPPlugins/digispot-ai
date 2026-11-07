@@ -66,6 +66,8 @@ import { PagePerformance } from '../components/page-details/page-performance';
 import { PageContentPanel } from '../components/page-details/PageContentPanel';
 import LinkSuggestionsPanel from '../components/links/LinkSuggestionsPanel';
 import MainImageCard from '../components/performance/MainImageCard';
+import { AddonSlot } from '../sdk/AddonSlot';
+import ProPageTeaser from '../components/pro/ProPageTeaser';
 import { ScoreDisclaimer } from '../components/audit/ScoreDisclaimer';
 import { getCloudStatus } from '../api/cloudAPI';
 import { Badge } from '../components/ui/badge';
@@ -923,6 +925,10 @@ const SeoPageDetail: React.FC = () => {
       </div>
 
       {id && <PagePerformance postId={Number(id)} focus={searchParams.get('section') === 'performance'} />}
+
+      {/* Add-ons' panels for this page (Digispot AI Pro: its Google rankings and the AI answers citing it). */}
+      {id && <AddonSlot name="page.detail" className="space-y-4" props={{ postId: Number(id), url: analysis.post_url }} />}
+      <ProPageTeaser />
 
       {indexStatus && indexStatus.bucket !== 'indexed' && indexStatus.bucket !== 'unknown' && (
         <div className="rounded-xl border border-red-200 bg-red-50/70 px-4 py-3 text-sm text-red-900">

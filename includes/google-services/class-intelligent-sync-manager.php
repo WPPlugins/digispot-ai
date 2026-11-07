@@ -3,7 +3,9 @@
  * Intelligent Sync Manager
  *
  * Handles large site syncs with:
- * - Chunked batch processing (100 URLs at a time)
+ * - One report per window for services that sync whole windows (GSC):
+ *   the report is paged with startRow and upserted per page
+ * - Chunked batch processing (100 URLs at a time) for the rest
  * - Rate limit pause/resume (15min wait, then continue)
  * - Progress checkpoints (resume from where it left off)
  * - Mutex locking (prevent concurrent syncs)
@@ -219,6 +221,24 @@ class Digispot_Intelligent_Sync_Manager {
     private function create_and_run_job($service, $window) {
         global $wpdb;
 
+        // Whole-window services need no URL list: one unit of work per job.
+        if ($this->syncs_whole_window()) {
+            $job_id = self::claim_running_job($service, $window, [
+                'target_urls' => '[]',
+                'total' => 1,
+                'processed' => 0,
+                'pages_synced' => 0,
+            ]);
+            if (!$job_id) {
+                return new WP_Error(
+                    'sync_in_progress',
+                    __('Sync is already running for this service.', 'digispot-ai')
+                );
+            }
+            Digispot_Logger::info( "Digispot: Created sync job ID: $job_id ($service/$window) - one report for the window" );
+            return $this->process_batch($job_id);
+        }
+
         // Get all published pages/posts
         $urls = $this->get_all_urls();
         $total_urls = count($urls);
@@ -266,7 +286,20 @@ class Digispot_Intelligent_Sync_Manager {
             return new WP_Error('job_not_found', __( 'Sync job not found', 'digispot-ai' ));
         }
 
-        $all_urls = json_decode($job['target_urls'], true);
+        // digispot_resume_sync builds the manager without a service: load it from the job.
+        if (!is_object($this->sync_service)) {
+            $this->sync_service = self::service_for($job['job_type']);
+            if (!$this->sync_service) {
+                return $this->fail_job($job_id, 'Unknown sync service: ' . $job['job_type']);
+            }
+        }
+
+        if ($this->syncs_whole_window()) {
+            return $this->process_window($job);
+        }
+
+        $all_urls = json_decode((string) $job['target_urls'], true);
+        $all_urls = is_array($all_urls) ? $all_urls : [];
         $processed = (int) $job['processed'];
         $total = (int) $job['total'];
 
@@ -327,6 +360,82 @@ class Digispot_Intelligent_Sync_Manager {
     }
 
     /**
+     * @param string $service gsc|ga4|gbp
+     * @return object|null Sync service for a job type.
+     */
+    private static function service_for($service) {
+        switch ($service) {
+            case 'gsc':
+                require_once plugin_dir_path(__FILE__) . 'class-gsc-sync-service.php';
+                return new Digispot_GSC_Sync_Service();
+            case 'ga4':
+                require_once plugin_dir_path(__FILE__) . 'class-ga4-sync-service.php';
+                return new Digispot_GA4_Sync_Service();
+            case 'gbp':
+                require_once plugin_dir_path(__FILE__) . 'class-gbp-sync-service.php';
+                return new Digispot_GBP_Sync_Service();
+        }
+        return null;
+    }
+
+    /**
+     * Whether the service syncs a whole window in one go (sync_window()).
+     */
+    private function syncs_whole_window() {
+        return is_object($this->sync_service) && method_exists($this->sync_service, 'sync_window');
+    }
+
+    /**
+     * Run a job as one window sync. Also finishes jobs a 1.0.2 install left
+     * mid-way (target_urls holds its URL list, processed < total): the
+     * window is fetched once and the job closes, instead of fetching the
+     * full report again for each remaining batch of 100 URLs.
+     *
+     * @param array $job Job row.
+     * @return array|WP_Error
+     */
+    private function process_window(array $job) {
+        global $wpdb;
+        $job_id = (int) $job['id'];
+
+        try {
+            $result = $this->sync_service->sync_window($job['window_type']);
+        } catch (\Throwable $e) {
+            Digispot_Logger::error( 'Digispot: Window sync exception: ' . $e->getMessage() );
+            $result = new WP_Error('sync_exception', $e->getMessage());
+        }
+
+        if (is_wp_error($result)) {
+            $data = $result->get_error_data();
+            $status = is_array($data) && isset($data['status']) ? (int) $data['status'] : 0;
+            $body = is_array($data) && isset($data['body']) ? $data['body'] : '';
+            if ('rate_limited' === $result->get_error_code() || Digispot_Google_API_Client::is_rate_limited_response($status, $body)) {
+                return $this->pause_job($job_id, $result->get_error_message());
+            }
+            return $this->fail_job($job_id, $result->get_error_message());
+        }
+
+        $total = max(1, (int) $job['total']);
+        $pages_synced = (int) ($result['pages_synced'] ?? 0);
+        $wpdb->update(
+            $this->jobs_table,
+            [
+                'processed' => $total,
+                'pages_synced' => $pages_synced,
+            ],
+            ['id' => $job_id],
+            ['%d', '%d'],
+            ['%d']
+        );
+
+        require_once plugin_dir_path(__FILE__) . 'class-metrics-cache-manager.php';
+        $cache_manager = new Digispot_Metrics_Cache_Manager();
+        $cache_manager->update_cache_incremental($job_id, $result);
+
+        return $this->complete_job($job_id);
+    }
+
+    /**
      * Fetch batch data from Google API
      */
     private function fetch_batch_from_google($urls, $job) {
@@ -352,7 +461,7 @@ class Digispot_Intelligent_Sync_Manager {
 
             return $result;
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             Digispot_Logger::error( "Digispot: Batch sync exception: " . $e->getMessage() );
             return new WP_Error('sync_exception', $e->getMessage());
         }

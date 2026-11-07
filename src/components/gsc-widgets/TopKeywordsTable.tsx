@@ -5,6 +5,7 @@ import { useKeywordVolumes } from '../keywords/useKeywordVolumes';
 import { formatVolume, normalizeKeyword } from '../../api/keywordPulseApi';
 import { decodeEntities } from '../../lib/utils';
 import { TrackKeywordButton } from '../keywords/TrackKeywordButton';
+import { TrackRankLink } from '../pro/TrackInRankings';
 import { __, _x, sprintf } from '@wordpress/i18n';
 
 interface TopKeywordsTableProps {
@@ -230,6 +231,7 @@ const TopKeywordsTable: React.FC<TopKeywordsTableProps> = ({
                     <div className="flex items-center gap-2">
                       <span className="font-medium text-gray-900">{keyword.query}</span>
                       <TrackKeywordButton keyword={keyword.query} source="suggested" />
+                      <TrackRankLink keywords={[keyword.query]} />
                     </div>
                   </td>
                   <td className="px-4 py-3 text-right font-semibold text-gray-900">

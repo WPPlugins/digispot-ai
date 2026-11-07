@@ -27,7 +27,7 @@ const FILTERS: Array<{ id: PageDemandFilter; label: string }> = [
 ]
 
 /**
- * Content → Keywords → Page demand: every audited page's main searched phrase
+ * Search & AI → Keywords → Potential → Page demand: every audited page's main searched phrase
  * (searches/mo, CPC in USD) and a keyword map that shows which pages share a
  * headline keyword. Reads stored rows only — lookups happen when a page is opened
  * and in the background within a quarter of the daily allowance.
@@ -40,32 +40,56 @@ export default function SiteKeywordsView({ marketLabel, quota }: { marketLabel: 
   const [list, setList] = useState<PageDemandList | null>(null)
   const [map, setMap] = useState<SiteKeywordMap | null>(null)
   const [loading, setLoading] = useState(true)
+  // A failed read says so with a retry; it never reads as "nothing here yet" (KW-15).
+  const [failed, setFailed] = useState(false)
+  const [tick, setTick] = useState(0)
 
   useEffect(() => {
     if (mode !== 'pages') return
     let cancelled = false
     setLoading(true)
+    setFailed(false)
     getPageDemandList({ filter, orderby, page, perPage: PER_PAGE })
       .then((res) => !cancelled && setList(res))
-      .catch(() => !cancelled && setList(null))
+      .catch(() => {
+        if (!cancelled) {
+          setList(null)
+          setFailed(true)
+        }
+      })
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [mode, filter, orderby, page])
+  }, [mode, filter, orderby, page, tick])
 
   useEffect(() => {
     if (mode !== 'keywords' || map) return
     let cancelled = false
     setLoading(true)
+    setFailed(false)
     getSiteKeywordMap()
       .then((res) => !cancelled && setMap(res))
-      .catch(() => !cancelled && setMap(null))
+      .catch(() => {
+        if (!cancelled) {
+          setMap(null)
+          setFailed(true)
+        }
+      })
       .finally(() => !cancelled && setLoading(false))
     return () => {
       cancelled = true
     }
-  }, [mode, map])
+  }, [mode, map, tick])
+
+  const loadFailed = (
+    <p className="rounded-xl border border-dashed border-red-200 px-4 py-8 text-center text-sm text-gray-600">
+      {__('This list could not be loaded.', 'digispot-ai')}{' '}
+      <button type="button" onClick={() => setTick((t) => t + 1)} className="font-medium text-brand-600 hover:underline">
+        {__('Try again', 'digispot-ai')}
+      </button>
+    </p>
+  )
 
   const totalPages = list ? Math.max(1, Math.ceil(list.total / PER_PAGE)) : 1
 
@@ -138,6 +162,8 @@ export default function SiteKeywordsView({ marketLabel, quota }: { marketLabel: 
 
           {loading && !list ? (
             <Skeleton className="h-48 w-full rounded-xl" />
+          ) : failed && !list ? (
+            loadFailed
           ) : !list || list.rows.length === 0 ? (
             <p className="rounded-xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
               {filter === 'pending'
@@ -151,7 +177,7 @@ export default function SiteKeywordsView({ marketLabel, quota }: { marketLabel: 
                   <tr>
                     <th className="px-4 py-2 text-left font-semibold">{__('Page', 'digispot-ai')}</th>
                     <th className="px-3 py-2 text-left font-semibold">{__('Main searched phrase', 'digispot-ai')}</th>
-                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Searches/mo</th>
+                    <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">{__('Searches/mo', 'digispot-ai')}</th>
                     <th className="px-3 py-2 text-right font-semibold">{__('CPC', 'digispot-ai')}</th>
                     <th className="px-3 py-2 text-left font-semibold">{__('Flags', 'digispot-ai')}</th>
                   </tr>
@@ -201,6 +227,8 @@ export default function SiteKeywordsView({ marketLabel, quota }: { marketLabel: 
         </>
       ) : loading && !map ? (
         <Skeleton className="h-48 w-full rounded-xl" />
+      ) : failed && !map ? (
+        loadFailed
       ) : !map || map.keywords.length === 0 ? (
         <p className="rounded-xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
           {__('The keyword map fills in as pages are looked up.', 'digispot-ai')}
@@ -218,7 +246,7 @@ export default function SiteKeywordsView({ marketLabel, quota }: { marketLabel: 
               <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
                 <tr>
                   <th className="px-4 py-2 text-left font-semibold">{__('Keyword', 'digispot-ai')}</th>
-                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Searches/mo</th>
+                  <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">{__('Searches/mo', 'digispot-ai')}</th>
                   <th className="px-3 py-2 text-right font-semibold">{__('CPC', 'digispot-ai')}</th>
                   <th className="px-3 py-2 text-left font-semibold">{__('Pages', 'digispot-ai')}</th>
                 </tr>

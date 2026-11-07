@@ -286,6 +286,14 @@ class Digispot_Google_Sync_Orchestrator {
                 Digispot_Logger::debug( 'Digispot GA4 daily: ' . ($ga4['rows_saved'] ?? 0) . ' rows' );
             }
 
+            // Channel and city grain (Overview). A failure is logged, never a job failure.
+            if (!is_wp_error($ga4)) {
+                $dims = $this->ga4_service->sync_dims_daily($tail_days);
+                if (is_wp_error($dims)) {
+                    Digispot_Logger::error( 'Digispot GA4 dims sync failed: ' . $dims->get_error_message() );
+                }
+            }
+
             // Query grain drives striking distance only, and GSC's query data
             // is heavily anonymized past a short window, so keep it narrow.
             $queries = $this->gsc_service->sync_query_daily(self::QUERY_TAIL_DAYS);

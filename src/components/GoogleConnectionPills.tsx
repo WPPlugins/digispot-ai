@@ -104,8 +104,8 @@ const GoogleConnectionPills: React.FC<GoogleConnectionPillsProps> = ({
             }
             title={
               connected
-                ? sprintf(_x('%s connected — open in Performance', '%s: label', 'digispot-ai'), service.label)
-                : sprintf(_x('Set up %s under Performance', '%s: label', 'digispot-ai'), service.label)
+                ? sprintf(_x('%s connected — open in Analytics', '%s: label', 'digispot-ai'), service.label)
+                : sprintf(_x('Set up %s under Analytics', '%s: label', 'digispot-ai'), service.label)
             }
             className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${
               connected ? styles.connected : styles.idle

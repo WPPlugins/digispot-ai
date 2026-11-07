@@ -1776,7 +1776,7 @@ class Digispot_Bulk_Editor
 				/* translators: %d: number of fields */
 				'ai'       => _n('AI wrote %d missing field.', 'AI wrote %d missing fields.', $changed, 'digispot-ai'),
 				/* translators: %d: number of redirects */
-				'redirect' => _n('Created %d redirect. Manage it under Technical SEO → Redirects.', 'Created %d redirects. Manage them under Technical SEO → Redirects.', $changed, 'digispot-ai'),
+				'redirect' => _n('Created %d redirect. Manage it under Technical SEO → Redirects & 404s.', 'Created %d redirects. Manage them under Technical SEO → Redirects.', $changed, 'digispot-ai'),
 			);
 			$message = sprintf($labels[$op], $changed);
 			$failed  = isset($_POST['failed']) ? absint($_POST['failed']) : 0;
@@ -1843,7 +1843,7 @@ class Digispot_Bulk_Editor
 						<input type="url" name="target" placeholder="https://" class="digispot-seo-canonical" />
 						<label><input type="checkbox" name="draft" value="1" checked /> <?php esc_html_e('Move to draft', 'digispot-ai'); ?></label>
 					</div>
-					<p class="digispot-seo-hint"><?php esc_html_e('Redirects are not part of Undo — remove them under Technical SEO → Redirects.', 'digispot-ai'); ?></p>
+					<p class="digispot-seo-hint"><?php esc_html_e('Redirects are not part of Undo — remove them under Technical SEO → Redirects & 404s.', 'digispot-ai'); ?></p>
 				</div>
 
 				<div class="digispot-bulk-preview" hidden></div>

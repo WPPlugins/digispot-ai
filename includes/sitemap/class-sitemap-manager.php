@@ -22,6 +22,9 @@ class Digispot_Sitemap_Manager {
         // One-time sitemap generation after activation
         add_action('wp_loaded', array($this, 'check_and_generate_sitemap'), 10);
 
+        // Debounced rebuild (scheduled by schedule_sitemap_regeneration()).
+        add_action(self::CRON_HOOK, array($this, 'execute_sitemap_regeneration'));
+
         // Content change hooks
         add_action('save_post', array($this, 'regenerate_sitemap_on_content_change'), 10, 1);
         add_action('before_delete_post', array($this, 'regenerate_sitemap_on_delete'), 10, 2);
@@ -71,6 +74,11 @@ class Digispot_Sitemap_Manager {
      */
     public function check_and_generate_sitemap()
     {
+        // Background work only: front-end page views never read these flags.
+        if (!is_admin() && !wp_doing_cron()) {
+            return;
+        }
+
         // Only generate if the flag is set (i.e., after plugin activation)
         if (get_option('digispot_ai_generate_sitemap_on_load', false)) {
             // Remove the flag to prevent running again
@@ -84,11 +92,18 @@ class Digispot_Sitemap_Manager {
         // Sitemaps written before the stylesheet existed (1.0.0) or with an
         // older one get rebuilt, off the front end. The generator records the
         // version only after a clean full rebuild; a failed one retries at most hourly.
-        if ((is_admin() || wp_doing_cron())
-            && get_option('digispot_sitemap_style_version') !== Digispot_Sitemap_Stylesheet::VERSION
+        if (get_option('digispot_sitemap_style_version') !== Digispot_Sitemap_Stylesheet::VERSION
             && !get_transient('digispot_sitemap_style_retry')) {
             set_transient('digispot_sitemap_style_retry', 1, HOUR_IN_SECONDS);
             $this->schedule_sitemap_regeneration('stylesheet', null);
+        }
+
+        // WP-Cron not running (DISABLE_WP_CRON without a system cron): a rebuild
+        // overdue by 10 minutes runs after an admin page has been sent instead.
+        $due = wp_next_scheduled(self::CRON_HOOK);
+        if (is_admin() && !wp_doing_ajax() && $due && $due < time() - 10 * MINUTE_IN_SECONDS) {
+            wp_unschedule_event($due, self::CRON_HOOK);
+            add_action('shutdown', array($this, 'execute_sitemap_regeneration'), 5);
         }
     }
 
@@ -341,53 +356,50 @@ class Digispot_Sitemap_Manager {
         }
     }
 
+    /** Cron hook that runs one debounced rebuild. */
+    const CRON_HOOK = 'digispot_sitemap_regenerate';
+
+    /** Changes within this many seconds share one rebuild. */
+    const DEBOUNCE = 60;
+
+    /** Pending rebuild context (transient; key kept from 1.0.0). */
+    const PENDING = 'digispot_sitemap_regeneration_lock';
+
     /**
-     * Schedule sitemap regeneration to avoid multiple regenerations in quick succession
+     * Queue a rebuild: changes are merged into one pending rebuild that runs
+     * in WP-Cron about a minute later, never in the request that saved the post.
      *
      * @param string $trigger_type Type of trigger (post_save, term_change, etc.)
      * @param string|array|null $context Post type or taxonomy to regenerate (null = full regeneration)
      */
     private function schedule_sitemap_regeneration($trigger_type, $context = null)
     {
-        // Use a transient to prevent multiple regenerations within a short time window
-        $regeneration_lock = get_transient('digispot_sitemap_regeneration_lock');
+        $pending = get_transient(self::PENDING);
 
-        if ($regeneration_lock) {
-            // Merge contexts if different types affected
-            $existing_context = $regeneration_lock['context'];
-            $new_context = $context;
-
-            // If either is null (full regeneration), keep it as full
-            if ($existing_context === null || $new_context === null) {
-                $merged_context = null;
+        if (is_array($pending) && array_key_exists('context', $pending)) {
+            // If either is null (full regeneration), keep it as full.
+            $existing_context = $pending['context'];
+            if ($existing_context === null || $context === null) {
+                $context = null;
             } else {
-                // Merge contexts for selective regeneration
                 $existing_array = is_array($existing_context) ? $existing_context : array($existing_context);
-                $new_array = is_array($new_context) ? $new_context : array($new_context);
-                $merged_context = array_unique(array_merge($existing_array, $new_array));
+                $new_array = is_array($context) ? $context : array($context);
+                $context = array_values(array_unique(array_merge($existing_array, $new_array)));
             }
-
-            // Update lock with merged context
-            set_transient('digispot_sitemap_regeneration_lock', array(
-                'trigger_type' => $trigger_type,
-                'context' => $merged_context,
-                'timestamp' => time()
-            ), 30);
-
-            Digispot_Logger::debug( "Digispot AI: Sitemap regeneration context merged: " . wp_json_encode($merged_context) );
-            return;
         }
 
-        // Set a 30-second lock with context
-        set_transient('digispot_sitemap_regeneration_lock', array(
+        // The pending record outlives the event by far: if it is lost (object
+        // cache eviction) the event still runs, as a full rebuild.
+        set_transient(self::PENDING, array(
             'trigger_type' => $trigger_type,
             'context' => $context,
             'timestamp' => time()
-        ), 30);
+        ), DAY_IN_SECONDS);
 
-        Digispot_Logger::debug( "Digispot AI: Sitemap regeneration scheduled for: " . wp_json_encode($context ?: 'full') );
-        // Schedule the regeneration to run after current request completes
-        add_action('shutdown', array($this, 'execute_sitemap_regeneration'), 5);
+        if (!wp_next_scheduled(self::CRON_HOOK)) {
+            wp_schedule_single_event(time() + self::DEBOUNCE, self::CRON_HOOK);
+        }
+        Digispot_Logger::debug( "Digispot AI: Sitemap regeneration queued for: " . wp_json_encode($context ?: 'full') );
     }
 
     /**
@@ -395,11 +407,13 @@ class Digispot_Sitemap_Manager {
      */
     public function execute_sitemap_regeneration()
     {
-        $lock_data = get_transient('digispot_sitemap_regeneration_lock');
-
-        if (!$lock_data) {
-            return; // No regeneration scheduled
+        $lock_data = get_transient(self::PENDING);
+        if (!is_array($lock_data)) {
+            // Pending record lost: rebuild everything rather than miss a change.
+            $lock_data = array('trigger_type' => 'cron', 'context' => null);
         }
+        // Cleared first: a change saved while this runs queues the next rebuild.
+        delete_transient(self::PENDING);
 
         try {
             Digispot_Logger::debug( "Digispot AI: Executing sitemap regeneration triggered by: " . $lock_data['trigger_type'] );
@@ -423,11 +437,8 @@ class Digispot_Sitemap_Manager {
 
             Digispot_Logger::info( "Digispot AI: Sitemap regeneration completed successfully" );
 
-        } catch (Exception $e) {
+        } catch (\Throwable $e) {
             Digispot_Logger::error( "Digispot AI: Sitemap regeneration failed: " . $e->getMessage() );
-        } finally {
-            // Always clear the lock
-            delete_transient('digispot_sitemap_regeneration_lock');
         }
     }
 }

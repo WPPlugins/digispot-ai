@@ -6,7 +6,8 @@ import AppNotice from '../ui/app-notice';
 import { InfoTooltip } from '../ui/info-tooltip';
 import { CopyBlock } from './CopyBlock';
 import { apiTokenSnippets } from './connectConfig';
-import { createMcpApiToken, type McpAgentAccess, type McpApiTokenResult } from '../../api/mcpApi';
+import { appLevelOptions } from './AgentActivity';
+import { createMcpApiToken, type McpAgentAccess, type McpApiTokenResult, type McpAppLevel } from '../../api/mcpApi';
 
 const LIFETIMES: { value: number; label: string }[] = [
   { value: 86400, label: __('1 day', 'digispot-ai') },
@@ -18,11 +19,11 @@ const LIFETIMES: { value: number; label: string }[] = [
  * API tokens for apps that cannot open a browser to sign in: the OpenAI API
  * (Responses / Agents SDK), n8n, Zapier, scripts and CI. The token is shown
  * once; it runs as an AI agent account under the same guardrails and is listed
- * (and revoked) under Activity → Connected apps.
+ * (and revoked) under Activity → Connections.
  */
-export function ApiTokenSetup({ url, onCreated }: { url: string; onCreated: () => void }) {
+export function ApiTokenSetup({ url, defaultLevel = 'suggest', onCreated }: { url: string; defaultLevel?: McpAppLevel; onCreated: () => void }) {
   const [name, setName] = useState(__('Automation', 'digispot-ai'));
-  const [access, setAccess] = useState<'read' | 'write'>('read');
+  const [access, setAccess] = useState<McpAppLevel>(defaultLevel);
   const [accountAccess, setAccountAccess] = useState<McpAgentAccess>('seo');
   const [lifetime, setLifetime] = useState(2592000);
   const [busy, setBusy] = useState(false);
@@ -61,14 +62,14 @@ export function ApiTokenSetup({ url, onCreated }: { url: string; onCreated: () =
         <details className="group">
           <summary className="cursor-pointer text-xs text-gray-600 hover:text-brand-600">{__('OpenAI API (Responses / Agents SDK) tool', 'digispot-ai')}</summary>
           <div className="mt-1.5 space-y-1">
-            <p className="text-3xs text-gray-500">{__('Add this to the tools of your request. OpenAI calls your site from its servers, so the site must be public and on HTTPS. require_approval "always" makes your app confirm each call; change it if you want.', 'digispot-ai')}</p>
+            <p className="text-xs text-gray-500">{__('Add this to the tools of your request. OpenAI calls your site from its servers, so the site must be public and on HTTPS. require_approval "always" makes your app confirm each call; change it if you want.', 'digispot-ai')}</p>
             <CopyBlock text={s.openai} label={__('Copy the OpenAI tool', 'digispot-ai')} />
           </div>
         </details>
         <details className="group">
           <summary className="cursor-pointer text-xs text-gray-600 hover:text-brand-600">{__('Check it from a terminal', 'digispot-ai')}</summary>
           <div className="mt-1.5 space-y-1">
-            <p className="text-3xs text-gray-500">{__('A working token answers with the server name. 401 means the token is wrong or revoked; 403 with “access is off” means agent access is turned off above.', 'digispot-ai')}</p>
+            <p className="text-xs text-gray-500">{__('A working token answers with the server name. 401 means the token is wrong or revoked; 403 with “access is off” means agent access is turned off above.', 'digispot-ai')}</p>
             <CopyBlock text={s.curl} label={__('Copy the check command', 'digispot-ai')} />
           </div>
         </details>
@@ -106,35 +107,36 @@ export function ApiTokenSetup({ url, onCreated }: { url: string; onCreated: () =
           <input type="radio" name="digispot-token-account" className="mt-0.5" checked={accountAccess === 'seo'} onChange={() => setAccountAccess('seo')} />
           <span>
             <span className="font-medium text-gray-900">{__('SEO auditor (recommended)', 'digispot-ai')}</span>
-            <span className="mt-0.5 block text-3xs text-gray-500">{__('Page SEO and content through Digispot tools, under your approvals. Cannot manage redirects or Digispot site settings.', 'digispot-ai')}</span>
+            <span className="mt-0.5 block text-xs text-gray-500">{__('Page SEO and content through Digispot tools, under your approvals. Cannot manage redirects or Digispot site settings.', 'digispot-ai')}</span>
           </span>
         </label>
         <label className="flex cursor-pointer items-start gap-2 rounded-md border border-gray-200 p-2 has-[:checked]:border-brand-300 has-[:checked]:bg-brand-50/50">
           <input type="radio" name="digispot-token-account" className="mt-0.5" checked={accountAccess === 'admin'} onChange={() => setAccountAccess('admin')} />
           <span>
             <span className="font-medium text-gray-900">{__('Full access', 'digispot-ai')}</span>
-            <span className="mt-0.5 block text-3xs text-gray-500">{__('Also redirects, sitemap and Digispot settings. Still limited to Digispot AI agent tools under your guardrails.', 'digispot-ai')}</span>
+            <span className="mt-0.5 block text-xs text-gray-500">{__('Also redirects, sitemap and Digispot settings. Still limited to Digispot AI agent tools under your guardrails.', 'digispot-ai')}</span>
           </span>
         </label>
       </fieldset>
       <fieldset className="space-y-1 text-xs">
         <legend className="mb-1 flex items-center gap-1.5 font-medium text-gray-700">
           {__('It may', 'digispot-ai')}
-          <InfoTooltip content={__('Read only: SEO data and audits. Read and SEO changes: also titles, descriptions, links and the like, each one following your approval mode, limits and protected pages, and each one can be undone. Redirects still need Full access above.', 'digispot-ai')} />
+          <InfoTooltip content={__('Every change stays within your limits and protected pages, and can be undone. Redirects need Full access. Change this later under Activity → Connections.', 'digispot-ai')} />
         </legend>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="digispot-token-access" checked={access === 'read'} onChange={() => setAccess('read')} />
-          {__('Read your SEO data', 'digispot-ai')}
-        </label>
-        <label className="flex items-center gap-2">
-          <input type="radio" name="digispot-token-access" checked={access === 'write'} onChange={() => setAccess('write')} />
-          {__('Read and make SEO changes', 'digispot-ai')}
-        </label>
+        {appLevelOptions().map((o) => (
+          <label key={o.value} className="flex cursor-pointer items-start gap-2">
+            <input type="radio" name="digispot-token-access" className="mt-0.5" checked={access === o.value} onChange={() => setAccess(o.value)} />
+            <span>
+              <span className="font-medium text-gray-900">{o.label}</span>
+              <span className="mt-0.5 block text-xs text-gray-500">{o.hint}</span>
+            </span>
+          </label>
+        ))}
       </fieldset>
       <label className="block text-xs">
         <span className="mb-1 flex items-center gap-1.5 font-medium text-gray-700">
           {__('Works for', 'digispot-ai')}
-          <InfoTooltip content={__('After this the token stops working by itself. You can revoke it earlier under Activity → Connected apps.', 'digispot-ai')} />
+          <InfoTooltip content={__('After this the token stops working by itself. You can revoke it earlier under Activity → Connections.', 'digispot-ai')} />
         </span>
         <select value={lifetime} onChange={(e) => setLifetime(Number(e.target.value))} className="rounded-md border border-gray-300 px-2 py-1.5 text-sm">
           {LIFETIMES.map((l) => (

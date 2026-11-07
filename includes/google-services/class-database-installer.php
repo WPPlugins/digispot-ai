@@ -25,7 +25,7 @@ require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/class-logger.php';
 
 class Digispot_Google_Services_Database {
 
-    const DB_VERSION = '3.2.0'; // 3.0.0 raw daily grain; 3.1.0 adds google_incidents (Search status feed); 3.2.0 adds tracked keywords + their daily history.
+    const DB_VERSION = '3.3.0'; // 3.0.0 raw daily grain; 3.1.0 adds google_incidents (Search status feed); 3.2.0 adds tracked keywords + their daily history; 3.3.0 adds ga4_dims_daily (channel + city grain for the Overview).
 
     /**
      * Install all tables
@@ -39,6 +39,7 @@ class Digispot_Google_Services_Database {
         // Raw daily grain — the source of truth every window is derived from.
         $this->create_gsc_daily_table($charset_collate);
         $this->create_ga4_daily_table($charset_collate);
+        $this->create_ga4_dims_daily_table($charset_collate);
         $this->create_gsc_query_daily_table($charset_collate);
         $this->create_google_incidents_table($charset_collate);
         $this->create_tracked_keywords_tables($charset_collate);
@@ -55,7 +56,7 @@ class Digispot_Google_Services_Database {
         // Stamp the version only when the tables really exist, so a failed
         // create is retried on the next load instead of being skipped for good.
         $missing = array_filter(
-            array('digispot_gsc_daily', 'digispot_gsc_query_daily', 'digispot_page_metrics', 'digispot_business_metrics'),
+            array('digispot_gsc_daily', 'digispot_gsc_query_daily', 'digispot_ga4_dims_daily', 'digispot_page_metrics', 'digispot_business_metrics'),
             static function ($t) use ($wpdb) {
                 return !Digispot_Database_Helper::table_exists($wpdb->prefix . $t);
             }
@@ -438,6 +439,35 @@ class Digispot_Google_Services_Database {
             KEY idx_page (page_key),
             KEY idx_country (country),
             KEY idx_device (device)
+        ) $charset_collate ENGINE=InnoDB;";
+
+        Digispot_Database_Helper::delta($sql);
+    }
+
+    /**
+     * GA4 channel and city grain (3.3.0).
+     *
+     * Kept apart from ga4_daily: adding a channel or city dimension to the
+     * page grain would multiply its rows for two Overview cells. One row per
+     * date x dimension value; `dim` is 'channel' or 'city'.
+     */
+    private function create_ga4_dims_daily_table($charset_collate) {
+        global $wpdb;
+        $table = $wpdb->prefix . 'digispot_ga4_dims_daily';
+
+        $sql = "CREATE TABLE $table (
+            id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+            metric_date DATE NOT NULL,
+            dim VARCHAR(10) NOT NULL COMMENT 'channel or city',
+            dim_value VARCHAR(100) NOT NULL,
+            country VARCHAR(3) NOT NULL DEFAULT '',
+            sessions INT UNSIGNED NOT NULL DEFAULT 0,
+            engaged_sessions INT UNSIGNED NOT NULL DEFAULT 0,
+            conversions INT UNSIGNED NOT NULL DEFAULT 0,
+            synced_at DATETIME NULL,
+            PRIMARY KEY  (id),
+            UNIQUE KEY idx_grain (metric_date, dim, dim_value, country),
+            KEY idx_dim_date (dim, metric_date)
         ) $charset_collate ENGINE=InnoDB;";
 
         Digispot_Database_Helper::delta($sql);

@@ -293,7 +293,7 @@ function WhatYouGet() {
 function FreeLookups({ cache }: { cache: Record<string, number> }) {
   const keywordRows = (cache.keyword_pulse ?? 0) + (cache.keyword_pulse_metric ?? 0)
   const items = [
-    { icon: <KeyRound className="w-4 h-4" />, title: __('Keyword demand', 'digispot-ai'), body: __('Searches, CPC, competition, intent', 'digispot-ai'), to: "/content/keywords", cached: keywordRows },
+    { icon: <KeyRound className="w-4 h-4" />, title: __('Keyword demand', 'digispot-ai'), body: __('Searches, CPC, competition, intent', 'digispot-ai'), to: "/search-ai/keywords?tab=check", cached: keywordRows },
     { icon: <Activity className="w-4 h-4" />, title: __('Core Web Vitals', 'digispot-ai'), body: __('Real-user field data (CrUX)', 'digispot-ai'), to: "/performance/web-vitals", cached: cache.crux ?? 0 },
     { icon: <Gauge className="w-4 h-4" />, title: __('PageSpeed', 'digispot-ai'), body: __('Lab runs without your own key', 'digispot-ai'), to: "/performance", cached: cache.pagespeed ?? 0 },
     { icon: <CalendarClock className="w-4 h-4" />, title: __('Domain age', 'digispot-ai'), body: __('Registration date on the dashboard', 'digispot-ai'), to: "/", cached: cache.site_age ?? 0 },

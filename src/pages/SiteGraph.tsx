@@ -243,7 +243,7 @@ export default function SiteGraph() {
   const header = (
     <>
     <PageHeader
-      title={__('Site Graph', 'digispot-ai')}
+      title={__('Site Structure', 'digispot-ai')}
       description={__('How your pages connect, what they rank for, and where links are missing.', 'digispot-ai')}
       icon={<Network size={16} />}
       actions={
@@ -362,7 +362,7 @@ export default function SiteGraph() {
           <div className="col-span-full flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 text-sm font-semibold text-gray-900">
               <Network size={16} className="text-brand-500" />
-              {__('Site Graph', 'digispot-ai')}
+              {__('Site Structure', 'digispot-ai')}
             </div>
             <div className="flex items-center gap-1.5">
               <button type="button" className={mapButton} onClick={() => setPanelOpen((o) => !o)} aria-pressed={panelOpen}>

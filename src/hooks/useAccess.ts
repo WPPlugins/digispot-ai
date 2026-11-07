@@ -21,7 +21,7 @@ export function useAccess() {
     };
   }, []);
 
-  const available = (req: AccessRequirement | string) => req === '' || !!access?.account;
+  const available = (req: AccessRequirement | string) => req === '' || (req === 'pro' ? !!access?.pro : !!access?.account);
 
   return { access, loading: access === null, available };
 }

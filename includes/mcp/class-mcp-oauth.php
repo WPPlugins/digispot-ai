@@ -161,7 +161,7 @@ class Digispot_Mcp_OAuth {
 		return array(
 			'resource'                 => self::resource(),
 			'authorization_servers'    => array( self::issuer() ),
-			'scopes_supported'         => array( Digispot_Mcp_OAuth_Store::SCOPE_READ, Digispot_Mcp_OAuth_Store::SCOPE_WRITE ),
+			'scopes_supported'         => array( Digispot_Mcp_OAuth_Store::SCOPE_READ, Digispot_Mcp_OAuth_Store::SCOPE_SUGGEST, Digispot_Mcp_OAuth_Store::SCOPE_WRITE ),
 			'bearer_methods_supported' => array( 'header' ),
 			'resource_name'            => sprintf( /* translators: %s: site name */ __( 'Digispot AI SEO — %s', 'digispot-ai' ), wp_specialchars_decode( get_bloginfo( 'name' ), ENT_QUOTES ) ),
 		);
@@ -182,7 +182,7 @@ class Digispot_Mcp_OAuth {
 			'revocation_endpoint_auth_methods_supported' => array( 'none', 'client_secret_basic', 'client_secret_post' ),
 			// RFC 9207: the redirect back to the app carries iss, so an app talking to several servers can't be mixed up.
 			'authorization_response_iss_parameter_supported' => true,
-			'scopes_supported'                      => array( Digispot_Mcp_OAuth_Store::SCOPE_READ, Digispot_Mcp_OAuth_Store::SCOPE_WRITE ),
+			'scopes_supported'                      => array( Digispot_Mcp_OAuth_Store::SCOPE_READ, Digispot_Mcp_OAuth_Store::SCOPE_SUGGEST, Digispot_Mcp_OAuth_Store::SCOPE_WRITE ),
 			'client_id_metadata_document_supported' => true,
 			// Lets wordpress.digispot.ai confirm it is republishing a Digispot site.
 			'digispot_oauth'                        => 1,
@@ -406,7 +406,7 @@ class Digispot_Mcp_OAuth {
 	/* ============================================================== consent */
 
 	public static function register_consent_page() {
-		add_submenu_page(
+		$hook = add_submenu_page(
 			'', // Hidden: reached only from /oauth/authorize.
 			__( 'Connect an AI app', 'digispot-ai' ),
 			__( 'Connect an AI app', 'digispot-ai' ),
@@ -414,15 +414,58 @@ class Digispot_Mcp_OAuth {
 			self::CONSENT_PAGE,
 			array( __CLASS__, 'render_consent' )
 		);
+		if ( $hook ) {
+			add_action( 'load-' . $hook, array( __CLASS__, 'quiet_consent_page' ) );
+		}
+	}
+
+	/** The consent screen is a decision, not a dashboard: other plugins' notices and nags stay off it. */
+	public static function quiet_consent_page() {
+		add_action(
+			'admin_head',
+			static function () {
+				foreach ( array( 'admin_notices', 'all_admin_notices', 'user_admin_notices', 'network_admin_notices' ) as $hook ) {
+					remove_all_actions( $hook );
+				}
+			},
+			PHP_INT_MAX
+		);
+	}
+
+	/** One choice: radio, bold label (+ optional "Recommended" pill), one-line description under it. */
+	private static function consent_option( $name, $value, $label, $description, $checked, $recommended = false ) {
+		$pill = $recommended ? ' <span class="dsc-pill">' . esc_html__( 'Recommended', 'digispot-ai' ) . '</span>' : '';
+		return '<label class="dsc-opt"><input type="radio" name="' . esc_attr( $name ) . '" value="' . esc_attr( $value ) . '"' . ( $checked ? ' checked' : '' ) . '>'
+			. '<span><strong>' . esc_html( $label ) . '</strong>' . $pill . '<span class="dsc-desc">' . esc_html( $description ) . '</span></span></label>';
+	}
+
+	/** A hover tip beside a heading, in plain wp-admin markup. */
+	private static function consent_tip( $text ) {
+		return ' <span class="dashicons dashicons-info-outline dsc-tip" title="' . esc_attr( $text ) . '" aria-label="' . esc_attr( $text ) . '" role="img"></span>';
 	}
 
 	public static function render_consent() {
 		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only render; the decision posts with a nonce.
 		$params = self::authorize_params( wp_unslash( $_GET ) );
 		$check  = self::check_authorize( $params );
-		echo '<div class="wrap" style="max-width:640px">';
+		echo '<div class="wrap digispot-consent">';
+		echo '<style>'
+			. '.digispot-consent{max-width:640px}.digispot-consent .dsc-card{background:#fff;border:1px solid #c3c4c7;border-radius:4px;padding:20px 24px 16px;margin-top:12px}'
+			. '.digispot-consent h1{font-size:20px;line-height:1.3;margin:0 0 6px;padding:0}.digispot-consent .dsc-lead{margin:0 0 4px;color:#3c434a}'
+			. '.digispot-consent .notice.inline{margin:10px 0 0}'
+			. '.digispot-consent fieldset{margin:14px 0 0}.digispot-consent legend,.digispot-consent .dsc-label{font-weight:600;margin:0 0 6px;padding:0;display:flex;align-items:center;gap:2px}'
+			. '.digispot-consent .dsc-tip{font-size:16px;width:16px;height:16px;color:#787c82;cursor:help;vertical-align:middle}'
+			. '.digispot-consent .dsc-opt{display:flex;gap:8px;align-items:flex-start;padding:7px 10px;border:1px solid #dcdcde;border-radius:4px;margin:0 0 6px;cursor:pointer;background:#fff}'
+			. '.digispot-consent .dsc-opt:has(input:checked){border-color:#2271b1;background:#f0f6fc}.digispot-consent .dsc-opt input{margin:2px 0 0}'
+			. '.digispot-consent .dsc-desc{display:block;color:#646970;font-size:12px;line-height:1.5}'
+			. '.digispot-consent .dsc-pill{display:inline-block;margin-left:6px;padding:0 6px;border-radius:9px;background:#edfaef;color:#007017;font-size:11px;font-weight:600;line-height:17px;vertical-align:1px}'
+			. '.digispot-consent .dsc-list label{display:block;margin:0 0 4px}.digispot-consent .dsc-list input{margin:0 6px 0 0;vertical-align:-1px}'
+			. '.digispot-consent .dsc-row{display:flex;align-items:center;gap:10px;margin:14px 0 0}.digispot-consent .dsc-row .dsc-label{margin:0}'
+			. '.digispot-consent .dsc-note{margin:10px 0 0;color:#646970;font-size:12px}'
+			. '.digispot-consent .submit{margin:16px 0 0;padding:14px 0 0;border-top:1px solid #f0f0f1;display:flex;align-items:center;gap:8px}.digispot-consent .submit .dsc-note{margin:0 0 0 auto}'
+			. '</style>';
 		if ( is_wp_error( $check ) ) {
-			printf( '<h1>%s</h1><div class="notice notice-error"><p>%s</p></div></div>', esc_html__( 'This connection request is not valid', 'digispot-ai' ), esc_html( $check->get_error_message() ) );
+			printf( '<div class="dsc-card"><h1>%s</h1><div class="notice notice-error inline"><p>%s</p></div></div></div>', esc_html__( 'This connection request is not valid', 'digispot-ai' ), esc_html( $check->get_error_message() ) );
 			return;
 		}
 		$client   = $check;
@@ -431,8 +474,10 @@ class Digispot_Mcp_OAuth {
 		$accounts = Digispot_Mcp_Access::agent_accounts();
 		// Reconnecting the same app reuses its agent account instead of creating another one.
 		$previous = Digispot_Mcp_OAuth_Store::last_account_for( (string) $client['client_name'] );
+		echo '<div class="dsc-card">';
 		echo '<h1>' . esc_html( sprintf( /* translators: 1: app name, 2: site name */ __( 'Allow %1$s to use Digispot AI on %2$s?', 'digispot-ai' ), $client['client_name'], get_bloginfo( 'name' ) ) ) . '</h1>';
-		echo '<p>' . esc_html( sprintf( /* translators: %s: host the app returns to, e.g. claude.ai */ __( 'After you allow it, you return to %s. The app works only through Digispot’s AI agent tools, under your guardrails: approvals, limits, protected pages and the activity log.', 'digispot-ai' ), $host ) ) . '</p>';
+		echo '<p class="dsc-lead">' . esc_html( sprintf( /* translators: %s: host the app returns to, e.g. claude.ai */ __( 'After you allow it, you return to %s. The app only uses Digispot’s AI agent tools, under your guardrails.', 'digispot-ai' ), $host ) )
+			. self::consent_tip( __( 'Guardrails: approvals, change limits, protected pages and the activity log. Nothing outside Digispot’s agent tools is reachable.', 'digispot-ai' ) ) . '</p>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
 		$rhost = strtolower( (string) wp_parse_url( $params['redirect_uri'], PHP_URL_HOST ) );
 		if ( self::is_loopback( $rhost ) ) {
 			// MCP spec: warn for localhost-only redirects; any program on this computer could claim to be this app.
@@ -444,45 +489,48 @@ class Digispot_Mcp_OAuth {
 		foreach ( $params as $k => $v ) {
 			echo '<input type="hidden" name="' . esc_attr( 'oauth_' . $k ) . '" value="' . esc_attr( $v ) . '">';
 		}
-		echo '<table class="form-table" role="presentation"><tbody>';
-		echo '<tr><th scope="row">' . esc_html__( 'Runs as', 'digispot-ai' ) . '</th><td><fieldset>';
-		echo '<label><input type="radio" name="run_as" value="new"' . checked( 0, $previous, false ) . '> ' . esc_html( sprintf( /* translators: %s: app name */ __( 'A new agent account for %s', 'digispot-ai' ), $client['client_name'] ) ) . '</label><br>';
+
+		echo '<fieldset class="dsc-list"><legend>' . esc_html__( 'Account', 'digispot-ai' ) . self::consent_tip( __( 'The app runs as a separate AI agent account, never as you. Reusing an account keeps its history and settings together.', 'digispot-ai' ) ) . '</legend>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
+		echo '<label><input type="radio" name="run_as" value="new"' . checked( 0, $previous, false ) . '>' . esc_html( sprintf( /* translators: %s: app name */ __( 'A new agent account for %s', 'digispot-ai' ), $client['client_name'] ) ) . '</label>';
 		foreach ( $accounts as $a ) {
 			$label = (string) ( $a['display_name'] ?? $a['username'] ?? '' );
 			if ( (int) $a['user_id'] === $previous ) {
 				/* translators: %s: agent account name */
 				$label = sprintf( __( '%s (used by this app before)', 'digispot-ai' ), $label );
 			}
-			echo '<label><input type="radio" name="run_as" value="' . esc_attr( (string) $a['user_id'] ) . '"' . checked( (int) $a['user_id'], $previous, false ) . '> ' . esc_html( $label ) . '</label><br>';
+			echo '<label><input type="radio" name="run_as" value="' . esc_attr( (string) $a['user_id'] ) . '"' . checked( (int) $a['user_id'], $previous, false ) . '>' . esc_html( $label ) . '</label>';
 		}
-		echo '</fieldset></td></tr>';
-		echo '<tr><th scope="row">' . esc_html__( 'Account access', 'digispot-ai' ) . '</th><td><fieldset>';
-		echo '<label><input type="radio" name="account_access" value="seo" checked> <strong>' . esc_html__( 'SEO auditor', 'digispot-ai' ) . '</strong> — ' . esc_html__( 'Recommended. Page SEO and content through Digispot tools, under your approvals. Cannot manage redirects or Digispot site settings.', 'digispot-ai' ) . '</label><br>';
-		echo '<label><input type="radio" name="account_access" value="admin"> <strong>' . esc_html__( 'Full access', 'digispot-ai' ) . '</strong> — ' . esc_html__( 'Also redirects, sitemap and Digispot settings. Still limited to Digispot AI agent tools under your guardrails and approvals.', 'digispot-ai' ) . '</label>';
-		echo '<p class="description">' . esc_html__( 'You can change this later under AI Agent (MCP) → Activity → Connected apps.', 'digispot-ai' ) . '</p>';
-		echo '</fieldset></td></tr>';
-		echo '<tr><th scope="row">' . esc_html__( 'It may', 'digispot-ai' ) . '</th><td><fieldset>';
-		echo '<label><input type="radio" name="access" value="read" checked> ' . esc_html__( 'Read your SEO data', 'digispot-ai' ) . '</label><br>';
-		echo '<label><input type="radio" name="access" value="write"> ' . esc_html__( 'Read and make SEO changes (each change follows your approval and undo rules)', 'digispot-ai' ) . '</label>';
+		echo '</fieldset>';
+
+		echo '<fieldset><legend>' . esc_html__( 'Account access', 'digispot-ai' ) . self::consent_tip( __( 'Change it later under AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ) ) . '</legend>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
+		echo self::consent_option( 'account_access', 'seo', __( 'SEO auditor', 'digispot-ai' ), __( 'Page SEO and content through Digispot tools. No redirects or Digispot settings.', 'digispot-ai' ), true, true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		echo self::consent_option( 'account_access', 'admin', __( 'Full access', 'digispot-ai' ), __( 'Also redirects, sitemap and Digispot settings. Still only Digispot agent tools, under your guardrails.', 'digispot-ai' ), false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		echo '</fieldset>';
+
+		echo '<fieldset><legend>' . esc_html__( 'It may', 'digispot-ai' ) . self::consent_tip( __( 'Every change stays within your limits and protected pages, and can be undone. Change this later under AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ) ) . '</legend>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
+		$default = Digispot_Agent_Guard::settings()['default_level'];
+		echo self::consent_option( 'access', 'read', __( 'Read only', 'digispot-ai' ), __( 'Sees SEO data and reports. Cannot change anything.', 'digispot-ai' ), 'read' === $default ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		echo self::consent_option( 'access', 'suggest', __( 'Suggest changes', 'digispot-ai' ), __( 'Proposes changes; each waits for your approval.', 'digispot-ai' ), 'suggest' === $default, true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		echo self::consent_option( 'access', 'write', __( 'Make SEO changes', 'digispot-ai' ), __( 'Titles, descriptions, focus keywords and image alt text go live at once, with undo. Canonical, indexing, redirect, link, schema and content changes still wait for you.', 'digispot-ai' ), 'write' === $default ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
 		if ( ! Digispot_Mcp_Access::group_enabled( 'digispot-seo-changes' ) ) {
-			echo '<p class="description">' . esc_html__( 'SEO changes are not shared with agents right now. Turn them on under AI Agent (MCP) → Permissions when you want this app to use them.', 'digispot-ai' ) . '</p>';
+			echo '<p class="dsc-note">' . esc_html__( 'SEO changes are not shared with agents right now. Turn them on under AI Agent (MCP) → Permissions when you want this app to use them.', 'digispot-ai' ) . '</p>';
 		}
-		echo '</fieldset></td></tr>';
-		echo '<tr><th scope="row"><label for="digispot-oauth-lifetime">' . esc_html__( 'For', 'digispot-ai' ) . '</label></th><td><select name="lifetime" id="digispot-oauth-lifetime">';
+		echo '</fieldset>';
+
+		echo '<div class="dsc-row"><label class="dsc-label" for="digispot-oauth-lifetime">' . esc_html__( 'Valid for', 'digispot-ai' ) . '</label><select name="lifetime" id="digispot-oauth-lifetime">';
 		echo '<option value="86400">' . esc_html__( '1 day', 'digispot-ai' ) . '</option>';
 		echo '<option value="2592000" selected>' . esc_html__( '30 days', 'digispot-ai' ) . '</option>';
 		echo '<option value="0">' . esc_html__( 'Until I revoke it', 'digispot-ai' ) . '</option>';
-		echo '</select><p class="description">' . esc_html__( 'You can revoke it any time under AI Agent (MCP) → Activity.', 'digispot-ai' ) . '</p></td></tr>';
+		echo '</select>' . self::consent_tip( __( 'After this the app has to be approved again. Revoke it earlier any time under AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
 		if ( ! Digispot_Mcp_Access::is_on() ) {
 			// Access is off by default; without it the app's first call is refused and its setup fails.
-			echo '<tr><th scope="row">' . esc_html__( 'Agent access', 'digispot-ai' ) . '</th><td>';
-			echo '<label><input type="checkbox" name="access_on" value="1" checked> ' . esc_html__( 'Turn AI agent access on until I turn it off', 'digispot-ai' ) . '</label>';
-			echo '<p class="description">' . esc_html__( 'Agent access is off right now, so the app could connect but every request would be refused. You can turn it off any time under AI Agent (MCP).', 'digispot-ai' ) . '</p></td></tr>';
+			echo '<div class="dsc-row"><label><input type="checkbox" name="access_on" value="1" checked> ' . esc_html__( 'Turn AI agent access on until I turn it off', 'digispot-ai' ) . '</label>'
+				. self::consent_tip( __( 'Agent access is off right now, so the app could connect but every request would be refused. Turn it off any time under AI Agent (MCP).', 'digispot-ai' ) ) . '</div>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
 		}
-		echo '</tbody></table>';
-		echo '<p class="submit"><button type="submit" name="decision" value="allow" class="button button-primary">' . esc_html__( 'Allow', 'digispot-ai' ) . '</button> ';
-		echo '<button type="submit" name="decision" value="deny" class="button">' . esc_html__( 'Cancel', 'digispot-ai' ) . '</button></p>';
-		echo '</form></div>';
+		echo '<p class="submit"><button type="submit" name="decision" value="allow" class="button button-primary">' . esc_html__( 'Allow', 'digispot-ai' ) . '</button>';
+		echo '<button type="submit" name="decision" value="deny" class="button">' . esc_html__( 'Cancel', 'digispot-ai' ) . '</button>';
+		echo '<span class="dsc-note">' . esc_html__( 'Revoke any time under AI Agent (MCP) → Activity.', 'digispot-ai' ) . '</span></p>';
+		echo '</form></div></div>';
 	}
 
 	public static function handle_consent() {
@@ -524,7 +572,7 @@ class Digispot_Mcp_OAuth {
 				wp_die( esc_html( $set->get_error_message() ), esc_html__( 'Connect an AI app', 'digispot-ai' ), array( 'response' => 400, 'back_link' => true ) );
 			}
 		}
-		$write = isset( $_POST['access'] ) && 'write' === sanitize_key( wp_unslash( $_POST['access'] ) );
+		$level = isset( $_POST['access'] ) ? sanitize_key( wp_unslash( $_POST['access'] ) ) : 'read';
 		if ( ! empty( $_POST['access_on'] ) && ! Digispot_Mcp_Access::is_on() ) {
 			Digispot_Mcp_Access::turn_on( 0 );
 		}
@@ -534,7 +582,7 @@ class Digispot_Mcp_OAuth {
 				'client_name'    => $client['client_name'],
 				'user_id'        => $user_id,
 				'approved_by'    => get_current_user_id(),
-				'scope'          => Digispot_Mcp_OAuth_Store::SCOPE_READ . ( $write ? ' ' . Digispot_Mcp_OAuth_Store::SCOPE_WRITE : '' ),
+				'scope'          => Digispot_Mcp_OAuth_Store::scope_for( $level ),
 				'resource'       => self::resource(),
 				'redirect_uri'   => $params['redirect_uri'],
 				'code_challenge' => $params['code_challenge'],
@@ -573,7 +621,7 @@ class Digispot_Mcp_OAuth {
 			self::$auth_error = new WP_Error( 'invalid_token', __( 'This sign-in is not valid any more. Reconnect the app to this site.', 'digispot-ai' ), array( 'status' => 401 ) );
 			return $user_id;
 		}
-		Digispot_Agent_Credential::set_oauth( (string) $grant['grant_id'], (string) $grant['client_name'], Digispot_Mcp_OAuth_Store::has_write( $grant ) );
+		Digispot_Agent_Credential::set_oauth( (string) $grant['grant_id'], (string) $grant['client_name'], Digispot_Mcp_OAuth_Store::level( $grant ) );
 		Digispot_Mcp_OAuth_Store::touch( $grant );
 		return (int) $user->ID;
 	}
@@ -605,7 +653,7 @@ class Digispot_Mcp_OAuth {
 		if ( ! $request instanceof WP_REST_Request || untrailingslashit( (string) $request->get_route() ) !== $route ) {
 			return $response;
 		}
-		$value = 'Bearer resource_metadata="' . self::resource_metadata_url() . '", scope="' . Digispot_Mcp_OAuth_Store::SCOPE_READ . ' ' . Digispot_Mcp_OAuth_Store::SCOPE_WRITE . '"';
+		$value = 'Bearer resource_metadata="' . self::resource_metadata_url() . '", scope="' . Digispot_Mcp_OAuth_Store::SCOPE_READ . ' ' . Digispot_Mcp_OAuth_Store::SCOPE_SUGGEST . ' ' . Digispot_Mcp_OAuth_Store::SCOPE_WRITE . '"';
 		if ( null !== self::$auth_error ) {
 			$value .= ', error="invalid_token"';
 		}

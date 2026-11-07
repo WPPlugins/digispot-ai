@@ -99,7 +99,7 @@ class Digispot_Checker_Organization_Schema extends Digispot_Checker_Base {
 			'message'        => sprintf( /* translators: %s: missing */ __( 'Homepage schema is incomplete: %s', 'digispot-ai' ), implode( ', ', $missing ) ),
 			'recommendation' => __( 'Add your business name, logo, and social profile links (sameAs) to the site-level schema so search engines and AI answers recognize your brand.', 'digispot-ai' ),
 			'evidence'       => array( 'missing' => $missing ),
-			'fix'            => array( 'label' => __( 'Edit site schema', 'digispot-ai' ), 'href' => '/settings/site' ),
+			'fix'            => array( 'label' => __( 'Edit site schema', 'digispot-ai' ), 'href' => '/appearance/schema' ),
 		) );
 	}
 }

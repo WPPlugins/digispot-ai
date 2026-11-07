@@ -126,8 +126,7 @@ class Digispot_Link_Counter {
 
         // Resolve internal hrefs to post IDs (dedupe by target).
         $targets = array();
-        foreach ( $internal as $l ) {
-            $tid = url_to_postid( $l['href'] );
+        foreach ( $this->resolve_post_ids( array_column( $internal, 'href' ) ) as $tid ) {
             if ( $tid && $tid !== (int) $post_id ) {
                 $targets[ $tid ] = true;
             }
@@ -147,17 +146,87 @@ class Digispot_Link_Counter {
             )
         );
 
-        // Rewrite this post's outgoing internal edges.
+        // Rewrite this post's outgoing internal edges (one multi-row insert).
         $wpdb->delete( $this->edges_table, array( 'source_post_id' => $post_id ), array( '%d' ) );
-        foreach ( array_keys( $targets ) as $tid ) {
-            $wpdb->query(
-                $wpdb->prepare(
-                    "INSERT IGNORE INTO {$this->edges_table} (source_post_id, target_post_id) VALUES (%d, %d)",
-                    $post_id,
-                    $tid
-                )
-            );
+        foreach ( array_chunk( array_keys( $targets ), 200 ) as $chunk ) {
+            $values = implode( ', ', array_fill( 0, count( $chunk ), '(%d, %d)' ) );
+            $params = array();
+            foreach ( $chunk as $tid ) {
+                $params[] = (int) $post_id;
+                $params[] = (int) $tid;
+            }
+            // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders built above.
+            $wpdb->query( $wpdb->prepare( "INSERT IGNORE INTO {$this->edges_table} (source_post_id, target_post_id) VALUES {$values}", $params ) );
         }
+    }
+
+    /**
+     * Post ids for internal hrefs, in input order (0 = not a post). Each
+     * distinct href is resolved once; hrefs whose last path segment is a
+     * published post's slug are matched with one query and a permalink
+     * comparison, and only the rest go through url_to_postid().
+     *
+     * @param string[] $hrefs Absolute internal URLs.
+     * @return int[]
+     */
+    public function resolve_post_ids( array $hrefs ) {
+        global $wpdb;
+        $unique = array_values( array_unique( array_map( 'strval', $hrefs ) ) );
+        $found  = array();
+
+        // Candidate slugs (plain ?p= / ?page_id= links skip straight to the fallback).
+        $slugs = array();
+        foreach ( $unique as $href ) {
+            $parts = wp_parse_url( $href );
+            if ( ! is_array( $parts ) || ! empty( $parts['query'] ) && preg_match( '/(^|&)(p|page_id|attachment_id)=/', $parts['query'] ) ) {
+                continue;
+            }
+            $path = isset( $parts['path'] ) ? trim( $parts['path'], '/' ) : '';
+            if ( '' === $path ) {
+                continue;
+            }
+            $slug = strtolower( rawurlencode( rawurldecode( basename( $path ) ) ) );
+            if ( '' !== $slug && strlen( $slug ) <= 200 ) {
+                $slugs[ $slug ] = true;
+            }
+        }
+
+        $by_path = array();
+        foreach ( array_chunk( array_keys( $slugs ), 200 ) as $chunk ) {
+            $in = implode( ', ', array_fill( 0, count( $chunk ), '%s' ) );
+            // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared, WordPress.DB.PreparedSQLPlaceholders.UnfinishedPrepare -- placeholders built above.
+            $ids = $wpdb->get_col( $wpdb->prepare( "SELECT ID FROM {$wpdb->posts} WHERE post_name IN ({$in}) AND post_status = 'publish'", $chunk ) );
+            $ids = array_map( 'intval', (array) $ids );
+            if ( ! $ids ) {
+                continue;
+            }
+            _prime_post_caches( $ids, false, false );
+            foreach ( $ids as $id ) {
+                $permalink = get_permalink( $id );
+                if ( $permalink ) {
+                    $by_path[ self::path_key( $permalink ) ] = $id;
+                }
+            }
+        }
+
+        foreach ( $unique as $href ) {
+            $key            = self::path_key( $href );
+            $found[ $href ] = isset( $by_path[ $key ] ) ? $by_path[ $key ] : (int) url_to_postid( $href );
+        }
+
+        $out = array();
+        foreach ( $hrefs as $href ) {
+            $out[] = $found[ (string) $href ];
+        }
+        return $out;
+    }
+
+    /** Comparable form of a URL: decoded lower-case path without slashes at the ends, plus the query. */
+    private static function path_key( $url ) {
+        $parts = wp_parse_url( (string) $url );
+        $path  = is_array( $parts ) && isset( $parts['path'] ) ? strtolower( rawurldecode( trim( $parts['path'], '/' ) ) ) : '';
+        $query = is_array( $parts ) && isset( $parts['query'] ) ? $parts['query'] : '';
+        return $path . '?' . $query;
     }
 
     /**

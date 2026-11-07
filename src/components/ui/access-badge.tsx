@@ -3,6 +3,7 @@ import { Coins, Lock, UserRound, ChevronRight } from 'lucide-react';
 import { POOL_LABEL, POOL_UNIT, isPoolLow, poolOf, type AccessRequirement, type AccessSummary, type CreditPool } from '../../api/accessApi';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { interpolate } from '../../lib/i18n';
+import { CrownIcon } from './premium-mark';
 
 /**
  * The one marker for what a feature needs from Digispot AI Cloud. Free features carry none.
@@ -11,6 +12,16 @@ import { interpolate } from '../../lib/i18n';
  */
 export function AccessBadge({ requires, locked }: { requires: AccessRequirement | string; locked: boolean }) {
   if (!requires) return null;
+  if (requires === 'pro') {
+    return (
+      <span
+        className={`inline-flex items-center gap-1 rounded px-1.5 py-px text-2xs font-medium ${locked ? 'bg-gray-100 text-gray-500' : 'bg-brand-50 text-brand-600'}`}
+        title={__('Part of Digispot AI Pro', 'digispot-ai')}
+      >
+        <CrownIcon size={10} /> {__('Pro', 'digispot-ai')}
+      </span>
+    );
+  }
   const pool = poolOf(requires);
   const label = pool ? POOL_LABEL[pool] ?? __('Credits', 'digispot-ai') : __('Free account', 'digispot-ai');
   const title = pool

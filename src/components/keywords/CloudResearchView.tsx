@@ -25,6 +25,7 @@ import { CrownIcon, PremiumChip } from '../ui/premium-mark'
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { invalidateAccess } from '../../api/accessApi';
 import { useAccess } from '../../hooks/useAccess';
+import { ConfirmDialog } from '../../sdk/AddonColumns';
 const RECENT_KEY = 'digispot_cloud_kw_recent'
 const RECENT_MAX = 8
 
@@ -50,11 +51,11 @@ function rememberRecent(keyword: string): string[] {
 const TONE = { green: 'text-emerald-700', amber: 'text-amber-700', red: 'text-red-700' } as const
 
 /**
- * Content → Keywords → ♛ Keyword research: exact, live data from Digispot AI for one
+ * Search & AI → Keywords → ♛ Discover: exact, live data from Digispot AI for one
  * keyword — difficulty, CPC range, 12-month trend, SERP features, intent and related
  * keywords. Everything this site researched opens again without a new charge; a new
- * keyword or a refresh is an explicit action. Costs are not printed on buttons — the
- * Premium chip carries the balance and only speaks up when it runs low. `initialKeyword` comes from Quick lookup's
+ * keyword or a refresh is an explicit action: the button names the cost and a confirm
+ * shows it with the balance left before anything is spent. `initialKeyword` comes from Check a keyword's
  * "Get exact data" link and is looked up in the stored results only.
  */
 export default function CloudResearchView({ market, marketLabel, initialKeyword }: { market: string; marketLabel: string; initialKeyword?: string }) {
@@ -64,6 +65,8 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
   const [recent, setRecent] = useState<string[]>(() => readRecent())
   const [result, setResult] = useState<ResearchResponse | null>(null)
   const [loading, setLoading] = useState(false)
+  // A paid lookup waiting for the person to confirm the cost.
+  const [ask, setAsk] = useState<{ keyword: string; refresh: boolean } | null>(null)
 
   // Show what the site already owns for a keyword, without spending.
   const showStored = async (raw: string) => {
@@ -105,8 +108,19 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
     }
   }
 
+  const askToBuy = (raw: string, refresh = false) => {
+    const kw = normalizeKeyword(raw)
+    if (kw.length < 3) return
+    setQuery(raw)
+    setAsk({ keyword: kw, refresh })
+  }
+  const cost = credits?.costs.research ?? 11
+  const left = credits?.data_credits?.remaining
+
   const canSpend = !!credits?.can_spend
   const outOfCredits = !!credits?.data_credits && credits.data_credits.remaining <= 0
+  // Paid data covers fewer markets than the free estimates; say so before Research (KW-19).
+  const marketCovered = !credits?.markets || credits.markets.includes(market.toUpperCase())
 
   if (credits && !credits.connected) {
     return (
@@ -126,12 +140,35 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
 
   return (
     <div className="space-y-4">
+      <ConfirmDialog
+        busy={loading}
+        confirm={
+          ask
+            ? {
+                title: ask.refresh
+                  ? sprintf(_x('Refresh “%s”?', '%s: keyword', 'digispot-ai'), ask.keyword)
+                  : sprintf(_x('Research “%s”?', '%s: keyword', 'digispot-ai'), ask.keyword),
+                message:
+                  left != null
+                    ? sprintf(_x('Exact volume, difficulty, CPC, trend and up to 10 related keywords for %1$s. Uses up to %2$d data credits; you have %3$d left.', '%1$s: market, %2$d: credits, %3$d: credits left', 'digispot-ai'), marketLabel, cost, left)
+                    : sprintf(_x('Exact volume, difficulty, CPC, trend and up to 10 related keywords for %1$s. Uses up to %2$d data credits.', '%1$s: market, %2$d: credits', 'digispot-ai'), marketLabel, cost),
+                confirmText: sprintf(_x('Use up to %d credits', '%d: credits', 'digispot-ai'), cost),
+              }
+            : null
+        }
+        onCancel={() => setAsk(null)}
+        onConfirm={() => {
+          const a = ask
+          setAsk(null)
+          if (a) void buy(a.keyword, a.refresh)
+        }}
+      />
       <Card className="border-amber-200 bg-gradient-to-r from-amber-50/50 to-white shadow-card">
         <CardContent className="p-5 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <CrownIcon size={15} />
-              <span className="text-sm font-semibold text-gray-900">{__('Keyword research', 'digispot-ai')}</span>
+              <span className="text-sm font-semibold text-gray-900">{__('Discover', 'digispot-ai')}</span>
               <span className="text-2xs text-gray-500">{sprintf(_x('More accurate, up-to-date data from Digispot AI · %s', '%s: market label', 'digispot-ai'), marketLabel)}</span>
             </div>
             <PremiumChip credits={credits?.data_credits} />
@@ -141,7 +178,7 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
             className="flex flex-col sm:flex-row gap-2"
             onSubmit={(e) => {
               e.preventDefault()
-              buy(query)
+              askToBuy(query)
             }}
           >
             <div className="relative flex-1">
@@ -159,13 +196,18 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
             </div>
             {/* A low balance shown here may be minutes old (top-ups land on the
                 Digispot side): the button stays usable and the cloud decides. */}
-            <Button type="submit" disabled={loading || !canSpend || normalizeKeyword(query).length < 3}>
+            <Button type="submit" disabled={loading || !canSpend || !marketCovered || normalizeKeyword(query).length < 3}>
               {loading ? <RefreshCw size={14} className="mr-1.5 animate-spin" /> : <CrownIcon size={14} className="mr-1.5 !text-amber-200" />}
-              {__('Research', 'digispot-ai')}
+              {sprintf(_x('Research · up to %d credits', '%d: data credits', 'digispot-ai'), cost)}
             </Button>
           </form>
 
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-2xs text-gray-500">
+            {!marketCovered && (
+              <span className="text-gray-600">
+                {sprintf(_x('Research does not cover %s yet. Pick another market in the header, or use the free estimates in Check a keyword.', '%s: market name', 'digispot-ai'), marketLabel)}
+              </span>
+            )}
             {credits && !canSpend && <span className="text-gray-600">{__('New research is run by site administrators; everything already researched opens here.', 'digispot-ai')}</span>}
             {outOfCredits && (
               <a href={BILLING_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-amber-700 hover:underline">
@@ -210,7 +252,7 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
           cached={!!result.cached}
           fetchedAt={result.fetched_at}
           canRefresh={canSpend && !outOfCredits}
-          onRefresh={() => buy(result.data!.seed.keyword, true)}
+          onRefresh={() => askToBuy(result.data!.seed.keyword, true)}
         />
       )}
 
@@ -399,7 +441,7 @@ function RelatedTable({ rows }: { rows: ExactKeyword[] }) {
             <thead className="border-b border-gray-200 bg-gray-50 text-xs text-gray-600">
               <tr>
                 <th className="px-4 py-2 text-left font-semibold">{__('Keyword', 'digispot-ai')}</th>
-                <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">Searches/mo</th>
+                <th className="px-3 py-2 text-right font-semibold whitespace-nowrap">{__('Searches/mo', 'digispot-ai')}</th>
                 <th className="px-3 py-2 text-left font-semibold">{__('Difficulty', 'digispot-ai')}</th>
                 <th className="px-3 py-2 text-right font-semibold">{__('CPC', 'digispot-ai')}</th>
                 <th className="px-3 py-2 text-left font-semibold">{__('Intent', 'digispot-ai')}</th>

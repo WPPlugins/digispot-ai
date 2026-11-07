@@ -15,6 +15,10 @@
  *   - `X-Digispot-Client: wordpress`: the token scheme is shared with the Chrome
  *     extension, so the server needs the header to bill and rate-limit us as the
  *     WordPress surface (server-side clients are exempt from per-IP throttles).
+ *   - `X-Digispot-Site` (the site's host, e.g. `example.com`) and `X-Digispot-Site-Name`
+ *     (the site title WordPress reports, percent-encoded because headers are ASCII): which
+ *     WordPress site an account call comes from. Sent only on calls a connected account makes;
+ *     disclosed in readme.txt under the Digispot AI API.
  *   - TLS verification follows digispot_ai_sslverify() (always on in production).
  *   - Uses the WordPress HTTP API only (wp_remote_request); never curl.
  *
@@ -49,7 +53,12 @@ class Digispot_Cloud_Client {
 
     const CLIENT_HEADER  = 'X-Digispot-Client';
     const CLIENT_NAME    = 'wordpress';
+    const SITE_HEADER      = 'X-Digispot-Site';
+    const SITE_NAME_HEADER = 'X-Digispot-Site-Name';
     const DEFAULT_TIMEOUT = 15;
+
+    /** Bytes read from a response. Generous: keyword and backlink lists can be large. */
+    const MAX_RESPONSE_BYTES = 10485760;
 
     /**
      * Base URL of the digispot-server API (no trailing slash).
@@ -181,6 +190,18 @@ class Digispot_Cloud_Client {
         return $this->request( 'POST', $path, array(), $body, $opts );
     }
 
+    /**
+     * Authenticated request with any verb (PUT, PATCH, DELETE for add-ons). Same return shape
+     * and options as get(); $body null sends no body.
+     */
+    public function send( $method, $path, $body = null, $query = array(), $opts = array() ) {
+        $method = strtoupper( (string) $method );
+        if ( ! in_array( $method, array( 'GET', 'POST', 'PUT', 'PATCH', 'DELETE' ), true ) ) {
+            return $this->fail( 0, 'transport_error', 'Unsupported HTTP method.' );
+        }
+        return $this->request( $method, $path, (array) $query, $body, (array) $opts );
+    }
+
     private function request( $method, $path, $query, $body, $opts ) {
         $token = isset( $opts['token'] ) && is_string( $opts['token'] ) && '' !== trim( $opts['token'] )
             ? trim( $opts['token'] )
@@ -200,11 +221,12 @@ class Digispot_Cloud_Client {
             'timeout'    => isset( $opts['timeout'] ) ? max( 1, (int) $opts['timeout'] ) : self::DEFAULT_TIMEOUT,
             'sslverify'  => $this->sslverify( $base ),
             'user-agent' => $this->user_agent(),
+            'limit_response_size' => self::MAX_RESPONSE_BYTES,
             'headers'    => array(
                 'Authorization'     => 'Bearer ' . $token,
                 'Accept'            => 'application/json',
                 self::CLIENT_HEADER => self::CLIENT_NAME,
-            ),
+            ) + self::site_headers(),
         );
         if ( null !== $body ) {
             $args['headers']['Content-Type'] = 'application/json';
@@ -220,11 +242,26 @@ class Digispot_Cloud_Client {
         $raw    = wp_remote_retrieve_body( $resp );
         $data   = json_decode( $raw, true );
 
+        if ( $status >= 200 && $status < 300 && null === $data && strlen( (string) $raw ) >= self::MAX_RESPONSE_BYTES ) {
+            return $this->fail( $status, 'response_too_large', 'Digispot returned more data than this site reads at once (10 MB).' );
+        }
         if ( $status >= 200 && $status < 300 ) {
-            return array( 'ok' => true, 'status' => $status, 'data' => $data, 'error' => '', 'code' => '' );
+            $out = array( 'ok' => true, 'status' => $status, 'data' => $data, 'error' => '', 'code' => '' );
+            // What a billable data call actually charged, when the server says (X-*-Credits-Used).
+            foreach ( array( 'x-backlink-credits-used', 'x-domain-credits-used', 'x-credits-used' ) as $header ) {
+                $value = wp_remote_retrieve_header( $resp, $header );
+                if ( '' !== $value && is_numeric( $value ) ) {
+                    $out['credits_used'] = (int) $value;
+                    break;
+                }
+            }
+            return $out;
         }
         if ( 401 === $status || 403 === $status ) {
-            return $this->fail( $status, 'unauthorized', 'Digispot token rejected (401/403). Reconnect with a valid token.', $data );
+            $out = $this->fail( $status, 'unauthorized', 'Digispot token rejected (401/403). Reconnect with a valid token.', $data );
+            // An HTML page is an edge or firewall block, not the API's own answer (the API answers JSON or nothing).
+            $out['edge_block'] = false !== stripos( (string) wp_remote_retrieve_header( $resp, 'content-type' ), 'text/html' );
+            return $out;
         }
         $msg = is_array( $data ) && ! empty( $data['message'] ) && is_string( $data['message'] )
             ? $data['message']
@@ -252,6 +289,35 @@ class Digispot_Cloud_Client {
     }
 
     /** Identifies this install to the server the way the audit fetchers do to sites. */
+    /**
+     * The site's host and name for X-Digispot-Site / X-Digispot-Site-Name. The name is the
+     * site title as WordPress reports it (the Site & Branding title when one is set). Empty
+     * values are left out.
+     *
+     * @return array<string,string>
+     */
+    public static function site_headers() {
+        $out  = array();
+        $host = strtolower( (string) wp_parse_url( home_url( '/' ), PHP_URL_HOST ) );
+        if ( '' !== $host ) {
+            $out[ self::SITE_HEADER ] = $host;
+        }
+        $name = self::encode_site_name( (string) get_option( 'blogname', '' ) );
+        if ( '' !== $name ) {
+            $out[ self::SITE_NAME_HEADER ] = $name;
+        }
+        return $out;
+    }
+
+    /** A site title as a header value: entities decoded, one line, at most 200 characters, percent-encoded (headers are ASCII). */
+    public static function encode_site_name( $name ) {
+        $name = trim( (string) preg_replace( '/\s+/u', ' ', wp_specialchars_decode( (string) $name, ENT_QUOTES ) ) );
+        if ( '' === $name ) {
+            return '';
+        }
+        return rawurlencode( function_exists( 'mb_substr' ) ? mb_substr( $name, 0, 200 ) : substr( $name, 0, 200 ) );
+    }
+
     private function user_agent() {
         $ver = defined( 'DIGISPOT_AI_VERSION' ) ? DIGISPOT_AI_VERSION : '0';
         return 'DigispotSEO/' . $ver . ' (WordPress/' . get_bloginfo( 'version' ) . '; +' . home_url( '/' ) . ')';

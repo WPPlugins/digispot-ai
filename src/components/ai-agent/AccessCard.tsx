@@ -3,6 +3,7 @@ import { __, _n, sprintf } from '@wordpress/i18n';
 import { Power, ShieldCheck, ShieldOff } from 'lucide-react';
 import { Card, CardContent } from '../ui/card';
 import { Button } from '../ui/button';
+import { InfoTooltip } from '../ui/info-tooltip';
 import type { McpAccess, McpAccessChange } from '../../api/mcpApi';
 
 function hoursLabel(h: number) {
@@ -105,7 +106,7 @@ export function AccessCard({
                         new Date(until).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' }),
                         access.turned_on_by || __('an administrator', 'digispot-ai'),
                       )
-                    : __('Connected AI agents cannot read anything until you allow access. Allow it for a set time, or until you turn it off for scheduled agents and connected apps.', 'digispot-ai')}
+                    : __('Agents cannot read anything until you allow access: for a set time, or until you turn it off (for scheduled agents and connected apps).', 'digispot-ai')}
               </p>
             </div>
           </div>
@@ -126,17 +127,15 @@ export function AccessCard({
           ))}
         </div>
 
-        <label className="flex items-start gap-2 text-xs text-gray-600">
+        <label className="flex items-center gap-2 text-xs text-gray-600">
           <input
             type="checkbox"
-            className="mt-0.5"
             checked={access.scope === 'all'}
             disabled={busy}
             onChange={(e) => run({ scope: e.target.checked ? 'all' : 'digispot' })}
           />
-          <span>
-            {__('While off, block every MCP tool on this site, including other plugins’ (recommended). Untick only if another plugin’s MCP tools must keep working.', 'digispot-ai')}
-          </span>
+          <span>{__('While off, also block other plugins’ MCP tools (recommended)', 'digispot-ai')}</span>
+          <InfoTooltip content={__('Digispot tools are always blocked while access is off. Untick only if another plugin’s MCP tools must keep working during that time.', 'digispot-ai')} />
         </label>
       </CardContent>
     </Card>

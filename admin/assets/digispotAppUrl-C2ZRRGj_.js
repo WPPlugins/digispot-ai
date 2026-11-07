@@ -1,0 +1,1 @@
+const i="https://app.digispot.ai",o="wp_plugin";function p(e,n,r){const s=new URL(e,i),t=new URLSearchParams(s.search);return t.set("utm_source",o),t.set("utm_medium",n),r&&t.set("utm_campaign",r),s.search=t.toString(),s.toString()}export{p as d};

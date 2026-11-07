@@ -676,7 +676,7 @@ class Digispot_Keyword_Demand {
         if ( empty( $measured ) ) {
             $out[] = array(
                 'kind' => 'no-demand',
-                'text' => sprintf( 'No measured demand for this page\'s terms in %s. Long-tail or niche — verify in Search Console, or research a keyword under Content → Keywords.', $market_label ),
+                'text' => sprintf( 'No measured demand for this page\'s terms in %s. Long-tail or niche — verify in Search Console, or check a keyword under Search & AI → Keywords.', $market_label ),
             );
             return $out;
         }

@@ -18,6 +18,73 @@ final class Digispot_Page_Fetcher {
 
 	const USER_AGENT = 'DigispotSEO/1.0 (+rendered-audit)';
 
+	/** Bytes read from a page response. The head and main content sit well inside it. */
+	const MAX_BYTES = 2097152;
+
+	/** wp_cache group for rendered pages when the site has no persistent object cache. */
+	const CACHE_GROUP = 'digispot_rendered';
+
+	/** True while the background audit queue runs: its renders stay in memory only. */
+	private static $bulk = false;
+
+	/** The audit queue wraps each item in this, so a whole-site audit never writes HTML to wp_options. */
+	public static function bulk( bool $on ): void {
+		self::$bulk = $on;
+	}
+
+	/**
+	 * Cached render of a post ('html') or the timing of the fetch that made it ('meta').
+	 *
+	 * With a persistent object cache the value is a transient in that cache. Without one,
+	 * a one-off analysis (editor Analyze, live verifier) keeps it as a transient for the
+	 * editor preview, as before; the background queue keeps it in this request's memory
+	 * only, so a whole-site audit never puts a page of HTML per post into wp_options.
+	 *
+	 * @param int    $post_id Post ID.
+	 * @param string $kind    'html' or 'meta'.
+	 * @return mixed False when nothing is cached.
+	 */
+	public static function cache_get( int $post_id, string $kind = 'html' ) {
+		$key = self::cache_key( $post_id, $kind );
+		if ( wp_using_ext_object_cache() ) {
+			return get_transient( $key );
+		}
+		$hit = wp_cache_get( $key, self::CACHE_GROUP );
+		return false !== $hit ? $hit : get_transient( $key );
+	}
+
+	/**
+	 * @param int    $post_id Post ID.
+	 * @param mixed  $value   HTML string, or the fetch-meta array.
+	 * @param int    $ttl     Seconds.
+	 * @param string $kind    'html' or 'meta'.
+	 */
+	public static function cache_set( int $post_id, $value, int $ttl, string $kind = 'html' ): void {
+		$key = self::cache_key( $post_id, $kind );
+		if ( wp_using_ext_object_cache() || ! self::$bulk ) {
+			set_transient( $key, $value, $ttl );
+			return;
+		}
+		wp_cache_set( $key, $value, self::CACHE_GROUP, $ttl );
+	}
+
+	/**
+	 * Drop a post's cached render and fetch timing.
+	 *
+	 * @param int $post_id Post ID.
+	 */
+	public static function cache_forget( int $post_id ): void {
+		foreach ( array( 'html', 'meta' ) as $kind ) {
+			$key = self::cache_key( $post_id, $kind );
+			wp_cache_delete( $key, self::CACHE_GROUP );
+			delete_transient( $key );
+		}
+	}
+
+	private static function cache_key( int $post_id, string $kind ): string {
+		return ( 'meta' === $kind ? 'digispot_fetch_meta_' : 'digispot_rendered_' ) . $post_id;
+	}
+
 	/**
 	 * @param string $url  Absolute URL on this site.
 	 * @param array  $args timeout (15), bust_cache (false: adds a unique query arg
@@ -131,6 +198,9 @@ final class Digispot_Page_Fetcher {
 	 * @return array{html:string,status:int,error:string,headers:array<string,string>,loopback:bool}
 	 */
 	private static function request( string $url, array $request, bool $loopback ): array {
+		if ( ! isset( $request['limit_response_size'] ) ) {
+			$request['limit_response_size'] = self::MAX_BYTES;
+		}
 		$started  = microtime( true );
 		$response = wp_remote_get( $url, $request );
 		$elapsed  = round( ( microtime( true ) - $started ) * 1000, 2 );

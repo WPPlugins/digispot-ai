@@ -48,7 +48,7 @@ class Digispot_Checker_Site_Broken_Links extends Digispot_Checker_Base {
 				'impact'         => $broken > 10 ? 'high' : 'medium',
 				/* translators: %d: number of broken links */
 				'message'        => sprintf( _n( '%d broken link', '%d broken links', $broken, 'digispot-ai' ), $broken ),
-				'recommendation' => __( 'Open Technical SEO → Broken links to change, remove or redirect each one. Visitors who follow a broken link leave, and search engines stop trusting pages that point nowhere.', 'digispot-ai' ),
+				'recommendation' => __( 'Open SEO Audit → Links to change, remove or redirect each one. Visitors who follow a broken link leave, and search engines stop trusting pages that point nowhere.', 'digispot-ai' ),
 				'evidence'       => array(
 					'broken'   => $broken,
 					'redirect' => (int) $summary['redirect'],

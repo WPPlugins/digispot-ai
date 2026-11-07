@@ -40,6 +40,8 @@ export interface McpStatus {
   abilities_api: boolean;
   /** WordPress runs the ability guard hooks (7.1+); before that, guardrails cover Digispot tools only. */
   guard_hooks?: boolean;
+  /** What a new connection may do unless the owner picks otherwise. */
+  default_level?: McpAppLevel;
   adapter_active: boolean;
   app_passwords: boolean;
   https: boolean;
@@ -86,13 +88,22 @@ export interface McpOAuthApp {
   user: string;
   /** Role of that agent account: seo (no redirects) or admin (redirects + settings). */
   access?: McpAgentAccess;
-  /** Approved for "Read and SEO changes". */
-  write: boolean;
+  /** What the owner approved: read only, suggest (every change waits for approval) or make changes. */
+  level: McpAppLevel;
   /** ISO end of the approval; null = until revoked. */
   expires_at: string | null;
   created_at: string;
   last_used: string | null;
+  /** Paused on the guard (agent key = grant id). */
+  paused?: boolean;
 }
+
+/** What a connected app may do. Mirrors Digispot_Mcp_OAuth_Store::LEVELS. */
+export type McpAppLevel = 'read' | 'suggest' | 'write';
+
+/** Change what a connected app (sign-in or API token) may do. Owner only. */
+export const setMcpAppLevel = (grantId: string, level: McpAppLevel) =>
+  request<{ level: McpAppLevel }>(`/mcp/apps/${grantId}/level`, { method: 'POST', body: JSON.stringify({ level }) });
 
 export interface McpAgentAccountRow {
   user_id: number;
@@ -110,6 +121,12 @@ export interface McpAgent {
   /** How the agent signed in: application password or one-URL sign-in (OAuth); '' when unknown. */
   kind?: 'app_password' | 'oauth' | '';
   paused: boolean;
+  /** Set when "hold new networks" paused it: the network it called from and when (Unix seconds). */
+  held?: { net: string; ip: string; at: number } | null;
+  /** `ip` is a masked network address (IP masking is on). */
+  ip_masked?: boolean;
+  /** What an application password may do; null for sign-ins (their level is on the app row). */
+  level?: McpAppLevel | null;
   /** Writes used in the current hour / day (rate limits). */
   writes: { hour: number; day: number; lookups?: number };
   user_id: number;
@@ -202,7 +219,7 @@ export interface McpApiTokenResult {
 /** Create an API token for apps that cannot open a browser (OpenAI API, n8n, scripts). */
 export const createMcpApiToken = (params: {
   name: string;
-  access: 'read' | 'write';
+  access: McpAppLevel;
   lifetime: number;
   /** SEO auditor (default) or Full access (redirects + Digispot settings). */
   account_access?: McpAgentAccess;
@@ -210,8 +227,14 @@ export const createMcpApiToken = (params: {
 
 /** Mirrors Digispot_Agent_Guard::settings(). */
 export interface McpGuardSettings {
-  /** Queue every agent change for approval (high-impact ones always are). */
-  approval: boolean;
+  /** What a connection without its own level may do; preselected on sign-in and API-token forms. */
+  default_level: McpAppLevel;
+  /** Application password uuid => its level. */
+  levels: Record<string, McpAppLevel>;
+  /** Pause a credential the first time it calls a tool from a network it never used. */
+  hold_new_network: boolean;
+  /** Agent key => the network that held it. */
+  held: Record<string, { net: string; ip: string; at: number }>;
   hourly_limit: number;
   daily_limit: number;
   /** Digispot Cloud lookups (keyword demand, Web Vitals) per agent per day; 0 = no limit. */
@@ -275,7 +298,7 @@ export interface McpApproval {
   agent_name: string;
   user: string;
   ability: string;
-  reason: 'high_impact' | 'approval';
+  reason: 'high_impact' | 'suggest' | 'approval';
   args: Record<string, unknown> | null;
   preview: {
     results?: McpFixResult[];
@@ -296,6 +319,8 @@ export const getMcpGuard = () => request<McpGuard>('/mcp/guard');
 export const updateMcpGuard = (patch: Partial<Omit<McpGuardSettings, 'paused'>>) =>
   request<McpGuard>('/mcp/guard', { method: 'POST', body: JSON.stringify(patch) });
 
+export const setMcpAgentLevel = (uuid: string, level: McpAppLevel) =>
+  request<{ level: McpAppLevel }>(`/mcp/agents/${encodeURIComponent(uuid)}/level`, { method: 'POST', body: JSON.stringify({ level }) });
 export const pauseMcpAgent = (key: string, paused: boolean) =>
   request<{ paused: boolean }>(`/mcp/agents/${encodeURIComponent(key)}/pause`, { method: 'POST', body: JSON.stringify({ paused }) });
 

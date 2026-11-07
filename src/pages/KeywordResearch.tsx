@@ -1,5 +1,6 @@
-import { Fragment, useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { viewTabClass, viewTabListClass } from '../components/ui/tabs'
+import { SearchAiSteps } from '../components/keywords/SearchAiSteps'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   KeyRound,
@@ -12,12 +13,14 @@ import {
   Info,
   RefreshCw,
   Database,
+  Plus,
 } from 'lucide-react'
 import { PageHeader } from '../components/ui/page-header'
 import { Card, CardContent } from '../components/ui/card'
 import { Button } from '../components/ui/button'
 import { Skeleton } from '../components/ui/skeleton'
 import AppNotice from '../components/ui/app-notice'
+import { RankingsNudge } from '../components/pro/TrackInRankings'
 import { AppSelect } from '../components/ui/app-select'
 import {
   getKeywordMarkets,
@@ -37,8 +40,13 @@ import {
   type MarketSource,
 } from '../api/keywordPulseApi'
 import SiteKeywordsView from '../components/keywords/SiteKeywordsView'
+import PotentialKeywordsView, { usePotentialKeywords, type PotentialSource } from '../components/keywords/PotentialKeywordsView'
 import CloudResearchView from '../components/keywords/CloudResearchView'
 import TrackedKeywordsView from '../components/keywords/TrackedKeywordsView'
+import KeywordsOverview from '../components/keywords/KeywordsOverview'
+import { STANDINGS } from '../lib/keyword-standing'
+import { getSearchAiSummary, type SearchAiSummary } from '../api/searchAiApi'
+import type { KeywordLane, KeywordStanding } from '../api/trackedKeywordsApi'
 import { TermsTable } from '../components/content/TermsTable'
 import { CrownIcon } from '../components/ui/premium-mark'
 import { __, _x, sprintf } from '@wordpress/i18n';
@@ -67,85 +75,116 @@ function pushRecent(keyword: string): string[] {
   return next
 }
 
-const VIEW_KEY = 'digispot_kp_view'
+/** Spider's Keywords tabs; `discover` is the premium research view the header's Discover opens. */
+type KeywordTab = 'overview' | 'saved' | 'potential' | 'check' | 'discover'
+const TABS: readonly KeywordTab[] = ['overview', 'saved', 'potential', 'check', 'discover']
 
-type KeywordView = 'site' | 'tracked' | 'pages' | 'research' | 'cloud'
+function isTab(v: string | null): v is KeywordTab {
+  return (TABS as readonly string[]).includes(v ?? '')
+}
 
-/**
- * Your own site first (phrases, page demand, tracked keywords), then research tools.
- * `cost` and `hint` make up the line under the tabs, so each view says what it is,
- * where its numbers come from and what it costs; only the premium tab carries a mark.
- */
-const VIEWS: Array<{ id: KeywordView; label: string; cost: string; hint: string; group: 'site' | 'research' }> = [
-  { id: 'site', group: 'site', label: __('Phrases you use', 'digispot-ai'), cost: __('Free', 'digispot-ai'), hint: __('The phrases your pages repeat most, read by the SEO audit. Overlap: several pages lead with the same phrase and may compete for one search.', 'digispot-ai') },
-  { id: 'pages', group: 'site', label: __('Page demand', 'digispot-ai'), cost: __('Free with a Digispot account', 'digispot-ai'), hint: __('Estimated monthly searches and cost per click for the main phrase of each page (Keyword Pulse).', 'digispot-ai') },
-  { id: 'tracked', group: 'site', label: __('Tracked keywords', 'digispot-ai'), cost: __('Free', 'digispot-ai'), hint: __('Keywords you pick, with your average Google position, clicks and impressions from your own Search Console. Not a live rank check: numbers follow Search Console, a few days behind.', 'digispot-ai') },
-  { id: 'research', group: 'research', label: __('Quick lookup', 'digispot-ai'), cost: __('Free with a Digispot account', 'digispot-ai'), hint: __('Monthly search and cost-per-click estimates for any keyword (Keyword Pulse).', 'digispot-ai') },
-  { id: 'cloud', group: 'research', label: __('Keyword research', 'digispot-ai'), cost: __('Premium · uses data credits', 'digispot-ai'), hint: __('Exact monthly searches, keyword difficulty, CPC range, 12-month trend and related keywords from Digispot AI.', 'digispot-ai') },
-]
+function isSource(v: string | null): v is PotentialSource {
+  return v === 'gsc' || v === 'rivals' || v === 'phrases' || v === 'pages'
+}
 
-function isView(v: string | null): v is KeywordView {
-  return v === 'site' || v === 'tracked' || v === 'pages' || v === 'research' || v === 'cloud'
+/** 1.0.1–1.0.2 `?view=` links (Content → Keywords) → today's tab and Potential source. */
+const LEGACY_VIEW: Record<string, { tab: KeywordTab; source?: PotentialSource }> = {
+  overview: { tab: 'overview' },
+  tracked: { tab: 'saved' },
+  site: { tab: 'potential', source: 'phrases' },
+  pages: { tab: 'potential', source: 'pages' },
+  research: { tab: 'check' },
+  cloud: { tab: 'discover' },
+}
+
+/** What each tab costs, where it matters: the free lookup and the premium research. */
+const COST_LINE: Partial<Record<KeywordTab, { cost: string; hint: string; premium?: boolean }>> = {
+  check: { cost: __('Free with a Digispot account', 'digispot-ai'), hint: __('Monthly search and cost-per-click estimates for any keyword (Keyword Pulse).', 'digispot-ai') },
+  discover: { cost: __('Premium · uses data credits', 'digispot-ai'), hint: __('Discover finds related keywords with exact data: monthly searches, keyword difficulty, CPC range and a 12-month trend.', 'digispot-ai'), premium: true },
 }
 
 const MARKET_SOURCE_LABEL: Record<MarketSource, string> = {
-  override: 'your choice',
-  schema: 'your Local SEO country',
-  lang: 'the site language',
-  tld: 'your domain',
-  phone: 'your business phone',
+  override: __('your choice', 'digispot-ai'),
+  schema: __('your Local SEO country', 'digispot-ai'),
+  lang: __('the site language', 'digispot-ai'),
+  tld: __('your domain', 'digispot-ai'),
+  phone: __('your business phone', 'digispot-ai'),
   title: __('your site title', 'digispot-ai'),
-  default: 'a default',
+  default: __('a default', 'digispot-ai'),
 }
 
 const MARKET_NAMES: Record<string, string> = {
   US: __('United States', 'digispot-ai'),
   GB: __('United Kingdom', 'digispot-ai'),
-  AU: 'Australia',
-  CA: 'Canada',
-  IN: 'India',
-  IE: 'Ireland',
+  AU: __('Australia', 'digispot-ai'),
+  CA: __('Canada', 'digispot-ai'),
+  IN: __('India', 'digispot-ai'),
+  IE: __('Ireland', 'digispot-ai'),
   NZ: __('New Zealand', 'digispot-ai'),
-  SG: 'Singapore',
-  DE: 'Germany',
+  SG: __('Singapore', 'digispot-ai'),
+  DE: __('Germany', 'digispot-ai'),
 }
 
 /**
- * Content → Keywords. Two views:
- *  - Page demand: each audited page's main searched phrase (searches/mo, CPC in USD)
- *    and a keyword map that flags pages competing for the same search;
- *  - Research: volume, CPC, competition, the topic cluster and related keywords for
- *    any keyword — the step other SEO plugins send you to a paid tool for.
+ * Search & AI → Keywords, laid out like the Spider desktop app: Overview · Your keywords ·
+ * Potential · Check a keyword, with Discover (premium research) and Add keywords in the header.
+ * The tab lives in `?tab=`; the default is decided once: Your keywords when any are saved,
+ * else Overview.
  */
 export default function KeywordResearch() {
   const [connected, setConnected] = useState<boolean | null>(null)
   const [markets, setMarkets] = useState<KeywordMarket[]>([])
   const [market, setMarket] = useState('US')
   const [marketInfo, setMarketInfo] = useState<KeywordMarketsResponse | null>(null)
-  const [searchParams] = useSearchParams()
-  const [view, setView] = useState<KeywordView>(() => {
-    const asked = searchParams.get('view')
-    if (isView(asked)) return asked
-    try {
-      const saved = window.localStorage.getItem(VIEW_KEY)
-      return isView(saved) ? saved : 'site'
-    } catch {
-      return 'site'
+  const [searchParams, setSearchParams] = useSearchParams()
+  const [summary, setSummary] = useState<SearchAiSummary | null>(null)
+  const [summaryFailed, setSummaryFailed] = useState(false)
+  const [refreshKey, setRefreshKey] = useState(0)
+  const [addSignal, setAddSignal] = useState(0)
+  const potential = usePotentialKeywords()
+  const defaultTab = useRef<KeywordTab | null>(null)
+
+  // An old ?view= link becomes ?tab= (and the Potential source) once, keeping ?standing=.
+  useEffect(() => {
+    const legacy = LEGACY_VIEW[searchParams.get('view') ?? '']
+    if (!legacy && !searchParams.has('view')) return
+    const next = new URLSearchParams(searchParams)
+    next.delete('view')
+    if (legacy) {
+      next.set('tab', legacy.tab)
+      if (legacy.source) next.set('source', legacy.source)
     }
-  })
-  // Keyword carried from Quick lookup's "Get exact data" into the paid tab (shown from stored results only).
+    setSearchParams(next, { replace: true })
+  }, [searchParams, setSearchParams])
+
+  useEffect(() => {
+    let alive = true
+    getSearchAiSummary()
+      .then((s) => alive && setSummary(s))
+      .catch(() => alive && setSummaryFailed(true))
+    return () => {
+      alive = false
+    }
+  }, [refreshKey])
+
+  if (defaultTab.current === null && (summary || summaryFailed)) defaultTab.current = (summary?.keywords ?? 0) > 0 ? 'saved' : 'overview'
+  const tabParam = searchParams.get('tab')
+  const legacyTab = LEGACY_VIEW[searchParams.get('view') ?? '']?.tab
+  const tab: KeywordTab | null = isTab(tabParam) ? tabParam : legacyTab ?? defaultTab.current
+  const sourceParam = searchParams.get('source')
+  const source: PotentialSource = isSource(sourceParam) ? sourceParam : 'gsc'
+  const standingParam = searchParams.get('standing')
+  const standing = (STANDINGS as string[]).includes(standingParam ?? '') ? (standingParam as KeywordStanding) : null
+  const laneParam = searchParams.get('lane')
+  const lane: KeywordLane | null = laneParam === 'rivals' || laneParam === 'starter' ? laneParam : null
+
+  // Keyword carried from Check a keyword's "Get exact data" into Discover (shown from stored results only).
   const [cloudKeyword, setCloudKeyword] = useState<string | undefined>(undefined)
   const [query, setQuery] = useState('')
   const [recent, setRecent] = useState<string[]>(() => readRecent())
   const [loading, setLoading] = useState(false)
   const [result, setResult] = useState<KeywordLookupResponse | null>(null)
   const [copied, setCopied] = useState<string | null>(null)
-
-  // A link to ?view=… while already on this screen (e.g. a "Tracked" marker) switches the view.
-  useEffect(() => {
-    const asked = searchParams.get('view')
-    if (isView(asked)) setView(asked)
-  }, [searchParams])
 
   useEffect(() => {
     getKeywordMarkets()
@@ -184,14 +223,13 @@ export default function KeywordResearch() {
     if (result?.ok && result.data) run(result.data.keyword, mk)
   }
 
-  const switchView = (v: KeywordView) => {
-    setView(v)
-    try {
-      window.localStorage.setItem(VIEW_KEY, v)
-    } catch {
-      /* private mode */
-    }
-  }
+  /** Switch tab; a tab click drops a ?standing / ?source carried in from a link. */
+  const go = (next: KeywordTab, extra: Record<string, string> = {}) => setSearchParams({ tab: next, ...extra })
+
+  const setStanding = (s: KeywordStanding | null) => go('saved', s ? { standing: s } : {})
+  const setLane = (l: KeywordLane | null) => go('saved', l ? { lane: l } : {})
+
+  const changed = () => setRefreshKey((k) => k + 1)
 
   const copy = async (text: string) => {
     try {
@@ -203,78 +241,116 @@ export default function KeywordResearch() {
     }
   }
 
-  const activeView = VIEWS.find((v) => v.id === view)
   const coverage = useMemo(() => markets.find((m) => m.market === market), [markets, market])
+  const needsMarket = tab === 'check' || tab === 'discover' || (tab === 'potential' && source === 'pages')
+  const cost = tab ? COST_LINE[tab] : undefined
+  const savedCount = summary ? summary.keywords : summaryFailed ? undefined : null
+  const tabs: Array<{ id: KeywordTab; label: string; count?: number | null }> = [
+    { id: 'overview', label: __('Overview', 'digispot-ai') },
+    { id: 'saved', label: __('Your keywords', 'digispot-ai'), count: savedCount },
+    { id: 'potential', label: __('Potential', 'digispot-ai'), count: potential.loading ? null : potential.gscConnected ? potential.rows.length : undefined },
+    { id: 'check', label: __('Check a keyword', 'digispot-ai') },
+  ]
+  const showSteps = !!(window.digispotAiData?.proTeasers || window.digispotAiData?.addons?.['digispot-ai-pro'])
 
   return (
     <div className="space-y-4">
       <PageHeader
         title={__('Keywords', 'digispot-ai')}
-        description={__('The phrases your pages use and the keywords you track, free. Keyword Pulse: free search estimates with a Digispot account. Keyword research: premium, more accurate, up-to-date data.', 'digispot-ai')}
+        description={__('How many people search each keyword, where you rank, and whether AI mentions you.', 'digispot-ai')}
         icon={<KeyRound size={16} />}
-      />
-
-      <>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className={viewTabListClass} role="tablist">
-              {VIEWS.map((v, i) => (
-                <Fragment key={v.id}>
-                  {i > 0 && v.group !== VIEWS[i - 1].group && <span className="mx-1 my-1 w-px shrink-0 self-stretch bg-gray-300" aria-hidden />}
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={view === v.id}
-                    onClick={() => switchView(v.id)}
-                    title={`${v.cost} · ${v.hint}`}
-                    className={viewTabClass(view === v.id)}
-                  >
-                    {v.id === 'cloud' && <CrownIcon size={12} />}
-                    {v.label}
-                  </button>
-                </Fragment>
-              ))}
-            </div>
-            {view !== 'site' && view !== 'tracked' && connected !== false && (
-              <MarketPicker
-                market={market}
-                markets={markets}
-                info={marketInfo}
-                onChange={changeMarket}
-              />
-            )}
+        actions={
+          <div className="flex items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant={tab === 'discover' ? 'default' : 'outline'}
+              onClick={() => go('discover')}
+              title={__('Premium · uses data credits. Discover finds related keywords with exact data.', 'digispot-ai')}
+            >
+              <CrownIcon size={12} />
+              {__('Discover', 'digispot-ai')}
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                go('saved')
+                setAddSignal((n) => n + 1)
+              }}
+            >
+              <Plus size={14} />
+              {__('Add keywords', 'digispot-ai')}
+            </Button>
           </div>
-          {activeView && (
-            <p className="-mt-2 text-xs text-gray-600">
-              <span className={`font-semibold ${activeView.id === 'cloud' ? 'text-amber-800' : 'text-emerald-700'}`}>{activeView.cost}</span>
-              {' · '}
-              {activeView.hint}
-            </p>
-          )}
+        }
+      />
+      {showSteps && <SearchAiSteps current="keywords" refreshKey={refreshKey} />}
 
-          {view !== 'site' && view !== 'tracked' && connected !== false && marketInfo?.unsupported && marketInfo.guessed && (
-            <AppNotice
-              variant="info"
-              title={__('Your country is not covered yet', 'digispot-ai')}
-              message={sprintf(_x('Search demand covers %1$s. This site points at %2$s; pick one of these markets if you also target it.', '%1$s: list of supported markets, %2$s: this site\'s market', 'digispot-ai'), Object.values(MARKET_NAMES).filter((n) => n !== 'Germany').join(', '), marketInfo.unsupported)}
-            />
-          )}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className={viewTabListClass} role="tablist" aria-label={__('Keyword views', 'digispot-ai')}>
+          {tabs.map((t) => (
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)} className={viewTabClass(tab === t.id)}>
+              {t.label}
+              {t.count === null ? (
+                <Skeleton className="h-4 w-6 rounded-full" />
+              ) : t.count !== undefined ? (
+                <span className="rounded-full bg-gray-200/70 px-1.5 py-px text-2xs font-semibold tabular-nums text-gray-600">{t.count.toLocaleString()}</span>
+              ) : null}
+            </button>
+          ))}
+        </div>
+        {needsMarket && connected !== false && <MarketPicker market={market} markets={markets} info={marketInfo} onChange={changeMarket} />}
+      </div>
+      {cost && (
+        <p className="-mt-2 text-xs text-gray-600">
+          <span className={`font-semibold ${cost.premium ? 'text-amber-800' : 'text-emerald-700'}`}>{cost.cost}</span>
+          {' · '}
+          {cost.hint}
+        </p>
+      )}
 
-          {view === 'site' ? (
-            <Card>
-              <CardContent className="p-4">
-                <TermsTable full />
-              </CardContent>
-            </Card>
-          ) : view === 'tracked' ? (
-            <TrackedKeywordsView />
-          ) : connected === false ? (
-            <ConnectTeaser premium={view === 'cloud'} onSwitch={switchView} />
-          ) : view === 'pages' ? (
-            <SiteKeywordsView marketLabel={MARKET_NAMES[market] ?? market} quota={marketInfo?.quota} />
-          ) : view === 'cloud' ? (
-            <CloudResearchView market={market} marketLabel={MARKET_NAMES[market] ?? market} initialKeyword={cloudKeyword} />
-          ) : (
-          <>
+      {needsMarket && connected !== false && marketInfo?.unsupported && marketInfo.guessed && (
+        <AppNotice
+          variant="info"
+          title={__('Your country is not covered yet', 'digispot-ai')}
+          message={sprintf(_x('Search demand covers %1$s. This site points at %2$s; pick one of these markets if you also target it.', '%1$s: list of supported markets, %2$s: this site\'s market', 'digispot-ai'), Object.values(MARKET_NAMES).filter((n) => n !== 'Germany').join(', '), marketInfo.unsupported)}
+        />
+      )}
+
+      {tab === null ? (
+        <Skeleton className="h-40 w-full" />
+      ) : tab === 'overview' ? (
+        <KeywordsOverview onOpen={(s) => setStanding(s ?? null)} />
+      ) : tab === 'saved' ? (
+        <>
+          {summary && (summary.tracked ?? 0) === 0 && <RankingsNudge saved={summary.keywords} />}
+          <TrackedKeywordsView standing={standing} onStanding={setStanding} lane={lane} onLane={setLane} addSignal={addSignal} onChanged={changed} />
+        </>
+      ) : tab === 'potential' ? (
+        <PotentialKeywordsView
+          state={potential}
+          source={source}
+          onSource={(s) => go('potential', s === 'gsc' ? {} : { source: s })}
+          onSaved={changed}
+          onViewSaved={() => go('saved')}
+          renderSource={(s) =>
+            s === 'phrases' ? (
+              <TermsTable full />
+            ) : connected === false ? (
+              <ConnectTeaser onSwitch={(t) => go(t)} />
+            ) : (
+              <SiteKeywordsView marketLabel={MARKET_NAMES[market] ?? market} quota={marketInfo?.quota} />
+            )
+          }
+        />
+      ) : connected === false ? (
+        <ConnectTeaser premium={tab === 'discover'} onSwitch={(t) => go(t)} />
+      ) : tab === 'discover' ? (
+        <CloudResearchView market={market} marketLabel={MARKET_NAMES[market] ?? market} initialKeyword={cloudKeyword} />
+      ) : (
+        <>
           <Card>
             <CardContent className="p-4 space-y-3">
               <form
@@ -355,7 +431,7 @@ export default function KeywordResearch() {
               copied={copied}
               onExact={(k) => {
                 setCloudKeyword(k)
-                switchView('cloud')
+                go('discover')
               }}
             />
           )}
@@ -366,9 +442,8 @@ export default function KeywordResearch() {
               {__('Volumes are monthly estimates from a snapshot dataset (under 100/mo shown as “<100”); CPC is in USD. Each new keyword uses one of your account\'s daily lookups; answers are kept on this site for a month.', 'digispot-ai')}
             </p>
           )}
-          </>
-          )}
-      </>
+        </>
+      )}
     </div>
   )
 }
@@ -410,11 +485,11 @@ function MarketPicker({
 }
 
 /**
- * Signed-out pitch. The free tabs (Page demand, Quick lookup) sell Keyword Pulse
- * estimates; the Keyword research tab sells the premium, exact data and carries
- * the crown, so the two never read as the same product. Same layout either way.
+ * Signed-out pitch. The free views (Page demand, Check a keyword) sell Keyword Pulse
+ * estimates; Discover sells the premium, exact data and carries the crown, so the two
+ * never read as the same product. Same layout either way.
  */
-function ConnectTeaser({ premium = false, onSwitch }: { premium?: boolean; onSwitch: (v: KeywordView) => void }) {
+function ConnectTeaser({ premium = false, onSwitch }: { premium?: boolean; onSwitch: (t: KeywordTab) => void }) {
   const preview: Array<[string, string]> = premium
     ? [
         [__('Searches · exact', 'digispot-ai'), '9,900/mo'],
@@ -447,7 +522,7 @@ function ConnectTeaser({ premium = false, onSwitch }: { premium?: boolean; onSwi
             </h3>
             <p className="text-sm text-gray-600">
               {premium
-                ? __('More accurate than the free Quick lookup: the latest monthly searches, keyword difficulty, CPC range, a 12-month trend, SERP features, search intent and related keywords from Digispot AI. Each result is saved on this site for 30 days, so opening it again costs nothing.', 'digispot-ai')
+                ? __('More accurate than the free Check a keyword: the latest monthly searches, keyword difficulty, CPC range, a 12-month trend, SERP features, search intent and related keywords from Digispot AI. Each result is saved on this site for 30 days, so opening it again costs nothing.', 'digispot-ai')
                 : __('Free monthly search and cost-per-click estimates (Keyword Pulse) for every page and any keyword. No credits, no separate tool: connect once and they show up here, on each page\'s audit, in the Pages list, under every focus keyword field and next to your Search Console queries.', 'digispot-ai')}
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
@@ -459,12 +534,12 @@ function ConnectTeaser({ premium = false, onSwitch }: { premium?: boolean; onSwi
               </Link>
               <button
                 type="button"
-                onClick={() => onSwitch(premium ? 'research' : 'cloud')}
+                onClick={() => onSwitch(premium ? 'check' : 'discover')}
                 className="inline-flex items-center gap-1 text-xs font-semibold text-brand-600 hover:text-brand-800 hover:underline"
               >
-                {premium ? __('Or start with free estimates in Quick lookup', 'digispot-ai') : (
+                {premium ? __('Or start with free estimates in Check a keyword', 'digispot-ai') : (
                   <>
-                    <CrownIcon size={12} /> {__('Need exact data and difficulty? See Keyword research', 'digispot-ai')}
+                    <CrownIcon size={12} /> {__('Need exact data and difficulty? Try Discover', 'digispot-ai')}
                   </>
                 )}
               </button>
@@ -639,7 +714,7 @@ function ResultView({
                 <thead className="bg-gray-50 border-b border-gray-200 text-xs text-gray-600">
                   <tr>
                     <th className="text-left px-4 py-2 font-semibold">{__('Keyword', 'digispot-ai')}</th>
-                    <th className="text-right px-3 py-2 font-semibold">Searches/mo</th>
+                    <th className="text-right px-3 py-2 font-semibold">{__('Searches/mo', 'digispot-ai')}</th>
                     <th className="text-right px-3 py-2 font-semibold">{__('CPC', 'digispot-ai')}</th>
                     <th className="text-left px-3 py-2 font-semibold">{__('Competition', 'digispot-ai')}</th>
                     <th className="text-left px-3 py-2 font-semibold">{__('Relation', 'digispot-ai')}</th>

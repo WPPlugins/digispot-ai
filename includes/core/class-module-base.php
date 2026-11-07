@@ -35,4 +35,18 @@ abstract class Digispot_Module_Base implements Digispot_Module {
     public function dependencies(): array {
         return array();
     }
+
+    /**
+     * Slug of the add-on that provides this module ('' = built into this plugin).
+     * Pro modules return Digispot_Addons::PRO_SLUG; the Modules screen shows them locked
+     * with "Get Pro" until that add-on is registered.
+     */
+    public function addon(): string {
+        return '';
+    }
+
+    /** App path where this module is configured ('' = Settings → Modules only). */
+    public function path(): string {
+        return '';
+    }
 }

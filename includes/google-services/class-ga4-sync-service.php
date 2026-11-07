@@ -351,6 +351,140 @@ class Digispot_GA4_Sync_Service {
     }
 
     /**
+     * Sync the channel and city grain into digispot_ga4_dims_daily.
+     *
+     * Two reports: date x sessionDefaultChannelGroup, and date x city x
+     * countryId (top 10,000 rows by sessions). Same metrics as sync_daily so
+     * shares and rates agree with the page grain. A failure here is logged
+     * and returned; callers treat it as a warning, never a failed sync.
+     *
+     * @param int $days
+     * @return array|WP_Error
+     */
+    public function sync_dims_daily($days = 90) {
+        global $wpdb;
+
+        $access_token = $this->oauth->get_access_token('analytics');
+        if (is_wp_error($access_token)) {
+            return $access_token;
+        }
+        if (!$this->property_id) {
+            return new WP_Error('no_property', __( 'No GA4 property selected', 'digispot-ai' ));
+        }
+
+        $range   = [[
+            'startDate' => max(1, (int) $days) . 'daysAgo',
+            'endDate'   => 'yesterday',
+        ]];
+        $metrics = [
+            ['name' => 'sessions'],
+            ['name' => 'conversions'],
+            ['name' => 'engagedSessions'],
+        ];
+        $reports = [
+            'channel' => [
+                'dateRanges' => $range,
+                'dimensions' => [['name' => 'date'], ['name' => 'sessionDefaultChannelGroup']],
+                'metrics'    => $metrics,
+                'limit'      => 10000,
+            ],
+            'city' => [
+                'dateRanges' => $range,
+                'dimensions' => [['name' => 'date'], ['name' => 'city'], ['name' => 'countryId']],
+                'metrics'    => $metrics,
+                'orderBys'   => [['metric' => ['metricName' => 'sessions'], 'desc' => true]],
+                'limit'      => 10000,
+            ],
+        ];
+
+        $table = $wpdb->prefix . 'digispot_ga4_dims_daily';
+        $now   = current_time('mysql');
+        $saved = 0;
+        $error = null;
+
+        $flush = function (array &$values) use ($wpdb, $table, &$saved) {
+            if (!$values) {
+                return;
+            }
+            // One multi-row upsert per ~500 rows instead of a query per row.
+            $sql = "INSERT INTO {$table}
+                        (metric_date, dim, dim_value, country, sessions, engaged_sessions, conversions, synced_at)
+                    VALUES " . implode(',', $values) . "
+                    ON DUPLICATE KEY UPDATE
+                        sessions = VALUES(sessions),
+                        engaged_sessions = VALUES(engaged_sessions),
+                        conversions = VALUES(conversions),
+                        synced_at = VALUES(synced_at)";
+            if (false !== $wpdb->query($sql)) { // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared -- every value tuple is built with $wpdb->prepare().
+                $saved += count($values);
+            }
+            $values = array();
+        };
+
+        foreach ($reports as $dim => $body) {
+            $data = Digispot_Google_API_Client::ga4_run_report($this->property_id, $body, $access_token, 60);
+            if (is_wp_error($data)) {
+                Digispot_Logger::error('GA4 dims: API request failed', ['dim' => $dim, 'error' => $data->get_error_message()]);
+                $error = $data;
+                continue;
+            }
+            $values = array();
+            foreach (($data['rows'] ?? []) as $row) {
+                $dims = array_column($row['dimensionValues'] ?? [], 'value');
+                $mets = array_column($row['metricValues'] ?? [], 'value');
+                if (count($dims) < 2 || count($mets) < 3) {
+                    continue;
+                }
+                $date        = (string) $dims[0];
+                $metric_date = preg_match('/^\d{8}$/', $date)
+                    ? substr($date, 0, 4) . '-' . substr($date, 4, 2) . '-' . substr($date, 6, 2)
+                    : $date;
+                $value = trim((string) $dims[1]);
+                if ('' === $value || '(not set)' === $value) {
+                    continue;
+                }
+                $country  = 'city' === $dim ? strtoupper(substr((string) ($dims[2] ?? ''), 0, 3)) : '';
+                $values[] = $wpdb->prepare(
+                    '(%s, %s, %s, %s, %d, %d, %d, %s)',
+                    $metric_date,
+                    $dim,
+                    mb_substr($value, 0, 100),
+                    $country,
+                    (int) $mets[0],
+                    (int) $mets[2],
+                    (int) $mets[1],
+                    $now
+                );
+                if (count($values) >= 500) {
+                    $flush($values);
+                }
+            }
+            $flush($values);
+        }
+
+        // Retention: long enough for a year of Overview trends.
+        Digispot_Database_Helper::safe_query(
+            "DELETE FROM %i WHERE metric_date < DATE_SUB(CURDATE(), INTERVAL 400 DAY)",
+            $table
+        );
+
+        if ($error && 0 === $saved) {
+            return $error;
+        }
+
+        Digispot_Logger::info('GA4 dims: upserted rows', ['rows' => $saved, 'days' => (int) $days]);
+        if (function_exists('digispot_overview_flush_cache')) {
+            digispot_overview_flush_cache();
+        }
+        return array(
+            'status'     => 'success',
+            'rows_saved' => $saved,
+            'days'       => (int) $days,
+            'timestamp'  => $now,
+        );
+    }
+
+    /**
      * ============================================
      * REAL API EXAMPLE 2: Fetch 7-DAY Window
      * ============================================
@@ -1323,6 +1457,14 @@ class Digispot_GA4_Sync_Service {
             return $daily;
         }
         $steps['daily'] = $daily;
+
+        // Channel and city grain for the Overview. Never fails the sync.
+        $dims = $this->sync_dims_daily($backfill_days);
+        if (is_wp_error($dims)) {
+            Digispot_Logger::error('GA4 Sync WARN: dims step failed; continuing', ['error' => $dims->get_error_message()]);
+        } else {
+            $steps['dims'] = $dims;
+        }
 
         // Traffic-channel breakdown still needs its own call: the channel
         // dimension isn't part of the daily grain (it would multiply rows for

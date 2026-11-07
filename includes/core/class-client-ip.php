@@ -72,6 +72,47 @@ final class Digispot_Client_Ip {
 	}
 
 	/**
+	 * The visitor's IP for the crawl log and the IP block list.
+	 *
+	 * Proxies named in AI Agent → Guardrails (or the Cloudflare preset) always
+	 * count: only their forwarded headers are believed. With none named, the
+	 * crawl log's "behind a proxy" option reads CF-Connecting-IP from a real
+	 * Cloudflare edge, else the last X-Forwarded-For hop, and that hop only when
+	 * the connection comes from a private or loopback address (a proxy on the
+	 * host's own network). A public peer is the client itself, so a fake
+	 * "Googlebot" hitting the server directly with a Google IP in the header
+	 * keeps its own address.
+	 *
+	 * @param array $server $_SERVER (injectable for tests).
+	 */
+	public static function visitor( ?array $server = null ): string {
+		$server = null === $server ? $_SERVER : $server; // phpcs:ignore WordPress.Security.ValidatedSanitizedInput.InputNotSanitized -- each value is validated below.
+		$guard  = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings() : array();
+		if ( ! empty( $guard['cloudflare'] ) || ! empty( $guard['trusted_proxies'] ) ) {
+			return self::resolve( (array) ( $guard['trusted_proxies'] ?? array() ), ! empty( $guard['cloudflare'] ), $server );
+		}
+		$remote = self::valid( $server['REMOTE_ADDR'] ?? '' );
+		if ( '' === $remote || ! get_option( 'digispot_crawl_trust_proxy', false ) ) {
+			return $remote;
+		}
+		$cf = self::resolve( array(), true, $server );
+		if ( '' !== $cf && $cf !== $remote ) {
+			return $cf;
+		}
+		if ( self::is_public( $remote ) ) {
+			return $remote;
+		}
+		$parts = explode( ',', (string) ( $server['HTTP_X_FORWARDED_FOR'] ?? '' ) );
+		$last  = self::valid( end( $parts ) );
+		return '' !== $last ? $last : $remote;
+	}
+
+	/** Not private, loopback or reserved space. */
+	public static function is_public( string $ip ): bool {
+		return false !== filter_var( $ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE );
+	}
+
+	/**
 	 * Visitor country code from Cloudflare's CF-IPCountry header, believed only
 	 * when the Cloudflare preset is on and the request really came from its edge.
 	 *

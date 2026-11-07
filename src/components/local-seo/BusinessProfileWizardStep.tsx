@@ -110,7 +110,7 @@ export const BusinessProfileWizardStep: React.FC<Props> = ({ onBack, onNext }) =
           <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
             {sprintf(_n("You already have %d business location.", "You already have %d business locations.", existing, "digispot-ai"), existing)}{" "}
-            <Link to="/content/local-seo" className="font-medium text-emerald-800 underline">{__("Review in Local SEO", "digispot-ai")}</Link>
+            <Link to="/appearance/local-seo" className="font-medium text-emerald-800 underline">{__("Review in Local SEO", "digispot-ai")}</Link>
           </span>
         </div>
       )}

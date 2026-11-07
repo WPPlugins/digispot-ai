@@ -147,7 +147,7 @@ final class Digispot_Link_Health {
 		) {$charset};"
 		);
 		if ( self::ready( true ) ) {
-			update_option( self::DB_OPTION, self::DB_VERSION, false );
+			update_option( self::DB_OPTION, self::DB_VERSION, true ); // Read on every request: autoloaded.
 		}
 	}
 

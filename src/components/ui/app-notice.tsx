@@ -20,6 +20,8 @@ export interface AppNoticeData {
 interface AppNoticeProps extends AppNoticeData {
   onDismiss?: () => void;
   className?: string;
+  /** Extra content under the message (lists, buttons). */
+  children?: React.ReactNode;
 }
 
 const VARIANT_STYLES: Record<
@@ -59,6 +61,7 @@ export const AppNotice: React.FC<AppNoticeProps> = ({
   action,
   onDismiss,
   className,
+  children,
 }) => {
   const styles = VARIANT_STYLES[variant];
 
@@ -73,6 +76,7 @@ export const AppNotice: React.FC<AppNoticeProps> = ({
         <div className="min-w-0 flex-1">
           {title && <p className="text-sm font-semibold">{title}</p>}
           <p className={cn('text-sm', title ? 'mt-0.5 opacity-90' : '')}>{message}</p>
+          {children}
           {action && (
             <button
               type="button"

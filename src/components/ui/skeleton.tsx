@@ -105,3 +105,21 @@ export function PageDetailSkeleton() {
     </div>
   );
 }
+
+/** A screen that is still loading its code: title bar, a row of cards, a list. */
+export function RouteSkeleton() {
+  return (
+    <div className="space-y-4" aria-busy="true" aria-hidden>
+      <div className="flex items-center justify-between gap-3">
+        <Skeleton className="h-7 w-56" />
+        <Skeleton className="h-9 w-28" />
+      </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {Array.from({ length: 4 }).map((_, i) => (
+          <Skeleton key={i} className="h-20 rounded-card" />
+        ))}
+      </div>
+      <ListSkeleton rows={4} />
+    </div>
+  );
+}

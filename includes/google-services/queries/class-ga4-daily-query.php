@@ -242,6 +242,163 @@ class Digispot_GA4_Daily_Query {
         return $wpdb->get_var("SELECT MAX(metric_date) FROM {$this->table}") ?: null;
     }
 
+    /** Totals over an explicit inclusive range, plus the engaged-session count. */
+    private function totals_between($from, $to) {
+        global $wpdb;
+        $row = $wpdb->get_row(
+            $wpdb->prepare(
+                "SELECT {$this->metric_select()}, SUM(engaged_sessions) AS engaged_sessions, COUNT(DISTINCT metric_date) AS days
+                 FROM {$this->table}
+                 WHERE metric_date BETWEEN %s AND %s",
+                $from,
+                $to
+            ),
+            ARRAY_A
+        );
+        $row = $row ?: array();
+        return $this->shape($row) + array(
+            'engaged_sessions' => (int) ($row['engaged_sessions'] ?? 0),
+            'days'             => (int) ($row['days'] ?? 0),
+        );
+    }
+
+    /**
+     * Current vs the previous equal window, both ending on the newest GA4 date.
+     *
+     * @return array{cur:array,prior:array|null,through:string|null}
+     */
+    public function compare($days = 28) {
+        $end = $this->coverage_through();
+        if (!$end) {
+            return array('cur' => $this->totals_between('1970-01-01', '1970-01-01'), 'prior' => null, 'through' => null);
+        }
+        $days      = max(1, (int) $days);
+        $end_ts    = strtotime($end . ' UTC');
+        $now_since = gmdate('Y-m-d', $end_ts - ($days - 1) * DAY_IN_SECONDS);
+        $prev_from = gmdate('Y-m-d', $end_ts - (2 * $days - 1) * DAY_IN_SECONDS);
+        $prev_end  = gmdate('Y-m-d', $end_ts - $days * DAY_IN_SECONDS);
+        $prior     = $this->totals_between($prev_from, $prev_end);
+        return array(
+            'cur'     => $this->totals_between($now_since, $end),
+            'prior'   => $prior['days'] > 0 && $prior['sessions'] > 0 ? $prior : null,
+            'through' => $end,
+        );
+    }
+
+    /**
+     * Pages with the lowest engagement rate among those with real traffic.
+     *
+     * @return array<int, array{page_key:string,sessions:int,rate:float}>
+     */
+    public function least_engaged($days = 28, $min_sessions = 50, $limit = 3) {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT page_key, SUM(sessions) AS sessions,
+                        SUM(engaged_sessions) / NULLIF(SUM(sessions), 0) AS rate
+                 FROM {$this->table}
+                 WHERE metric_date >= %s
+                 GROUP BY page_key
+                 HAVING sessions >= %d
+                 ORDER BY rate ASC, sessions DESC
+                 LIMIT %d",
+                $this->since($days),
+                max(1, (int) $min_sessions),
+                max(1, (int) $limit)
+            ),
+            ARRAY_A
+        );
+        $out = array();
+        foreach ($rows ?: array() as $row) {
+            $out[] = array(
+                'page_key' => (string) $row['page_key'],
+                'sessions' => (int) $row['sessions'],
+                'rate'     => round((float) $row['rate'], 3),
+            );
+        }
+        return $out;
+    }
+
+    /** @return string Prefixed name of the channel and city grain table. */
+    private function dims_table() {
+        global $wpdb;
+        return $wpdb->prefix . 'digispot_ga4_dims_daily';
+    }
+
+    /**
+     * Sessions by default channel group for the window, biggest first.
+     *
+     * @return array<int, array{channel:string,sessions:int,conversions:int}>
+     */
+    public function channels($days = 28) {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT dim_value AS channel, SUM(sessions) AS sessions, SUM(conversions) AS conversions
+                 FROM %i
+                 WHERE dim = 'channel' AND metric_date >= %s
+                 GROUP BY dim_value
+                 ORDER BY SUM(sessions) DESC",
+                $this->dims_table(),
+                $this->since($days)
+            ),
+            ARRAY_A
+        );
+        return array_map(static function ($r) {
+            return array('channel' => (string) $r['channel'], 'sessions' => (int) $r['sessions'], 'conversions' => (int) $r['conversions']);
+        }, $rows ?: array());
+    }
+
+    /**
+     * Sessions per day per channel, oldest first.
+     *
+     * @return array<int, array{metric_date:string,channel:string,sessions:int}>
+     */
+    public function channel_series($days = 90) {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT metric_date, dim_value AS channel, SUM(sessions) AS sessions
+                 FROM %i
+                 WHERE dim = 'channel' AND metric_date >= %s
+                 GROUP BY metric_date, dim_value
+                 ORDER BY metric_date ASC",
+                $this->dims_table(),
+                $this->since($days)
+            ),
+            ARRAY_A
+        );
+        return array_map(static function ($r) {
+            return array('metric_date' => (string) $r['metric_date'], 'channel' => (string) $r['channel'], 'sessions' => (int) $r['sessions']);
+        }, $rows ?: array());
+    }
+
+    /**
+     * Top cities by sessions for the window.
+     *
+     * @return array<int, array{city:string,country:string,sessions:int}>
+     */
+    public function cities($days = 28, $limit = 5) {
+        global $wpdb;
+        $rows = $wpdb->get_results(
+            $wpdb->prepare(
+                "SELECT dim_value AS city, country, SUM(sessions) AS sessions
+                 FROM %i
+                 WHERE dim = 'city' AND metric_date >= %s
+                 GROUP BY dim_value, country
+                 ORDER BY SUM(sessions) DESC
+                 LIMIT %d",
+                $this->dims_table(),
+                $this->since($days),
+                max(1, (int) $limit)
+            ),
+            ARRAY_A
+        );
+        return array_map(static function ($r) {
+            return array('city' => (string) $r['city'], 'country' => (string) $r['country'], 'sessions' => (int) $r['sessions']);
+        }, $rows ?: array());
+    }
+
     public function last_synced_at() {
         global $wpdb;
         return $wpdb->get_var("SELECT MAX(synced_at) FROM {$this->table}") ?: null;

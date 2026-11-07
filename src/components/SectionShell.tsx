@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { NavLink, Outlet, useLocation } from 'react-router-dom';
 import { Lock } from 'lucide-react';
 import { CrownIcon } from './ui/premium-mark';
+import { RouteSkeleton } from './ui/skeleton';
 import { __ } from '@wordpress/i18n';
 import { canAccess, type AccessLevel } from '../lib/access';
 
@@ -17,7 +18,7 @@ export interface SectionTab {
   /** Absolute SPA path this tab routes to, e.g. "/technical/redirects". */
   path: string;
   /** Optional pill shown after the label. */
-  badge?: 'cloud' | 'ai' | 'soon' | 'beta' | 'premium';
+  badge?: 'cloud' | 'ai' | 'soon' | 'beta' | 'premium' | 'pro';
   /** When true this tab matches only its exact path (used for a section's index tab). */
   end?: boolean;
   /** Other paths that belong to this tab (a sub-screen reached from it), so it stays highlighted. */
@@ -35,7 +36,7 @@ interface SectionShellProps {
   tabs: SectionTab[];
 }
 
-const BADGE_STYLES: Record<Exclude<NonNullable<SectionTab['badge']>, 'premium'>, string> = {
+const BADGE_STYLES: Record<Exclude<NonNullable<SectionTab['badge']>, 'premium' | 'pro'>, string> = {
   cloud: 'bg-brand-50 text-brand-700 border border-brand-200 font-semibold shadow-3xs',
   ai: 'bg-brand-50 text-brand-700 border border-brand-200 font-semibold',
   soon: 'bg-gray-100 text-gray-500 border border-gray-200',
@@ -43,6 +44,8 @@ const BADGE_STYLES: Record<Exclude<NonNullable<SectionTab['badge']>, 'premium'>,
 };
 
 const PREMIUM_HINT = __('Premium — needs a Digispot account', 'digispot-ai');
+const PRO_HINT = __('Digispot AI Pro', 'digispot-ai');
+const CLOUD_HINT = __('Runs on the Digispot AI cloud with your account', 'digispot-ai');
 
 function TabBadge({ badge }: { badge?: SectionTab['badge'] }) {
   if (!badge) return null;
@@ -53,8 +56,16 @@ function TabBadge({ badge }: { badge?: SectionTab['badge'] }) {
       </span>
     );
   }
+  if (badge === 'pro') {
+    return (
+      <span title={PRO_HINT} aria-label={PRO_HINT} className="inline-flex">
+        <CrownIcon size={12} />
+      </span>
+    );
+  }
   return (
     <span
+      title={badge === 'cloud' ? CLOUD_HINT : undefined}
       className={`rounded px-1.5 py-0.5 text-3xs font-bold uppercase tracking-wide ${BADGE_STYLES[badge]}`}
     >
       {badge === 'soon' ? __('Soon', 'digispot-ai') : badge === 'beta' ? __('Beta', 'digispot-ai') : badge}
@@ -130,7 +141,10 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
           })}
         </nav>
       )}
-      <Outlet />
+      {/* Tab screens load on demand; the strip above stays put while one loads. */}
+      <Suspense fallback={<RouteSkeleton />}>
+        <Outlet />
+      </Suspense>
     </div>
   );
 };

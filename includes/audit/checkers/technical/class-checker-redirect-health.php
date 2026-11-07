@@ -31,6 +31,26 @@ class Digispot_Checker_Redirect_Health extends Digispot_Checker_Base {
 		return 'site';
 	}
 
+	/**
+	 * A redirect source or target as a path on this site ("/b?x=1", no trailing
+	 * slash; "/" for the home page). Other sites' URLs stay whole, so they never
+	 * match a local source.
+	 */
+	private static function path( $url ) {
+		$url   = trim( $url );
+		$parts = wp_parse_url( $url );
+		if ( ! empty( $parts['host'] ) ) {
+			$home = (string) wp_parse_url( home_url(), PHP_URL_HOST );
+			if ( preg_replace( '/^www\./i', '', strtolower( $parts['host'] ) ) !== preg_replace( '/^www\./i', '', strtolower( $home ) ) ) {
+				return untrailingslashit( $url );
+			}
+			$url = ( $parts['path'] ?? '/' ) . ( isset( $parts['query'] ) ? '?' . $parts['query'] : '' );
+		}
+		$url  = '/' . ltrim( $url, '/' );
+		$path = untrailingslashit( $url );
+		return '' === $path ? '/' : $path;
+	}
+
 	public function check( $post_id ) {
 		global $wpdb;
 		$table = $wpdb->prefix . 'digispot_redirects';
@@ -45,24 +65,36 @@ class Digispot_Checker_Redirect_Health extends Digispot_Checker_Base {
 		);
 		$rows = is_wp_error( $rows ) || ! is_array( $rows ) ? array() : $rows;
 
-		$chains = array();
-		$loops  = 0;
-		foreach ( $rows as $row ) {
-			if ( untrailingslashit( (string) $row->old_url ) === untrailingslashit( (string) $row->new_url ) ) {
-				$loops++;
-			}
-		}
-
-		// Detect a→b→c chains: b appears as BOTH a target and a source.
+		// Sources and targets compared as paths on this site: a target saved as a full
+		// URL ("https://site/b") is the same hop as a source saved as "/b".
 		$sources = array();
 		foreach ( $rows as $row ) {
-			$sources[ untrailingslashit( (string) $row->old_url ) ] = untrailingslashit( (string) $row->new_url );
+			$sources[ self::path( (string) $row->old_url ) ] = self::path( (string) $row->new_url );
 		}
+
+		// Follow each redirect to its end: back to a page already on the way = loop
+		// (a→a, a→b→a… counted once per loop); two or more hops = chain.
+		$chains    = array();
+		$loop_keys = array();
 		foreach ( $sources as $from => $to ) {
-			if ( isset( $sources[ $to ] ) && $to !== $from ) {
-				$chains[] = array( 'from' => $from, 'via' => $to, 'to' => $sources[ $to ] );
+			$seen = array( $from );
+			$cur  = $to;
+			while ( isset( $sources[ $cur ] ) && count( $seen ) <= 10 ) {
+				if ( in_array( $cur, $seen, true ) ) {
+					break;
+				}
+				$seen[] = $cur;
+				$cur    = $sources[ $cur ];
+			}
+			if ( in_array( $cur, $seen, true ) ) {
+				$cycle = array_slice( $seen, (int) array_search( $cur, $seen, true ) );
+				sort( $cycle );
+				$loop_keys[ implode( '|', $cycle ) ] = true;
+			} elseif ( count( $seen ) >= 2 ) {
+				$chains[] = array( 'from' => $from, 'via' => $seen[1], 'to' => $cur );
 			}
 		}
+		$loops = count( $loop_keys );
 
 		$table_404 = $wpdb->prefix . 'digispot_404_log';
 		$worst_404 = array();

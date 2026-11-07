@@ -65,6 +65,42 @@ class Digispot_Mcp_Access {
 	/** @var array<string,string> Ability name => capability ('seo' = Digispot SEO role check). */
 	private static $caps = array();
 
+	/**
+	 * Ability-name prefixes that count as Digispot tools: offered on Digispot's MCP server,
+	 * hidden by the read-only and group rules, and run under the agent guard. Built-in
+	 * abilities are `digispot/<slug>`; an add-on adds its own namespace through the filter
+	 * and inherits every guardrail without copying them.
+	 *
+	 * @return string[] Prefixes with their trailing slash, e.g. ['digispot/', 'digispot-pro/'].
+	 */
+	public static function namespaces() {
+		/**
+		 * Filters the ability namespaces treated as Digispot tools.
+		 *
+		 * @param string[] $namespaces Namespaces without a trailing slash.
+		 */
+		$namespaces = (array) apply_filters( 'digispot_mcp_ability_namespaces', array( 'digispot' ) );
+		$out        = array();
+		foreach ( $namespaces as $ns ) {
+			$ns = trim( (string) $ns, '/ ' );
+			if ( '' !== $ns ) {
+				$out[] = $ns . '/';
+			}
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/** Whether an ability name belongs to Digispot or one of its add-ons. */
+	public static function is_ours( $name ) {
+		$name = (string) $name;
+		foreach ( self::namespaces() as $prefix ) {
+			if ( 0 === strpos( $name, $prefix ) ) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static function init() {
 		add_action( 'init', array( __CLASS__, 'ensure_table' ) );
 		add_filter( 'rest_request_before_callbacks', array( __CLASS__, 'gate' ), 5, 3 );
@@ -255,7 +291,7 @@ class Digispot_Mcp_Access {
 		}
 		$names = array();
 		foreach ( (array) wp_get_abilities() as $ability ) {
-			if ( is_object( $ability ) && 0 === strpos( (string) $ability->get_name(), 'digispot/' ) && self::group_enabled( (string) $ability->get_category() ) ) {
+			if ( is_object( $ability ) && self::is_ours( $ability->get_name() ) && self::group_enabled( (string) $ability->get_category() ) ) {
 				$meta = method_exists( $ability, 'get_meta' ) ? (array) $ability->get_meta() : array();
 				if ( 'tool' !== ( $meta['mcp']['type'] ?? 'tool' ) ) {
 					continue; // Playbooks are prompts, discovered by the adapter on their own.
@@ -322,7 +358,7 @@ class Digispot_Mcp_Access {
 		$prompts = array();
 		foreach ( function_exists( 'wp_get_abilities' ) ? (array) wp_get_abilities() : array() as $ability ) {
 			$meta = is_object( $ability ) && method_exists( $ability, 'get_meta' ) ? (array) $ability->get_meta() : array();
-			if ( 0 === strpos( (string) $ability->get_name(), 'digispot/' ) && 'prompt' === ( $meta['mcp']['type'] ?? '' ) ) {
+			if ( is_object( $ability ) && self::is_ours( $ability->get_name() ) && 'prompt' === ( $meta['mcp']['type'] ?? '' ) ) {
 				$prompts[] = (string) $ability->get_name();
 			}
 		}
@@ -353,9 +389,10 @@ class Digispot_Mcp_Access {
 		if ( ! is_array( $tools ) || ! function_exists( 'wp_get_abilities' ) ) {
 			return $tools;
 		}
-		$hidden    = array();
-		$denied    = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings()['deny'] : array();
 		$read_only = ! Digispot_Agent_Credential::can_write();
+		// Read-only and suggest-only apps are not offered other plugins' change tools.
+		$hidden    = class_exists( 'Digispot_Agent_Guard' ) && ( $read_only || Digispot_Agent_Credential::suggest_only() ) ? Digispot_Agent_Guard::foreign_write_tools() : array();
+		$denied    = class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::settings()['deny'] : array();
 		foreach ( (array) wp_get_abilities() as $ability ) {
 			$name = is_object( $ability ) ? (string) $ability->get_name() : '';
 			if ( in_array( $name, $denied, true ) ) {
@@ -363,7 +400,7 @@ class Digispot_Mcp_Access {
 				$hidden[ str_replace( '/', '-', $name ) ] = true;
 				continue;
 			}
-			if ( 0 !== strpos( $name, 'digispot/' ) ) {
+			if ( ! self::is_ours( $name ) ) {
 				continue;
 			}
 			// An app approved to read only is not offered the tools that change things.
@@ -460,7 +497,11 @@ class Digispot_Mcp_Access {
 		}
 		try {
 			$tools = array_filter( explode( ', ', self::parse_rpc( $request )[1] ) );
-			return $tools ? Digispot_Agent_Guard::check_tool_calls( $tools ) : true;
+			if ( ! $tools ) {
+				return true;
+			}
+			Digispot_Agent_Guard::hold_new_network();
+			return Digispot_Agent_Guard::check_tool_calls( $tools );
 		} catch ( \Throwable $e ) {
 			return true; // Fail open, like the guard itself.
 		}
@@ -573,10 +614,18 @@ class Digispot_Mcp_Access {
 		if ( ! $request instanceof WP_REST_Request ) {
 			return '';
 		}
-		if ( ! preg_match( '#^/wp-abilities/v1/abilities/(digispot/[a-z0-9-]+)/run$#', (string) $request->get_route(), $m ) ) {
+		if ( ! preg_match( '#^/wp-abilities/v1/abilities/([a-z0-9-]+/[a-z0-9-]+)/run$#', (string) $request->get_route(), $m ) ) {
 			return '';
 		}
-		return Digispot_Agent_Credential::is_set() ? $m[1] : '';
+		// Any namespace an add-on registered (digispot-pro/ …), not only digispot/ (OPS-1).
+		$ours = false;
+		foreach ( self::namespaces() as $ns ) {
+			if ( 0 === strpos( $m[1], $ns ) ) {
+				$ours = true;
+				break;
+			}
+		}
+		return $ours && Digispot_Agent_Credential::is_set() ? $m[1] : '';
 	}
 
 	/**
@@ -1131,6 +1180,10 @@ class Digispot_Mcp_Access {
 			$out[] = array(
 				'key'        => $key,
 				'paused'     => class_exists( 'Digispot_Agent_Guard' ) && Digispot_Agent_Guard::is_paused( $key ),
+				// Paused by "hold new networks": the network it called from, and when.
+				'held'       => class_exists( 'Digispot_Agent_Guard' ) ? ( Digispot_Agent_Guard::settings()['held'][ $key ] ?? null ) : null,
+				// Application passwords only; an OAuth grant's level is on its Connected apps row.
+				'level'      => is_array( $item ) && Digispot_Agent_Credential::APP_PASSWORD === $item['kind'] && class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::level_for( $uuid ) : null,
 				'writes'     => class_exists( 'Digispot_Agent_Guard' ) ? Digispot_Agent_Guard::usage( $key ) : array( 'hour' => 0, 'day' => 0 ),
 				'user_id'    => (int) $r['user_id'],
 				'user'       => $user ? $user->user_login : '',
@@ -1142,6 +1195,7 @@ class Digispot_Mcp_Access {
 				'revoked'    => '' !== $uuid && ! is_array( $item ),
 				'client'     => (string) $r['client'],
 				'ip'         => self::shown_ip( $r['ip'] ),
+				'ip_masked'  => class_exists( 'Digispot_Agent_Guard' ) && Digispot_Agent_Guard::settings()['mask_ip'],
 				'calls'      => (int) $r['calls'],
 				'blocked'    => (int) $r['blocked'],
 				'first_seen' => mysql2date( 'c', $r['first_seen'] . '+00:00', false ),
@@ -1176,7 +1230,7 @@ class Digispot_Mcp_Access {
 	 * @param string $account_access  'seo' (SEO auditor) or 'admin' (Full access).
 	 * @return array|WP_Error {token, grant_id, app}
 	 */
-	public static function create_api_token( $name, $write, $lifetime, $account_access = 'seo' ) {
+	public static function create_api_token( $name, $level, $lifetime, $account_access = 'seo' ) {
 		$name           = '' !== trim( (string) $name ) ? mb_substr( sanitize_text_field( (string) $name ), 0, 60 ) : __( 'Automation', 'digispot-ai' );
 		$account_access = isset( self::AGENT_ACCESS[ $account_access ] ) ? $account_access : 'seo';
 		$user_id        = Digispot_Mcp_OAuth_Store::last_account_for( $name );
@@ -1192,7 +1246,7 @@ class Digispot_Mcp_Access {
 				return $set;
 			}
 		}
-		$created = Digispot_Mcp_OAuth_Store::create_api_token( $name, $user_id, get_current_user_id(), (bool) $write, (int) $lifetime );
+		$created = Digispot_Mcp_OAuth_Store::create_api_token( $name, $user_id, get_current_user_id(), (string) $level, (int) $lifetime );
 		if ( is_wp_error( $created ) ) {
 			return $created;
 		}
@@ -1207,7 +1261,7 @@ class Digispot_Mcp_Access {
 	/**
 	 * Apps connected with OAuth sign-in that are still live, for the Activity tab.
 	 *
-	 * @return array<int, array{grant_id: string, kind: string, app_name: string, user_id: int, user: string, write: bool, expires_at: string|null, created_at: string, last_used: string|null}>
+	 * @return array<int, array{grant_id: string, kind: string, app_name: string, user_id: int, user: string, level: string, expires_at: string|null, created_at: string, last_used: string|null}>
 	 */
 	public static function oauth_apps() {
 		if ( ! class_exists( 'Digispot_Mcp_OAuth_Store' ) ) {
@@ -1216,10 +1270,14 @@ class Digispot_Mcp_Access {
 		$out = array();
 		foreach ( Digispot_Mcp_OAuth_Store::live_grants() as $g ) {
 			$user_id = (int) $g['user_id'];
-			if ( $user_id ) {
-				self::ensure_agent_email( $user_id );
+			$user    = get_userdata( $user_id );
+			if ( ! $user ) {
+				// Its account was deleted (before 1.0.3, or with the module off): the app
+				// can no longer sign in, so it is not a connected app.
+				Digispot_Mcp_OAuth_Store::revoke( (string) $g['grant_id'] );
+				continue;
 			}
-			$user = get_userdata( $user_id );
+			self::ensure_agent_email( $user_id );
 			$out[] = array(
 				'grant_id'   => (string) $g['grant_id'],
 				// token = API token made in wp-admin; oauth = an app that signed in through the browser.
@@ -1229,10 +1287,13 @@ class Digispot_Mcp_Access {
 				'user'       => $user ? $user->display_name : '',
 				// Role of the agent account (seo vs admin). Separate from OAuth "write" scope.
 				'access'     => $user && user_can( $user, 'manage_options' ) ? 'admin' : 'seo',
-				'write'      => in_array( Digispot_Mcp_OAuth_Store::SCOPE_WRITE, explode( ' ', (string) $g['scope'] ), true ),
+				// read | suggest | write: what the owner approved the app to do.
+				'level'      => Digispot_Mcp_OAuth_Store::level( $g ),
 				'expires_at' => $g['expires_at'] ? mysql2date( 'c', $g['expires_at'] . '+00:00', false ) : null,
 				'created_at' => mysql2date( 'c', $g['created_at'] . '+00:00', false ),
 				'last_used'  => $g['last_used'] ? mysql2date( 'c', $g['last_used'] . '+00:00', false ) : null,
+				// Pause state lives on the guard by agent key (= grant id), also before the app's first call.
+				'paused'     => class_exists( 'Digispot_Agent_Guard' ) && Digispot_Agent_Guard::is_paused( strtolower( (string) $g['grant_id'] ) ),
 			);
 		}
 		return $out;

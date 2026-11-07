@@ -63,6 +63,26 @@ function digispot_graph_unpack( array $entry ) {
 }
 
 /**
+ * The cached graph when its fingerprint still matches the inputs; never builds.
+ * Cheap readers (the Overview) use this so a cache miss costs nothing.
+ *
+ * @param string|null $fingerprint Precomputed fingerprint, or null to compute it.
+ * @return array{data: array, version: string, cached: bool}|null
+ */
+function digispot_graph_cached( $fingerprint = null ) {
+	$fingerprint = null === $fingerprint ? Digispot_Graph_Builder::fingerprint() : (string) $fingerprint;
+	foreach ( array( get_option( DIGISPOT_GRAPH_OPTION ), get_transient( DIGISPOT_GRAPH_BIG_TRANSIENT ) ) as $cached ) {
+		if ( is_array( $cached ) && ( $cached['fingerprint'] ?? '' ) === $fingerprint && ( isset( $cached['z'] ) || isset( $cached['json'] ) ) ) {
+			$data = json_decode( digispot_graph_unpack( $cached ), true );
+			if ( is_array( $data ) ) {
+				return array( 'data' => $data, 'version' => digispot_graph_version( $fingerprint ), 'cached' => true );
+			}
+		}
+	}
+	return null;
+}
+
+/**
  * The current graph: the cached payload when its fingerprint still matches,
  * otherwise a fresh build (cached again when it fits).
  *
@@ -77,13 +97,9 @@ function digispot_graph_get( $refresh = false ) {
 	$version     = digispot_graph_version( $fingerprint );
 
 	if ( ! $refresh ) {
-		foreach ( array( get_option( DIGISPOT_GRAPH_OPTION ), get_transient( DIGISPOT_GRAPH_BIG_TRANSIENT ) ) as $cached ) {
-			if ( is_array( $cached ) && ( $cached['fingerprint'] ?? '' ) === $fingerprint && ( isset( $cached['z'] ) || isset( $cached['json'] ) ) ) {
-				$data = json_decode( digispot_graph_unpack( $cached ), true );
-				if ( is_array( $data ) ) {
-					return array( 'data' => $data, 'version' => $version, 'cached' => true );
-				}
-			}
+		$hit = digispot_graph_cached( $fingerprint );
+		if ( null !== $hit ) {
+			return $hit;
 		}
 	}
 

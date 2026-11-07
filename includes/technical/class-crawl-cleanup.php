@@ -25,6 +25,9 @@ final class Digispot_Crawl_Cleanup {
 	const COUNT_DAYS    = 14;
 	const MAX_PARAMS    = 20;
 
+	/** @var array<int, array{0:string,1:string[]}> Counts waiting for flush_counts(). */
+	private static $pending = array();
+
 	const DEFAULTS = array(
 		'attachment_redirect' => true,
 		'replytocom'          => true,
@@ -261,9 +264,40 @@ final class Digispot_Crawl_Cleanup {
 			if ( ! function_exists( 'digispot_match_crawler' ) || null === digispot_match_crawler( $ua ) ) {
 				return;
 			}
+			// Buffered: the redirect goes out first and one write lands on shutdown.
+			if ( ! self::$pending ) {
+				add_action( 'shutdown', array( __CLASS__, 'flush_counts' ) );
+			}
+			self::$pending[] = array( $rule, $params );
+		} catch ( \Throwable $e ) {
+			if ( class_exists( 'Digispot_Logger' ) ) {
+				Digispot_Logger::error( 'Crawl cleanup counter failed: ' . $e->getMessage() );
+			}
+		}
+	}
+
+	/**
+	 * Add this request's counts to the stored counters in one write, read
+	 * fresh from the database just before (shortest window for a concurrent
+	 * crawler hit to be lost).
+	 */
+	public static function flush_counts(): void {
+		$pending       = self::$pending;
+		self::$pending = array();
+		if ( ! $pending ) {
+			return;
+		}
+		try {
+			wp_cache_delete( self::COUNTS_OPTION, 'options' );
 			$counts = self::counts();
 			$day    = current_time( 'Y-m-d' );
-			$counts['days'][ $day ][ $rule ] = (int) ( $counts['days'][ $day ][ $rule ] ?? 0 ) + 1;
+			foreach ( $pending as list( $rule, $params ) ) {
+				$counts['days'][ $day ][ $rule ] = (int) ( $counts['days'][ $day ][ $rule ] ?? 0 ) + 1;
+				foreach ( $params as $param ) {
+					$key                      = substr( strtolower( (string) $param ), 0, 40 );
+					$counts['params'][ $key ] = (int) ( $counts['params'][ $key ] ?? 0 ) + 1;
+				}
+			}
 
 			// Keep the last COUNT_DAYS days only.
 			$cutoff = gmdate( 'Y-m-d', strtotime( $day . ' -' . ( self::COUNT_DAYS - 1 ) . ' days' ) );
@@ -272,12 +306,7 @@ final class Digispot_Crawl_Cleanup {
 					unset( $counts['days'][ $d ] );
 				}
 			}
-
-			if ( $params ) {
-				foreach ( $params as $param ) {
-					$key                      = substr( strtolower( (string) $param ), 0, 40 );
-					$counts['params'][ $key ] = (int) ( $counts['params'][ $key ] ?? 0 ) + 1;
-				}
+			if ( $counts['params'] ) {
 				arsort( $counts['params'] );
 				$counts['params'] = array_slice( $counts['params'], 0, self::MAX_PARAMS, true );
 			}

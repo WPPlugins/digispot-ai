@@ -70,7 +70,7 @@ class Digispot_Checker_Homepage_Indexable extends Digispot_Checker_Base {
 				'message'        => __( 'The homepage is set to noindex', 'digispot-ai' ),
 				'recommendation' => __( 'Remove the noindex directive from the homepage — search engines cannot list a noindexed homepage at all.', 'digispot-ai' ),
 				'evidence'       => array( 'header_noindex' => $header_noindex, 'meta_noindex' => $meta_noindex ),
-				'fix'            => array( 'label' => __( 'Open SEO settings', 'digispot-ai' ), 'href' => '/settings/site' ),
+				'fix'            => array( 'label' => __( 'Open SEO settings', 'digispot-ai' ), 'href' => '/appearance/schema' ),
 			) );
 		}
 

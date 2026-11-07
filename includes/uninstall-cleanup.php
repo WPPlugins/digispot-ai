@@ -57,6 +57,7 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		$wpdb->prefix . 'digispot_page_metrics',
 		$wpdb->prefix . 'digispot_gsc_daily',
 		$wpdb->prefix . 'digispot_ga4_daily',
+		$wpdb->prefix . 'digispot_ga4_dims_daily',
 		$wpdb->prefix . 'digispot_gsc_query_daily',
 		$wpdb->prefix . 'digispot_business_metrics',
 		$wpdb->prefix . 'digispot_metrics_daily',
@@ -93,6 +94,8 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		// Broken links: rebuilt from content by the next check (1.0.1)
 		$wpdb->prefix . 'digispot_link_urls',
 		$wpdb->prefix . 'digispot_link_instances',
+		// Overview daily snapshots (1.0.3): derived numbers, rebuilt daily
+		$wpdb->prefix . 'digispot_overview_daily',
 	);
 
 	$content_tables = array(
@@ -134,7 +137,7 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 	// Site health is operational/derived state (like the seo_* tables above),
 	// not user-authored content — always cleared, and digispot_site_alerts
 	// stores recipient email addresses, which never survive an uninstall.
-	foreach ( array( 'digispot_site_audit', 'digispot_site_audit_history', 'digispot_site_audit_ack', 'digispot_site_alerts', 'digispot_crawl_cleanup_counts', 'digispot_crawl_ip_ranges', 'digispot_crawl_db_version', 'digispot_category_base_conflicts', 'digispot_category_base_too_many', 'digispot_html_sitemap_ver', 'digispot_incidents_last_modified', 'digispot_incidents_last_fetch', 'digispot_incident_impact_ver', 'digispot_graph', 'digispot_mcp_access', 'digispot_agent_activity_db', 'digispot_agent_guard', 'digispot_agent_approvals_db', 'digispot_oauth_db','digispot_fix_log_db', 'digispot_migration_sessions', 'digispot_content_facts_version', 'digispot_link_rules_ver', 'digispot_report_email', 'digispot_link_health', 'digispot_link_health_db', 'digispot_link_health_backfill', 'digispot_analytics_tag', 'digispot_video_backfill' ) as $option ) {
+	foreach ( array( 'digispot_site_audit', 'digispot_site_audit_history', 'digispot_site_audit_ack', 'digispot_site_alerts', 'digispot_crawl_cleanup_counts', 'digispot_crawl_ip_ranges', 'digispot_crawl_db_version', 'digispot_category_base_conflicts', 'digispot_category_base_too_many', 'digispot_html_sitemap_ver', 'digispot_incidents_last_modified', 'digispot_incidents_last_fetch', 'digispot_incident_impact_ver', 'digispot_graph', 'digispot_mcp_access', 'digispot_agent_activity_db', 'digispot_agent_guard', 'digispot_agent_approvals_db', 'digispot_oauth_db','digispot_fix_log_db', 'digispot_migration_sessions', 'digispot_content_facts_version', 'digispot_link_rules_ver', 'digispot_report_email', 'digispot_link_health', 'digispot_link_health_db', 'digispot_link_health_backfill', 'digispot_analytics_tag', 'digispot_video_backfill', 'digispot_pro_teasers', 'digispot_keyword_starter', 'digispot_crawl_ranges_at', 'digispot_ip_blocklist', 'digispot_redirects_state', 'digispot_site_settings_row', 'digispot_autoload_ver', 'digispot_site_schema_fix', 'digispot_overview_db_version', 'digispot_overview_dismissed', 'digispot_indexnow_log' ) as $option ) {
 		delete_option( $option );
 	}
 	// Cached HTML sitemap markup (rebuilt on demand).
@@ -142,6 +145,10 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 
 	// Per-user dismissal of the "two SEO plugins" notice (UI state only).
 	delete_metadata( 'user', 0, 'digispot_coexist_notice', '', true );
+	// "What moved" notice: upgrade flag and per-user dismissal. digispot_ai_version stays with
+	// digispot_seo_db_version (both go with clear-all below), so a reinstall is not read as an update.
+	delete_option( 'digispot_menu_notice' );
+	delete_metadata( 'user', 0, 'digispot_menu_notice_seen', '', true );
 
 	// Dismissed internal link suggestions (UI state only).
 	delete_metadata( 'post', 0, '_digispot_link_dismissed', '', true );
@@ -207,6 +214,8 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		'digispot_crawl_verify',
 		'digispot_crawl_maintain',
 		'digispot_crawl_bootstrap_ranges',
+		'digispot_crawl_verify_soon',
+		'digispot_sitemap_regenerate',
 		'digispot_resume_sync',
 		'digispot_process_batch',
 		'digispot_full_sync_gsc',
@@ -222,7 +231,10 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 		'digispot_indexnow_submit',
 		'digispot_llms_txt_rebuild',
 		'digispot_psi_retry',
+		'digispot_psi_measure',
+		'digispot_lcp_test_run',
 		'digispot_mcp_access_reminder',
+		'digispot_overview_snapshot',
 	);
 
 	foreach ( $cron_jobs as $job ) {

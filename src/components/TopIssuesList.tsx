@@ -23,8 +23,8 @@ interface TopIssuesListProps {
 }
 
 function fixWorkspacePath(checkerId?: string): string {
-  if (!checkerId) return '/ai-seo';
-  return `/ai-seo?issue=${encodeURIComponent(checkerId)}`;
+  if (!checkerId) return '/seo-audit/issues';
+  return `/seo-audit/issues?issue=${encodeURIComponent(checkerId)}`;
 }
 
 const TopIssuesList: React.FC<TopIssuesListProps> = ({ limit = 5 }) => {

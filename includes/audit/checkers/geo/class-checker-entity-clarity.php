@@ -68,7 +68,7 @@ class Digispot_Checker_Entity_Clarity extends Digispot_Checker_Base {
 			'score'          => 60,
 			'message'        => __( 'No clear author or organization entity found in schema', 'digispot-ai' ),
 			'recommendation' => __( 'Add Person author schema and Organization schema with sameAs profile links.', 'digispot-ai' ),
-			'fix'            => array( 'label' => __( 'Edit site schema', 'digispot-ai' ), 'href' => '/settings/site' ),
+			'fix'            => array( 'label' => __( 'Edit site schema', 'digispot-ai' ), 'href' => '/appearance/schema' ),
 		) );
 	}
 }

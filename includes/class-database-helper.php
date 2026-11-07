@@ -269,4 +269,175 @@ class Digispot_Database_Helper {
 			$sql
 		);
 	}
+	// ------------------------------------------------------------------
+	// Request-path mirrors: a small autoloaded copy of what front-end
+	// requests read from a plugin table, cleared whenever that table is
+	// written (by any code path, through $wpdb) and rebuilt on next read.
+	// ------------------------------------------------------------------
+
+	/** Table (without prefix) => mirror options cleared when it is written. */
+	const MIRRORS = array(
+		'digispot_redirects'     => array( 'digispot_redirects_state' ),
+		'digispot_site_settings' => array( 'digispot_site_settings_row' ),
+	);
+
+	/** Mirrors above this size are stored without autoload. */
+	const MIRROR_AUTOLOAD_MAX = 32768;
+
+	/** Small version stamps read on every request: autoloaded since 1.0.3. */
+	const AUTOLOAD_OPTIONS = array(
+		'digispot_redirects_db',
+		'digispot_link_health_db',
+		'digispot_link_rules_db',
+		'digispot_local_seo_db_version',
+		'digispot_crawl_db_version',
+	);
+	const AUTOLOAD_STAMP = 'digispot_autoload_ver';
+
+	/** @var array<string,bool> Mirrors cleared in this request and not rebuilt since. */
+	private static $cleared = array();
+	/** @var array<string,bool> Every mirror cleared in this request (cleared again on shutdown). */
+	private static $cleared_any = array();
+	/** @var int While > 0, writes do not clear mirrors (hit counters). */
+	private static $quiet = 0;
+	/** @var bool Re-entry guard: delete_option() runs a query of its own. */
+	private static $busy = false;
+
+	/**
+	 * A mirrored value: the stored copy while younger than $ttl, else
+	 * $build() (null = could not read, nothing is stored and null returned).
+	 *
+	 * @param string   $option Mirror option (listed in MIRRORS).
+	 * @param int      $ttl    Seconds a copy is trusted (bounds edits made outside WordPress).
+	 * @param callable $build  Reads the source of truth.
+	 * @return mixed|null
+	 */
+	public static function mirrored( $option, $ttl, callable $build ) {
+		$stored = get_option( $option );
+		if ( is_array( $stored ) && isset( $stored['at'] ) && array_key_exists( 'data', $stored ) && ( time() - (int) $stored['at'] ) < $ttl ) {
+			return $stored['data'];
+		}
+		try {
+			$data = $build();
+		} catch ( \Throwable $e ) {
+			return null;
+		}
+		if ( null === $data ) {
+			return null;
+		}
+		$autoload = strlen( (string) maybe_serialize( $data ) ) <= self::MIRROR_AUTOLOAD_MAX;
+		update_option( $option, array( 'at' => time(), 'data' => $data ), $autoload );
+		unset( self::$cleared[ $option ] );
+		return $data;
+	}
+
+	/** Run $fn without clearing mirrors (writes that do not change what is mirrored). */
+	public static function quietly( callable $fn ) {
+		++self::$quiet;
+		try {
+			return $fn();
+		} finally {
+			--self::$quiet;
+		}
+	}
+
+	/**
+	 * 'query' filter: a write to a mirrored table clears its mirror before
+	 * it runs, and again on shutdown (a concurrent request may have rebuilt
+	 * the copy between the two).
+	 *
+	 * @param string $query SQL.
+	 * @return string
+	 */
+	public static function watch_writes( $query ) {
+		if ( self::$quiet > 0 || self::$busy ) {
+			return $query;
+		}
+		$verb = strtoupper( substr( ltrim( (string) $query ), 0, 6 ) );
+		if ( 'INSERT' !== $verb && 'UPDATE' !== $verb && 'DELETE' !== $verb && 'REPLAC' !== $verb && 'TRUNCA' !== $verb ) {
+			return $query;
+		}
+		global $wpdb;
+		foreach ( self::MIRRORS as $suffix => $options ) {
+			if ( false === stripos( $query, $wpdb->prefix . $suffix ) ) {
+				continue;
+			}
+			foreach ( $options as $option ) {
+				if ( isset( self::$cleared[ $option ] ) ) {
+					continue;
+				}
+				if ( ! self::$cleared_any ) {
+					add_action( 'shutdown', array( __CLASS__, 'clear_on_shutdown' ), 1 );
+				}
+				self::$cleared[ $option ]     = true;
+				self::$cleared_any[ $option ] = true;
+				self::$busy                   = true;
+				delete_option( $option );
+				self::$busy = false;
+			}
+		}
+		return $query;
+	}
+
+	/** Shutdown: clear every mirror this request wrote to once more. */
+	public static function clear_on_shutdown() {
+		self::$busy = true;
+		foreach ( array_keys( self::$cleared_any ) as $option ) {
+			delete_option( $option );
+		}
+		self::$busy = false;
+	}
+
+	/**
+	 * Once per site: version stamps that 1.0.0–1.0.2 stored without autoload
+	 * become autoloaded (update_option() keeps the old flag when the value is
+	 * unchanged, so the flag is set directly).
+	 */
+	public static function upgrade_autoload() {
+		if ( '1' === get_option( self::AUTOLOAD_STAMP ) ) {
+			return;
+		}
+		if ( function_exists( 'wp_set_option_autoload_values' ) ) {
+			wp_set_option_autoload_values( array_fill_keys( self::AUTOLOAD_OPTIONS, true ) );
+		} else {
+			global $wpdb;
+			$in = implode( ', ', array_fill( 0, count( self::AUTOLOAD_OPTIONS ), '%s' ) );
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- placeholders built above; one-time flag flip.
+			$wpdb->query( $wpdb->prepare( "UPDATE {$wpdb->options} SET autoload = 'yes' WHERE option_name IN ({$in})", self::AUTOLOAD_OPTIONS ) );
+			wp_cache_delete( 'alloptions', 'options' );
+			foreach ( self::AUTOLOAD_OPTIONS as $option ) {
+				wp_cache_delete( $option, 'options' );
+			}
+		}
+		update_option( self::AUTOLOAD_STAMP, '1', true );
+	}
+
+	/**
+	 * One-time repair (1.0.3): a GET → POST round trip of /site-settings used to store
+	 * site_level_schema JSON-encoded twice, which every reader decodes once into a string.
+	 * Unwrap such a row to the plain JSON object. Stamped, so it runs once per site.
+	 */
+	public static function repair_site_schema() {
+		if ( '1' === get_option( 'digispot_site_schema_fix' ) ) {
+			return;
+		}
+		global $wpdb;
+		$table = $wpdb->prefix . 'digispot_site_settings';
+		if ( self::table_exists( $table ) ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time repair of the plugin's own table.
+			$rows = $wpdb->get_results( $wpdb->prepare( 'SELECT id, site_level_schema FROM %i', $table ) );
+			foreach ( (array) $rows as $row ) {
+				$once = json_decode( (string) $row->site_level_schema, true );
+				if ( is_string( $once ) && is_array( json_decode( $once, true ) ) ) {
+					// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching -- one-time repair of the plugin's own table.
+					$wpdb->update( $table, array( 'site_level_schema' => $once ), array( 'id' => (int) $row->id ), array( '%s' ), array( '%d' ) );
+				}
+			}
+		}
+		update_option( 'digispot_site_schema_fix', '1', true );
+	}
 }
+
+add_filter( 'query', array( 'Digispot_Database_Helper', 'watch_writes' ) );
+add_action( 'init', array( 'Digispot_Database_Helper', 'upgrade_autoload' ), 1 );
+add_action( 'init', array( 'Digispot_Database_Helper', 'repair_site_schema' ), 1 );

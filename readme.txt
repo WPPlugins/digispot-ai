@@ -3,7 +3,7 @@ Contributors: karthikeyanpr
 Tags: seo, ai seo, schema, local seo, mcp
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.0.2
+Stable tag: 1.0.3
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -18,7 +18,7 @@ Search now happens in Google **and** in ChatGPT, Perplexity, Gemini, Claude and 
 
 [youtube https://www.youtube.com/watch?v=m6jAURE_D8Q]
 
-[→ See it: the dashboard](https://ps.w.org/digispot-ai/assets/screenshot-1.png)
+[→ See it: the Overview](https://ps.w.org/digispot-ai/assets/screenshot-1.png)
 
 = ✔ Free, no account needed =
 
@@ -28,11 +28,20 @@ Search now happens in Google **and** in ChatGPT, Perplexity, Gemini, Claude and 
 * **Broken link checker** and **internal link suggestions**
 * **SEO change history** with one-click undo for every change
 * **Multi-location local SEO** with LocalBusiness schema
-* **Verified crawl log** that catches fake Googlebots
+* **Verified crawl log** that catches fake Googlebots, and can block them if you choose
 * **AI referrals** from ChatGPT, Perplexity, Google AI Mode, Gemini and Copilot
 * **Smart 404 monitor** and unlimited redirects
 
 Several of these are paid add-ons in other SEO plugins.
+
+= Overview: your site at a glance =
+
+* A plain-language summary of what is going well and what needs attention
+* Clicks, searches by position, pages in Google, visits and key events, each compared with the previous 28 days
+* The next fixes ranked by impact, with site health and page audit scores side by side
+* Crawler visits, AI assistant visits, fixes made this month and unresolved 404s, each opening the exact list behind it
+
+[→ See it: the Overview](https://ps.w.org/digispot-ai/assets/screenshot-1.png)
 
 = Switching from Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection? =
 
@@ -51,14 +60,16 @@ Import titles, descriptions, keywords, canonicals, robots, social fields, schema
 
 = SEO Audit: a score for every page =
 
-* 27 checks per page, from meta tags and headings to speed, HTTPS and schema
+* 75+ checks per page (grouped into audit packs), from meta tags and headings to speed, HTTPS and schema
 * Scores the rendered page, so Elementor and page-builder content counts
-* One ranked list of the issues costing you the most, across every page
+* One ranked list of the issues costing you the most, across every page, under SEO Audit → Issues
 * Change history: every SEO change, whoever made it, with one-click undo
 
 [→ See it: the SEO audit](https://ps.w.org/digispot-ai/assets/screenshot-3.png) · [→ See it: change history](https://ps.w.org/digispot-ai/assets/screenshot-6.png)
 
 = AI Fixes: one click, you review =
+
+Fix issues straight from SEO Audit → Issues.
 
 * Titles, descriptions, focus keywords, alt text, schema, canonicals and H1s
 * Fix one page or every affected page at once
@@ -69,21 +80,23 @@ Import titles, descriptions, keywords, canonicals, robots, social fields, schema
 = Search Console and GA4, inside WordPress =
 
 * One-click Google connection, no Client ID to paste
-* Clicks, impressions, CTR and position next to GA4 sessions and channels
-* Keyword tracking: pick your keywords and see position, clicks and what moved, free
+* Clicks, impressions, CTR and position next to GA4 sessions and channels, under Analytics → Google Insights
+* Keyword tracking in Search & AI → Keywords: pick your keywords and see position, clicks and what moved, free
 * SEO report by email, weekly or monthly (turn on in Settings → Modules)
 
-[→ See it: keyword tracking](https://ps.w.org/digispot-ai/assets/screenshot-7.png) · [→ See it: performance insights](https://ps.w.org/digispot-ai/assets/screenshot-8.png)
+[→ See it: keyword tracking](https://ps.w.org/digispot-ai/assets/screenshot-7.png) · [→ See it: Google Insights](https://ps.w.org/digispot-ai/assets/screenshot-8.png)
 
 = Links that work for you =
 
 * Internal link suggestions with the exact sentence and words, added in one click
-* Broken links checked in the background, with one-click fixes
-* Site Graph (beta): see topic clusters, pillar pages and orphan pages on one map
+* Broken links checked in the background, with one-click fixes, under SEO Audit → Links
+* Site Structure (beta): see topic clusters, pillar pages and orphan pages on one map
 
-[→ See it: link suggestions](https://ps.w.org/digispot-ai/assets/screenshot-9.png) · [→ See it: broken links](https://ps.w.org/digispot-ai/assets/screenshot-10.png) · [→ See it: Site Graph](https://ps.w.org/digispot-ai/assets/screenshot-17.png)
+[→ See it: link suggestions](https://ps.w.org/digispot-ai/assets/screenshot-9.png) · [→ See it: broken links](https://ps.w.org/digispot-ai/assets/screenshot-10.png) · [→ See it: Site Structure](https://ps.w.org/digispot-ai/assets/screenshot-17.png)
 
-= Schema and Local SEO =
+= Search Appearance: titles, schema and local SEO =
+
+Everything you set once for how the site shows in search lives in Search Appearance: titles and meta templates, site identity and schema, local SEO and llms.txt.
 
 * Organization or LocalBusiness (55 types), WebSite, BreadcrumbList and page schema like Article, Product, FAQ, HowTo and Video
 * One profile per location with hours, services and payments
@@ -101,7 +114,7 @@ Import titles, descriptions, keywords, canonicals, robots, social fields, schema
 
 = Built for AI search =
 
-* AI visibility: which AI crawlers can reach you, AI visits, llms.txt and agent access on one screen
+* Search & AI → AI Visibility: which AI crawlers can reach you, AI visits, llms.txt and agent access on one screen
 * See every crawler visit: Googlebot, Bingbot, GPTBot, ClaudeBot, PerplexityBot and more
 * Crawlers verified against their published IP lists, so fakes are flagged with the network and country they really came from
 * See humans arriving from AI answers, with landing page and query
@@ -133,6 +146,8 @@ WordPress 6.2+, PHP 7.4+, block editor, Classic editor, WooCommerce and Elemento
 
 Everything above is free and runs in your WordPress site. An optional Digispot AI account adds managed AI credits, unlimited full-site crawls, 24/7 Core Web Vitals monitoring and competitor tracking.
 
+Digispot AI Pro adds rank tracking, AI answer tracking, competitors and backlinks to Search & AI. Pro is a separate add-on, included in every paid Digispot AI plan with no separate purchase. You can hide its tabs in Settings → Pro.
+
 = Trademarks =
 
 Rank Math, Yoast SEO, All in One SEO (AIOSEO), SEOPress, WooCommerce, Elementor, Google, Google Search Console, Google Analytics, ChatGPT, OpenAI, Anthropic, Claude, Gemini, Perplexity, Microsoft Copilot, Bing and DeepSeek are trademarks of their respective owners. They are named only to describe compatibility, data import and integrations. Digispot AI is not affiliated with, sponsored by or endorsed by any of them.
@@ -142,13 +157,15 @@ This plugin relies on the following third-party services. Each entry states what
 sent and when. No data leaves your site until you connect or configure the relevant
 service.
 
-1. **Digispot AI API** (`https://api.digispot.ai`, OAuth proxy `https://wordpress.digispot.ai`):
+1. **Digispot AI API** (`https://api.digispot.ai`, keyword and search data on `https://app.digispot.ai`, OAuth proxy `https://wordpress.digispot.ai`):
 Powers managed AI generation, rank tracking, backlink data, and the free lookups (keyword
 demand, Chrome UX Report web vitals, domain age, PageSpeed). Page content, titles, and prompts
 are sent only when you run an AI action or a cloud-backed report; keywords you research or set
 as focus keywords, your Search Console query strings, and your site's URLs are sent only for
 those lookups. All of this happens only after you connect a Digispot account, and answers are
-cached in your WordPress database to avoid repeat calls. The OAuth proxy is contacted only during Google sign-in,
+cached in your WordPress database to avoid repeat calls. Every request from a connected site
+also carries your site's address (domain), its Site Title and the plugin and WordPress version
+numbers, so your account can tell its connected sites apart. The OAuth proxy is contacted only during Google sign-in,
 so you never have to paste a Google Client ID. When an AI app connects with one-URL sign-in and your host
 keeps `/.well-known` away from WordPress, the app is pointed to the same host, which reads this site's
 public sign-in details (endpoint addresses only); approvals and tokens stay on your site.
@@ -156,7 +173,7 @@ public sign-in details (endpoint addresses only); approvals and tokens stay on y
 * [Digispot Privacy Policy](https://digispot.ai/privacy-policy)
 
 2. **Google APIs (OAuth 2.0)**:
-Displays your Search Console, Analytics 4, and Business Profile data. Contacted only after
+Displays your Search Console, Analytics 4 (including visits by channel and city), and Business Profile data. Contacted only after
 you complete the Google OAuth flow. Retrieved data is stored locally in your WordPress
 database to speed up loading. Hosts used: `accounts.google.com` (sign-in),
 `www.googleapis.com` (Search Console), `analyticsdata.googleapis.com` and
@@ -200,8 +217,8 @@ The crawl log module downloads the IP-range lists crawler operators publish, to 
 visiting bots are genuine: Google (`https://developers.google.com`), Microsoft Bing
 (`https://www.bing.com`), OpenAI (`https://openai.com`), Perplexity (`https://www.perplexity.ai`),
 Apple (`https://search.developer.apple.com`), DuckDuckGo (`https://duckduckgo.com`), Common Crawl
-(`https://index.commoncrawl.org`), Ahrefs (`https://api.ahrefs.com`) and Mistral AI
-(`https://mistral.ai`). These are read-only downloads, once a day; no data about your site is sent.
+(`https://index.commoncrawl.org`), Anthropic (`https://claude.com`), Ahrefs (`https://api.ahrefs.com`)
+and Mistral AI (`https://mistral.ai`). These are read-only downloads, once a day; no data about your site is sent.
 To show which network a crawler request came from, the IP address of that crawler request (never
 a human visitor's) is looked up in Team Cymru's public IP-to-ASN DNS service
 (`origin.asn.cymru.com`) or, if that fails, in the public internet registries through
@@ -213,6 +230,7 @@ a human visitor's) is looked up in Team Cymru's public IP-to-ASN DNS service
 * [Apple Privacy Policy](https://www.apple.com/legal/privacy/)
 * [DuckDuckGo Privacy Policy](https://duckduckgo.com/privacy)
 * [Common Crawl Privacy Policy](https://commoncrawl.org/privacy-policy)
+* [Anthropic Privacy Policy](https://www.anthropic.com/legal/privacy)
 * [Ahrefs Privacy Policy](https://ahrefs.com/legal/privacy-policy)
 * [Mistral AI Privacy Policy](https://mistral.ai/terms#privacy-policy)
 * [Team Cymru IP-to-ASN service](https://www.team-cymru.com/ip-asn-mapping)
@@ -236,7 +254,7 @@ generated with Google Fonts never contact this service.
 
 9. **Google Search status feed** (`https://status.search.google.com/incidents.json`):
 While the Google services module is on, the plugin downloads Google's public Search status
-feed about once an hour, so Google updates and outages show on your dashboard and charts.
+feed about once an hour, so Google updates and outages show on your Overview and charts.
 It is a read-only download; nothing about your site is sent.
 * [Google Privacy Policy](https://policies.google.com/privacy)
 
@@ -247,7 +265,7 @@ website in each run. For a link to another website it requests only that link's 
 (a HEAD request, or a GET for the first kilobyte when HEAD is refused) and records the status
 code. Nothing about your site is sent beyond the request itself, whose user agent names the
 plugin and your site's address. Addresses on private networks are never requested. Turn off
-"Check links to other sites" under Technical SEO → Broken links, list sites to skip there, or
+"Check links to other sites" under SEO Audit → Links, list sites to skip there, or
 turn the module off in Settings → Modules.
 
 11. **Google tag (gtag.js)** (`https://www.googletagmanager.com/gtag/js`):
@@ -288,7 +306,7 @@ Turn it off with the video schema switch, or set a Video type on the page yourse
 
 = After activation =
 
-1. You land on the Digispot AI dashboard. Click **Complete the setup wizard** in the welcome banner or the getting-started checklist.
+1. You land on the Digispot AI Overview. Click **Complete the setup wizard** in the welcome banner or the getting-started checklist.
 2. **Import data**: if Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection is installed, import its SEO data and redirects in one click.
 3. **Site audit**: run your first audit to get a health score for every page.
 4. **AI provider**: paste your own OpenAI, Anthropic, Gemini or DeepSeek key, or connect a Digispot account. You can skip this and add it later.
@@ -324,7 +342,7 @@ No. Agents only see the tools you share, and by default every change waits for y
 `llms.txt` is a plain-text index at the root of your site that tells AI crawlers what your site is about and which pages matter. Digispot AI generates it from your published content and keeps it up to date. It is optional: turn it on in Settings → Modules.
 
 = How does the crawl log know a bot is real? =
-Googlebot, Bingbot, GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, Applebot, DuckDuckBot, CCBot, AhrefsBot and MistralAI-User are checked against the IP ranges their operators publish, and Meta's crawlers against Meta's network. A request that claims to be one of them from any other IP is marked as spoofed, and the log shows which network and country it really came from, so you can see who is faking crawlers. Crawlers with no public way to verify them are shown as claimed.
+Googlebot, Bingbot, GPTBot, OAI-SearchBot, ChatGPT-User, PerplexityBot, ClaudeBot, Applebot, DuckDuckBot, CCBot, AhrefsBot and MistralAI-User are checked against the IP ranges their operators publish, and Meta's crawlers against Meta's network. A request that claims to be one of them from any other IP is marked as spoofed, and the log shows which network and country it really came from, so you can see who is faking crawlers. Crawlers with no public way to verify them are shown as claimed. If you switch on "Block fake crawlers", requests that claim to be a crawler with a published IP list but come from elsewhere are refused; real crawlers and visitors are never blocked.
 
 = Should I redirect every 404? =
 No. The 404 monitor separates real missing content from bot scanners and exploit probes. Redirect genuine moved pages with one click, and let probe traffic keep returning 404, which is what Google recommends.
@@ -332,31 +350,53 @@ No. The 404 monitor separates real missing content from bot scanners and exploit
 = What happens to my SEO data if I delete the plugin? =
 Deleting Digispot AI does **not** remove your SEO titles, descriptions, focus keywords, schema, redirects or local SEO data by default, so a reinstall picks them up again. Audit caches, Google sync tables and API keys are removed. If you need a complete wipe, contact support and we'll walk you through it.
 
+= Where did my Digispot AI menu items go after updating? =
+Version 1.0.3 groups the menu by the work you do: Overview, SEO Audit, Search & AI, Analytics, Search Appearance, Technical SEO, Crawl Log, AI Agent (MCP) and Settings. AI fixes are in SEO Audit → Issues, titles, schema, local SEO and llms.txt are in Search Appearance, and keywords are in Search & AI. A one-time note at the top of Digispot AI shows where each moved screen now lives, and old links and bookmarks still open the right screen.
+
+= What is Digispot AI Pro? =
+An add-on that adds rank tracking, AI answer tracking, competitors and backlinks to Search & AI. It is included in every paid Digispot AI plan, with no separate purchase. The rest of this plugin works without it.
+
 = Is my site's data used to train AI models? =
 No. Page content is sent to an AI provider only when you run an AI action, and only to the provider you configured. See Third-Party Services above for exactly what is sent to whom.
 
 == Screenshots ==
 
-1. Dashboard: site health score, page quality, 90-day Search Console and GA4 trends, top issues and high-impact click opportunities.
+1. Overview: a plain-language summary of risks and wins, then Search Console clicks, searches by position, pages in Google, domain age and key events, the next fixes ranked by impact, and site health and page audit scores.
 2. AI Agent (MCP): Claude, Cursor or another AI app proposes SEO changes, you approve each one from a before-and-after preview, within guardrails you set: change limits, protected pages and email alerts.
-3. SEO Audit: 27 checks per page with score distribution, category scores, ranked issues and biggest movers since the last audit.
-4. AI Fixes: generate meta descriptions for every affected page at once, compare with the current value, then apply in bulk.
-5. Block editor panel: live SEO score from 27 checks, AI-generated meta title and description with character counts, canonical URL, indexing and per-page schema strategy.
-6. Change history: every SEO change from the editor, bulk edits, AI, one-click fixes, imports and AI agents, with the before and after and one-click undo.
-7. Keyword tracking, free: your Google position, clicks and impressions for the keywords you pick, what moved since last period and a 28-day trend, from your own Search Console.
-8. Performance: Search Console clicks and impressions over time, with devices, countries and Analytics in one place.
-9. Internal link suggestions: the exact sentence and words to link, from this page and to it, added in one click and undoable.
-10. Broken links: every link in your posts and pages checked in the background, with one-click fixes: change the link, redirect the old address or remove the link.
-11. Schema Markup: site-wide LocalBusiness JSON-LD built from your business profile, viewable as raw JSON-LD, list or graph, with one-click copy.
-12. Local SEO: one profile per location with address, hours and services, and one click to choose which location powers the site-wide schema.
-13. AI visibility: which AI search and AI training crawlers can reach your site, AI crawls and visits, your llms.txt and AI agent access, in one place.
-14. AI Referrals: human visits from ChatGPT, Perplexity, Google AI Mode, Gemini and Copilot, tied to the AI crawler hits that preceded them, with landing page, query and a 30-day trend per platform.
+3. SEO Audit → Pages: 75+ checks per page (audit packs) with score distribution, category scores, ranked issues and biggest movers since the last audit.
+4. SEO Audit → Issues: generate meta descriptions for every affected page at once, compare with the current value, then apply in bulk.
+5. Block editor panel: live SEO score from 75+ checks, AI-generated meta title and description with character counts, canonical URL, indexing and per-page schema strategy.
+6. SEO Audit → Change history: every SEO change from the editor, bulk edits, AI, one-click fixes, imports and AI agents, with the before and after and one-click undo.
+7. Search & AI → Keywords, free: your Google position, clicks and impressions for the keywords you pick, what moved since last period and a 28-day trend, from your own Search Console.
+8. Analytics → Google Insights: Search Console clicks and impressions over time, with devices, countries and Analytics in one place.
+9. Internal link suggestions in a page's audit report: the exact sentence and words to link, from this page and to it, added in one click and undoable.
+10. SEO Audit → Links: every link in your posts and pages checked in the background, with one-click fixes: change the link, redirect the old address or remove the link.
+11. Search Appearance → Site & schema: site-wide LocalBusiness JSON-LD built from your business profile, viewable as raw JSON-LD, list or graph, with one-click copy.
+12. Search Appearance → Local SEO: one profile per location with address, hours and services, and one click to choose which location powers the site-wide schema.
+13. Search & AI → AI Visibility: which AI search and AI training crawlers can reach your site, AI crawls and visits, your llms.txt and AI agent access, in one place.
+14. Crawl Log → AI referrals: human visits from ChatGPT, Perplexity, Google AI Mode, Gemini and Copilot, tied to the AI crawler hits that preceded them, with landing page, query and a 30-day trend per platform.
 15. Crawl Log: every search engine and AI crawler request, verified against the crawlers' published IP lists, with the network and country behind each request and fake crawlers flagged.
-16. Redirects and 404 monitor: real missing pages separated from bot scanners and probes, with a one-click 301 fix for the ones worth redirecting.
-17. Site Graph (beta): how your pages link, grouped into topic clusters with pillar pages, coloured by audit grade, with orphan pages and missing links highlighted.
-18. Migration: import SEO metadata, schema, settings and redirects from Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection in one click, safe to re-run.
+16. Technical SEO → Redirects & 404s: real missing pages separated from bot scanners and probes, with a one-click 301 fix for the ones worth redirecting.
+17. SEO Audit → Site Structure (beta): how your pages link, grouped into topic clusters with pillar pages, coloured by audit grade, with orphan pages and missing links highlighted.
+18. Settings → Migration: import SEO metadata, schema, settings and redirects from Yoast SEO, Rank Math, All in One SEO, SEOPress or Redirection in one click, safe to re-run.
+
+== Upgrade Notice ==
+
+= 1.0.3 =
+New Overview of how your site is doing in search, a Search & AI section for keywords and AI visibility, a reorganised menu (old links still work), faster saves and admin screens, and a smaller database.
 
 == Changelog ==
+
+= 1.0.3 =
+* New: an Overview answers how the site is doing in search, what to fix next and where it is heading: a plain-language summary of risks and wins, clicks, searches, pages in Google, visits by channel, device and city, the next fixes ranked by impact, both health scores, quick-win searches and daily trends. It reads only data already on your site, so it opens instantly and works with whatever you have connected.
+* New: the Overview also shows what only your site knows: Googlebot, Bingbot and AI crawler visits, visits from AI assistants, sitemap size and IndexNow submissions, SEO fixes made this month, thin pages and heading problems, unresolved 404s and redirects, how many pages have their own title, description and schema, and your last import. Each number opens the exact list behind it.
+* New: a Search & AI section brings Keywords, Rankings and AI Visibility together as one flow. Keywords opens on Overview, Your keywords, Potential (Search Console searches you are not tracking yet, added in one click) and Check a keyword. Old links and bookmarks still open the right screen.
+* New: Search Console searches in Google Insights and the Overview quick wins can be sent to Rankings in one click, and Your keywords points to Rankings when nothing is tracked there yet. Rankings is part of Digispot AI Pro, included in every paid Digispot AI plan; keywords open in its Add dialog and nothing is checked until you confirm.
+* Faster: saving a post no longer waits for the sitemap to rebuild. Changes made close together are gathered into one background update about a minute later, and large sites build their sitemaps in small batches.
+* Lighter pages: fewer database reads on every visit (redirects, site title and settings), and lower background load on quiet sites.
+* Faster admin: Digispot screens load only what they show, so the first screen opens with about a fifth of the download. Search Console syncs fetch each report once instead of once per hundred pages, and "Sync now" and the main image speed test run in the background, so they no longer stop at your host's time limit.
+* Smaller database: site-wide audits no longer store a copy of every page in your options table, and copies left by earlier versions are cleared after the update. Audits and Google checks no longer wake the site every minute when there is nothing to do.
+* Easier to find your way: the Digispot AI menu is reorganised so each tool sits with the work it belongs to. After the update, a one-time note at the top of Digispot AI shows where each moved screen now lives, and old links and bookmarks still work.
 
 = 1.0.2 =
 * New: connect Claude, ChatGPT, Cursor or VS Code with one link. Paste your site's AI agent address into the app, approve it in wp-admin and it is connected. No application password to copy and nothing to install.

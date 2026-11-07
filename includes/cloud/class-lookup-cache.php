@@ -123,6 +123,41 @@ class Digispot_Lookup_Cache {
     }
 
     /**
+     * Cached payloads for many keys of one type in one query (read only; misses and expired
+     * rows are left out). Keyed by cache key.
+     *
+     * @param string   $type Lookup type.
+     * @param string[] $keys Cache keys.
+     * @return array<string, array>
+     */
+    public static function get_many( $type, array $keys ) {
+        $keys = array_values( array_unique( array_filter( array_map( 'strval', $keys ) ) ) );
+        if ( empty( $keys ) ) {
+            return array();
+        }
+        self::ensure_table();
+        $out = array();
+        foreach ( array_chunk( $keys, 200 ) as $chunk ) {
+            $rows = Digispot_Database_Helper::safe_get_results(
+                'SELECT cache_key, payload FROM %i WHERE lookup_type = %s AND expires_at > %s AND cache_key IN (' . implode( ',', array_fill( 0, count( $chunk ), '%s' ) ) . ')',
+                self::table(),
+                array_merge( array( $type, current_time( 'mysql', true ) ), $chunk ),
+                ARRAY_A
+            );
+            if ( ! is_array( $rows ) ) {
+                continue;
+            }
+            foreach ( $rows as $row ) {
+                $payload = json_decode( (string) $row['payload'], true );
+                if ( is_array( $payload ) ) {
+                    $out[ (string) $row['cache_key'] ] = $payload;
+                }
+            }
+        }
+        return $out;
+    }
+
+    /**
      * Store a payload for (type, key). $meta: 'subject' (human-readable input),
      * 'market', 'dataset_version'.
      */
@@ -145,6 +180,17 @@ class Digispot_Lookup_Cache {
             ),
             array( '%s', '%s', '%s', '%s', '%s', '%s', '%s', '%s' )
         );
+    }
+
+    /** Drop one cached entry (an add-on after a live refresh of the same data). */
+    public static function delete( $type, $key ) {
+        self::ensure_table();
+        $n = Digispot_Database_Helper::safe_query(
+            'DELETE FROM %i WHERE lookup_type = %s AND cache_key = %s',
+            self::table(),
+            array( $type, $key )
+        );
+        return is_wp_error( $n ) ? 0 : (int) $n;
     }
 
     /** Drop every row of a type (optionally one market) whose dataset version is not $version. */

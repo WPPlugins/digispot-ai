@@ -28,6 +28,8 @@ class Digispot_IndexNow {
     const OPT_ENABLED  = 'digispot_indexnow_enabled';
     const ENDPOINT     = 'https://api.indexnow.org/indexnow';
     const CRON_HOOK    = 'digispot_indexnow_submit';
+    /** URLs accepted per day (site date), last 14 days, plus the last success time. Autoload off. */
+    const OPT_LOG      = 'digispot_indexnow_log';
 
     public function init() {
         // Serve the key verification file at /<key>.txt.
@@ -157,6 +159,9 @@ class Digispot_IndexNow {
         $code = (int) wp_remote_retrieve_response_code( $response );
         // IndexNow returns 200 or 202 on success.
         $ok = in_array( $code, array( 200, 202 ), true );
+        if ( $ok ) {
+            self::record_submission( count( $clean ) );
+        }
 
         return array(
             'status'    => $ok ? 'applied' : 'failed',
@@ -167,6 +172,34 @@ class Digispot_IndexNow {
             'host'      => $host,
             'http_code' => $code,
         );
+    }
+
+    /** Adds accepted URLs to today's count; keeps 14 days. */
+    private static function record_submission( int $urls ) {
+        $log  = get_option( self::OPT_LOG, array() );
+        $days = is_array( $log ) && isset( $log['days'] ) && is_array( $log['days'] ) ? $log['days'] : array();
+        $today          = wp_date( 'Y-m-d' );
+        $days[ $today ] = (int) ( $days[ $today ] ?? 0 ) + $urls;
+        krsort( $days );
+        update_option( self::OPT_LOG, array( 'days' => array_slice( $days, 0, 14, true ), 'last_at' => time() ), false );
+    }
+
+    /**
+     * URLs accepted by IndexNow over the last 7 days (today included) and the last success time.
+     *
+     * @return array{sent_7d:int, last_at:int|null}
+     */
+    public static function submission_log(): array {
+        $log  = get_option( self::OPT_LOG, array() );
+        $days = is_array( $log ) && isset( $log['days'] ) && is_array( $log['days'] ) ? $log['days'] : array();
+        $from = wp_date( 'Y-m-d', time() - 6 * DAY_IN_SECONDS );
+        $sent = 0;
+        foreach ( $days as $day => $n ) {
+            if ( (string) $day >= $from ) {
+                $sent += (int) $n;
+            }
+        }
+        return array( 'sent_7d' => $sent, 'last_at' => ! empty( $log['last_at'] ) ? (int) $log['last_at'] : null );
     }
 
     /**

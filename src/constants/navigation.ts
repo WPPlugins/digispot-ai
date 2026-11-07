@@ -4,8 +4,8 @@ import { canAccess, type AccessLevel } from '../lib/access';
 import {
   BarChart3,
   Bot,
-  FileText,
-  Link as LinkIcon,
+  KeyRound,
+  LineChart,
   Network,
   Plug,
   Settings,
@@ -32,11 +32,15 @@ export interface NavSection {
 }
 
 export const NAV_SECTIONS: NavSection[] = [
-  { id: 'dashboard', label: __('Dashboard', 'digispot-ai'), path: '/', match: '/', wpSlug: 'digispot-ai', icon: BarChart3 },
+  { id: 'dashboard', label: __('Overview', 'digispot-ai'), path: '/', match: '/', wpSlug: 'digispot-ai', icon: BarChart3 },
+  // Pages, issues (fixed here, with AI), content, structure and links: everything the audit found.
   { id: 'seo-audit', label: __('SEO Audit', 'digispot-ai'), path: '/seo-audit', match: '/seo-audit', wpSlug: 'digispot-ai-seo-audit', icon: Target },
-  { id: 'performance', label: __('Performance', 'digispot-ai'), path: '/performance', match: '/performance', wpSlug: 'digispot-ai-google-services', icon: LinkIcon },
-  { id: 'ai-seo', label: __('AI SEO', 'digispot-ai'), path: '/ai-seo', match: '/ai-seo', wpSlug: 'digispot-ai-ai-settings', icon: Sparkles },
-  { id: 'content', label: __('Content', 'digispot-ai'), path: '/content', match: '/content', wpSlug: 'digispot-ai-pages', icon: FileText },
+  // Keywords → Rankings → AI Visibility: one journey, in the order the Spider desktop app uses.
+  { id: 'search-ai', label: __('Search & AI', 'digispot-ai'), path: '/search-ai/keywords', match: '/search-ai', wpSlug: 'digispot-ai-search-ai', icon: KeyRound },
+  // Free Google data (Search Console, Analytics, Core Web Vitals). The route keeps its 1.0.x prefix.
+  { id: 'performance', label: __('Analytics', 'digispot-ai'), path: '/performance', match: '/performance', wpSlug: 'digispot-ai-google-services', icon: LineChart },
+  // Set-once settings for how the site shows in results: titles, schema, local business, llms.txt.
+  { id: 'appearance', label: __('Search Appearance', 'digispot-ai'), path: '/appearance', match: '/appearance', wpSlug: 'digispot-ai-appearance', icon: Sparkles },
   { id: 'technical', label: __('Technical SEO', 'digispot-ai'), path: '/technical', match: '/technical', wpSlug: 'digispot-ai-sitemap', icon: Network },
   { id: 'crawl-log', label: __('Crawl Log', 'digispot-ai'), path: '/crawl-log', match: '/crawl-log', wpSlug: 'digispot-ai-crawl-log', icon: Bot },
   { id: 'ai-agent', label: __('AI Agent (MCP)', 'digispot-ai'), path: '/ai-agent', match: '/ai-agent', wpSlug: 'digispot-ai-agent', icon: Plug },
@@ -45,9 +49,11 @@ export const NAV_SECTIONS: NavSection[] = [
 
 /** Access each section needs (matches the WordPress menu in add_admin_menu()). */
 const SECTION_ACCESS: Record<string, AccessLevel> = {
+  appearance: 'settings',
   technical: 'settings',
   'crawl-log': 'settings',
-  settings: 'settings',
+  // Every Settings tab is admin-only since Site & Branding moved to Search Appearance.
+  settings: 'admin',
   'ai-agent': 'admin',
 };
 

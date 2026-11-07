@@ -880,7 +880,7 @@ class Digispot_Seo_Write_Abilities {
 			return new WP_Error(
 				'digispot_schema_source',
 				/* translators: %s: current site schema source, e.g. local-seo or imported */
-				sprintf( __( 'The site entity comes from "%s", not the manual Organization settings. Change it on the Site & Branding screen so nothing is replaced by accident.', 'digispot-ai' ), $source ),
+				sprintf( __( 'The site entity comes from "%s", not the manual Organization settings. Change it under Search Appearance → Site & schema so nothing is replaced by accident.', 'digispot-ai' ), $source ),
 				array( 'status' => 409 )
 			);
 		}

@@ -868,164 +868,57 @@ class Digispot_GSC_Sync_Service {
      * Get selected GSC property
      */
     /**
-     * ============================================
-     * BATCH SYNC: For Intelligent Sync Manager
-     * ============================================
+     * Sync one whole window for the Intelligent Sync Manager.
      *
-     * Syncs a specific batch of URLs (chunked processing for large sites)
+     * One report per window, paged with startRow (fetch_all_gsc_rows) and
+     * upserted per page from the response. Search Console has no "these N
+     * URLs" filter, so asking per batch of site URLs downloaded the full
+     * report again for every batch.
      *
-     * @param array $urls Array of URLs to sync
-     * @param string $window Time window (7d or 30d)
+     * @param string $window 7d (pages + top keywords) or any longer window
+     *                       (the daily grain every duration is sliced from).
+     * @return array|WP_Error ['pages_synced' => int, 'rows_received' => int, 'partial' => string]
+     */
+    public function sync_window($window = '7d') {
+        if ('7d' === $window) {
+            $result = $this->sync_7day_window();
+            if (is_wp_error($result)) {
+                return $result;
+            }
+            return [
+                'pages_synced'  => (int) ($result['pages_updated'] ?? 0),
+                'rows_received' => (int) ($result['rows_received'] ?? 0),
+                'partial'       => '',
+            ];
+        }
+
+        $days = 'today' === $window ? 3 : (int) $window;
+        $result = $this->sync_daily($days > 0 ? min($days, 90) : 30);
+        if (is_wp_error($result)) {
+            return $result;
+        }
+        return [
+            'pages_synced'  => (int) ($result['rows_saved'] ?? 0),
+            'rows_received' => (int) ($result['rows_saved'] ?? 0),
+            'partial'       => (string) ($result['partial'] ?? ''),
+        ];
+    }
+
+    /**
+     * Kept for callers of the 1.0.2 batch API. The URL list is ignored: the
+     * whole window is synced once (see sync_window()).
+     *
+     * @param array  $urls   Unused.
+     * @param string $window Time window.
      * @return array|WP_Error
      */
     public function sync_batch($urls, $window = '7d') {
-        Digispot_Logger::debug( 'GSC Batch Sync: Starting batch of ' . count($urls) . ' URLs' );
-
-        $access_token = $this->oauth->get_access_token('gsc');
-        if (is_wp_error($access_token)) {
-            return $access_token;
+        $result = $this->sync_window($window);
+        if (is_wp_error($result)) {
+            return $result;
         }
-
-        $property = $this->get_selected_property();
-        if (!$property) {
-            return new WP_Error('no_property', __( 'No GSC property selected', 'digispot-ai' ));
-        }
-
-        // Date range based on window
-        $days = $window === '7d' ? 7 : 30;
-        $end_date = gmdate('Y-m-d', strtotime('-1 day'));
-        $start_date = gmdate('Y-m-d', strtotime("-{$days} days"));
-
-        Digispot_Logger::debug( "GSC Batch: Date range = $start_date to $end_date (window: $window)" );
-
-        // CRITICAL FIX: Don't use URL filters - they're broken in GSC API
-        // Instead, fetch all data and filter in PHP (more reliable)
-        // URL filters with 'and' groupType require ALL URLs to match (impossible)
-        // URL filters with 'or' are not supported by GSC API
-
-        $start_time = microtime(true);
-
-        // API Request WITHOUT URL filtering (fetch all, filter later)
-        $response = wp_remote_post(
-            'https://www.googleapis.com/webmasters/v3/sites/' . urlencode($property) . '/searchAnalytics/query',
-            [
-                'headers' => [
-                    'Authorization' => 'Bearer ' . $access_token,
-                    'Content-Type' => 'application/json'
-                ],
-                'body' => json_encode([
-                    'startDate' => $start_date,
-                    'endDate' => $end_date,
-                    'dimensions' => ['page', 'query', 'device'],
-                    'rowLimit' => 25000
-                ]),
-                'timeout' => 60 // Longer timeout for batches
-            ]
-        );
-
-        $duration_ms = round((microtime(true) - $start_time) * 1000);
-
-        global $wpdb;
-        $log_table = $wpdb->prefix . 'digispot_api_logs';
-
-        if (is_wp_error($response)) {
-            Digispot_Logger::error( 'GSC Batch ERROR: ' . $response->get_error_message() );
-
-            // Log failed request
-            $wpdb->insert($log_table, [
-                'service' => 'gsc',
-                'endpoint' => '/searchAnalytics/query',
-                'method' => 'POST',
-                'request_params' => json_encode(['startDate' => $start_date, 'endDate' => $end_date, 'window' => $window]),
-                'status_code' => null,
-                'error_message' => $response->get_error_message(),
-                'is_success' => 0,
-                'duration_ms' => $duration_ms
-            ]);
-
-            return $response;
-        }
-
-        $status_code = wp_remote_retrieve_response_code($response);
-        $body = wp_remote_retrieve_body($response);
-
-        if ($status_code !== 200) {
-            $api_message = Digispot_Google_API_Client::parse_error_message($body, "GSC API returned status $status_code");
-            $is_rate_limited = Digispot_Google_API_Client::is_rate_limited_response($status_code, $body);
-
-            Digispot_Logger::error( "GSC Batch ERROR: Status $status_code — $api_message" );
-
-            $wpdb->insert($log_table, [
-                'service' => 'gsc',
-                'endpoint' => '/searchAnalytics/query',
-                'method' => 'POST',
-                'request_params' => json_encode(['startDate' => $start_date, 'endDate' => $end_date, 'window' => $window]),
-                'status_code' => $status_code,
-                'response_body' => substr($body, 0, 1000),
-                'error_message' => $api_message,
-                'is_success' => 0,
-                'duration_ms' => $duration_ms
-            ]);
-
-            if ($is_rate_limited) {
-                return new WP_Error('rate_limited', __( 'Google API rate limit exceeded. Try again in 15 minutes.', 'digispot-ai' ), ['status' => $status_code]);
-            }
-
-            return new WP_Error('api_error', $api_message, ['status' => $status_code, 'body' => $body]);
-        }
-
-        $data = json_decode($body, true);
-
-        if (json_last_error() !== JSON_ERROR_NONE) {
-            Digispot_Logger::error( 'GSC Batch ERROR: JSON decode failed' );
-
-            $wpdb->insert($log_table, [
-                'service' => 'gsc',
-                'endpoint' => '/searchAnalytics/query',
-                'method' => 'POST',
-                'request_params' => json_encode(['startDate' => $start_date, 'endDate' => $end_date, 'window' => $window]),
-                'status_code' => $status_code,
-                'error_message' => 'JSON decode error: ' . json_last_error_msg(),
-                'is_success' => 0,
-                'duration_ms' => $duration_ms
-            ]);
-
-            return new WP_Error('json_error', __( 'Failed to parse GSC API response', 'digispot-ai' ));
-        }
-
-        $rows_received = isset($data['rows']) ? count($data['rows']) : 0;
-
-        // Save metrics (reuse existing save method)
-        $saved = $window === '7d'
-            ? $this->save_7day_metrics($data)
-            : $this->save_30day_metrics($data);
-
-        Digispot_Logger::info( "GSC Batch: Saved $saved pages from batch (received $rows_received rows)" );
-
-        // Log successful request
-        $wpdb->insert($log_table, [
-            'service' => 'gsc',
-            'endpoint' => '/searchAnalytics/query',
-            'method' => 'POST',
-            'request_params' => json_encode([
-                'startDate' => $start_date,
-                'endDate' => $end_date,
-                'window' => $window,
-                'dimensions' => ['page', 'query', 'device']
-            ]),
-            'status_code' => $status_code,
-            'response_body' => $rows_received > 0 ? "Received $rows_received rows" : 'Empty response',
-            'rows_returned' => $rows_received,
-            'rows_saved' => $saved,
-            'is_success' => 1,
-            'duration_ms' => $duration_ms
-        ]);
-
-        return [
-            'pages_synced' => $saved,
-            'urls_requested' => count($urls),
-            'rows_received' => $rows_received
-        ];
+        $result['urls_requested'] = is_array($urls) ? count($urls) : 0;
+        return $result;
     }
 
     private function get_selected_property() {

@@ -29,6 +29,9 @@ class Digispot_404_Monitor {
     /** Max distinct URLs to keep; oldest-by-last-seen pruned beyond this. */
     const MAX_ROWS = 5000;
 
+    /** New URLs per cap check (the table may run this many rows over MAX_ROWS, briefly). */
+    const PRUNE_EVERY = 25;
+
     public function __construct() {
         global $wpdb;
         $this->table_name = $wpdb->prefix . 'digispot_404_log';
@@ -85,7 +88,13 @@ class Digispot_404_Monitor {
         $referrer   = isset( $_SERVER['HTTP_REFERER'] ) ? esc_url_raw( wp_unslash( $_SERVER['HTTP_REFERER'] ) ) : '';
         $user_agent = isset( $_SERVER['HTTP_USER_AGENT'] ) ? substr( sanitize_text_field( wp_unslash( $_SERVER['HTTP_USER_AGENT'] ) ), 0, 255 ) : '';
 
-        $this->record( $path, $referrer, $user_agent );
+        // Written after the response is built, not before it.
+        add_action(
+            'shutdown',
+            function () use ( $path, $referrer, $user_agent ) {
+                $this->record( $path, $referrer, $user_agent );
+            }
+        );
     }
 
     /**
@@ -95,8 +104,8 @@ class Digispot_404_Monitor {
         global $wpdb;
 
         // Upsert on the unique url key: increment hits + refresh last_seen.
-        $now = current_time( 'mysql' );
-        $wpdb->query(
+        $now      = current_time( 'mysql' );
+        $affected = $wpdb->query(
             $wpdb->prepare(
                 "INSERT INTO {$this->table_name} (url, referrer, user_agent, hits, first_seen, last_seen)
                  VALUES (%s, %s, %s, 1, %s, %s)
@@ -111,7 +120,11 @@ class Digispot_404_Monitor {
             )
         );
 
-        $this->maybe_prune();
+        // Only a new URL (1 row affected; a repeat hit reports 2) can grow the
+        // table, and the cap is checked on about one in PRUNE_EVERY of those.
+        if ( 1 === (int) $affected && 1 === wp_rand( 1, self::PRUNE_EVERY ) ) {
+            $this->maybe_prune();
+        }
     }
 
     /**

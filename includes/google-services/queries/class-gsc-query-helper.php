@@ -1263,4 +1263,6 @@ function digispot_gsc_flush_all_insight_caches() {
     foreach (array(7, 14, 28) as $days) {
         delete_transient('digispot_gsc_decay_' . $days);
     }
+    // The Overview reads the same rows.
+    delete_transient('digispot_overview_cache');
 }

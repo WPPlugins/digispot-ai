@@ -178,7 +178,6 @@ class Digispot_Cloud_Keywords {
                 'languageCode'  => self::LANGUAGE,
                 'fetchRelated'  => (bool) $related,
                 'relatedLimit'  => self::RELATED_LIMIT,
-                'unlock'        => true,
                 'forceRefresh'  => (bool) $refresh,
             ),
             array( 'host' => 'data', 'timeout' => 45 )
@@ -357,6 +356,8 @@ add_filter(
         $summary['keyword_research'] = array(
             'can_spend' => Digispot_Cloud_Keywords::can_spend(),
             'costs'     => Digispot_Cloud_Keywords::costs(),
+            // 1.0.3: markets paid data covers, so Discover can say so before Research.
+            'markets'   => array_keys( Digispot_Cloud_Keywords::LOCATION_CODES ),
         );
         return $summary;
     }

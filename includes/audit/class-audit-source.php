@@ -163,7 +163,8 @@ class Digispot_Audit_Source {
 
 	/**
 	 * Fetch the fully-rendered HTML of the post's public URL. Cached per post
-	 * for 1 hour (shared transient with the pre-refactor implementation) and
+	 * (Digispot_Page_Fetcher::cache_get(): this request, or 1 hour in a
+	 * persistent object cache) and
 	 * memoized per-instance (NOT process-wide — each source is scoped to one
 	 * run, so a preview's memo never leaks into another request).
 	 *
@@ -184,8 +185,7 @@ class Digispot_Audit_Source {
 			return $this->rendered_memo = $external;
 		}
 
-		$cache_key = 'digispot_rendered_' . $this->post_id;
-		$cached    = get_transient( $cache_key );
+		$cached = Digispot_Page_Fetcher::cache_get( $this->post_id );
 		if ( false !== $cached ) {
 			return $this->rendered_memo = is_string( $cached ) ? $cached : '';
 		}
@@ -198,28 +198,29 @@ class Digispot_Audit_Source {
 		// fetch() already does public-first-then-loopback-fallback (see its
 		// docblock) — one timed call instead of the two separate helpers, so
 		// fetch_metrics() reflects the request that actually produced the
-		// cached HTML. Additive transient beside the html one (1.0.1); the
-		// donor/live-score logic above is untouched.
+		// cached HTML. The page and its timing stay in memory for this
+		// request (or in a persistent object cache) and never in wp_options.
 		$fetch = Digispot_Page_Fetcher::fetch( $url, array( 'timeout' => 15 ) );
 		$html  = $fetch['html'];
 
-		set_transient(
-			'digispot_fetch_meta_' . $this->post_id,
+		Digispot_Page_Fetcher::cache_set(
+			$this->post_id,
 			array(
 				'elapsed_ms' => $fetch['elapsed_ms'] ?? null,
 				'bytes'      => strlen( $html ),
 				'status'     => $fetch['status'],
 				'headers'    => $fetch['headers'],
 			),
-			HOUR_IN_SECONDS
+			HOUR_IN_SECONDS,
+			'meta'
 		);
 
 		if ( '' === $html ) {
-			set_transient( $cache_key, '', 5 * MINUTE_IN_SECONDS );
+			Digispot_Page_Fetcher::cache_set( $this->post_id, '', 5 * MINUTE_IN_SECONDS );
 			return $this->rendered_memo = '';
 		}
 
-		set_transient( $cache_key, $html, HOUR_IN_SECONDS );
+		Digispot_Page_Fetcher::cache_set( $this->post_id, $html, HOUR_IN_SECONDS );
 		return $this->rendered_memo = $html;
 	}
 
@@ -233,7 +234,7 @@ class Digispot_Audit_Source {
 	 * @return array{elapsed_ms:?float,bytes:int,status:int,headers:array}|null
 	 */
 	public function fetch_metrics() {
-		$cached = get_transient( 'digispot_fetch_meta_' . $this->post_id );
+		$cached = Digispot_Page_Fetcher::cache_get( $this->post_id, 'meta' );
 		return is_array( $cached ) ? $cached : null;
 	}
 

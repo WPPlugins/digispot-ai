@@ -3,6 +3,8 @@
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
+
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-page-fetcher.php';
 /**
  * SEO Async Handler
  *
@@ -21,6 +23,15 @@ class Digispot_SEO_Async_Handler {
 	/** Bump when checks or scoring change, so every page is re-scored once. */
 	const ENGINE_VERSION = '1.0.1';
 
+	/** Queue worker hook: a 15-minute sweep plus a one-off run whenever pages are queued. */
+	const QUEUE_HOOK = 'digispot_process_seo_queue';
+
+	/** 900-second schedule; the broken-link scanner registers the same name and interval. */
+	const SWEEP_SCHEDULE = 'digispot_quarter_hour';
+
+	/** Args that mark the one-off run, so it never collides with the args-less sweep. */
+	const KICK_ARGS = array( 'kick' );
+
 	/**
 	 * Initialize the async handler
 	 */
@@ -32,7 +43,10 @@ class Digispot_SEO_Async_Handler {
 		add_action( 'updated_post_meta', array( $this, 'on_meta_update' ), 10, 4 );
 
 		// Register queue processor
-		add_action( 'digispot_process_seo_queue', array( $this, 'process_queue' ) );
+		add_action( self::QUEUE_HOOK, array( $this, 'process_queue' ) );
+		if ( ! has_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) ) ) {
+			add_filter( 'cron_schedules', array( __CLASS__, 'cron_schedules' ) ); // phpcs:ignore WordPress.WP.CronInterval.ChangeDetected -- 15 minutes.
+		}
 
 		// Register manual queue triggers
 		add_action( 'digispot_queue_analysis', array( $this, 'queue_analysis_from_hook' ), 10, 1 );
@@ -49,15 +63,55 @@ class Digispot_SEO_Async_Handler {
 
 		// Schedule cron events if not already scheduled
 		$this->schedule_cron_events();
+
+		if ( is_admin() && ! has_action( 'admin_init', array( __CLASS__, 'purge_leftover_renders' ) ) ) {
+			// 0 args: admin_init passes '' and the batch size must keep its default.
+			add_action( 'admin_init', array( __CLASS__, 'purge_leftover_renders' ), 20, 0 );
+		}
+	}
+
+	/**
+	 * Up to 1.0.2 every audited page left its rendered HTML (and the fetch
+	 * timing) in wp_options as a transient. Remove those rows in batches on
+	 * admin loads until none are left, then stop checking.
+	 *
+	 * @param int $batch Rows per prefix per call.
+	 * @return int Rows deleted.
+	 */
+	public static function purge_leftover_renders( $batch = 1000 ) {
+		if ( get_option( 'digispot_render_rows_purged' ) ) {
+			return 0;
+		}
+		global $wpdb;
+		$batch   = max( 1, (int) $batch );
+		$deleted = 0;
+		$more    = false;
+		foreach ( array( '_transient_digispot_rendered_', '_transient_timeout_digispot_rendered_', '_transient_digispot_fetch_meta_', '_transient_timeout_digispot_fetch_meta_' ) as $prefix ) {
+			// phpcs:ignore WordPress.DB.DirectDatabaseQuery
+			$n = $wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s LIMIT %d", $wpdb->esc_like( $prefix ) . '%', $batch ) );
+			if ( false === $n ) {
+				return $deleted; // Try again on the next admin load.
+			}
+			$deleted += (int) $n;
+			$more     = $more || (int) $n >= $batch;
+		}
+		if ( ! $more ) {
+			update_option( 'digispot_render_rows_purged', 1, true );
+		}
+		return $deleted;
 	}
 
 	/**
 	 * Schedule WP-Cron events
 	 */
 	private function schedule_cron_events() {
-		// Queue processor: Every 1 minute
-		if ( ! wp_next_scheduled( 'digispot_process_seo_queue' ) ) {
-			wp_schedule_event( time(), 'every_minute', 'digispot_process_seo_queue' );
+		// Queue processor: a 15-minute sweep. Queuing a page schedules a
+		// one-off run right away (kick_queue()), so an empty queue no longer
+		// wakes WP-Cron every minute. Replaces 1.0.2's every-minute event
+		// in place on update (activation never runs on a WordPress.org update).
+		if ( self::SWEEP_SCHEDULE !== wp_get_schedule( self::QUEUE_HOOK ) ) {
+			wp_clear_scheduled_hook( self::QUEUE_HOOK );
+			wp_schedule_event( time() + 15 * MINUTE_IN_SECONDS, self::SWEEP_SCHEDULE, self::QUEUE_HOOK );
 		}
 
 		// Queue cleanup: Daily
@@ -68,6 +122,31 @@ class Digispot_SEO_Async_Handler {
 		// Site health: Daily
 		if ( ! wp_next_scheduled( 'digispot_site_audit_daily' ) ) {
 			wp_schedule_event( time(), 'daily', 'digispot_site_audit_daily' );
+		}
+	}
+
+	/**
+	 * @param array $schedules Cron schedules.
+	 * @return array
+	 */
+	public static function cron_schedules( $schedules ) {
+		if ( ! isset( $schedules[ self::SWEEP_SCHEDULE ] ) ) {
+			$schedules[ self::SWEEP_SCHEDULE ] = array(
+				'interval' => 15 * MINUTE_IN_SECONDS,
+				'display'  => did_action( 'after_setup_theme' ) ? __( 'Every 15 minutes', 'digispot-ai' ) : 'Every 15 minutes',
+			);
+		}
+		return $schedules;
+	}
+
+	/**
+	 * Run the queue worker soon. One pending one-off run at a time.
+	 *
+	 * @param int $delay Seconds from now.
+	 */
+	public static function kick_queue( $delay = 0 ) {
+		if ( ! wp_next_scheduled( self::QUEUE_HOOK, self::KICK_ARGS ) ) {
+			wp_schedule_single_event( time() + max( 0, (int) $delay ), self::QUEUE_HOOK, self::KICK_ARGS );
 		}
 	}
 
@@ -149,7 +228,7 @@ class Digispot_SEO_Async_Handler {
 
 			// Clear transient caches (analysis + rendered-page HTML).
 			delete_transient( "digispot_seo_{$post_id}" );
-			delete_transient( "digispot_rendered_{$post_id}" );
+			Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 		}
 	}
 
@@ -187,7 +266,7 @@ class Digispot_SEO_Async_Handler {
 		if ( $this->needs_analysis( $post_id ) ) {
 			$this->queue_analysis( $post_id, 7 ); // High priority for meta changes
 			delete_transient( "digispot_seo_{$post_id}" );
-			delete_transient( "digispot_rendered_{$post_id}" );
+			Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 		}
 	}
 
@@ -206,7 +285,7 @@ class Digispot_SEO_Async_Handler {
 		}
 		$this->queue_analysis( $post_id, $priority );
 		delete_transient( "digispot_seo_{$post_id}" );
-		delete_transient( "digispot_rendered_{$post_id}" );
+		Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 		return true;
 	}
 
@@ -385,6 +464,7 @@ class Digispot_SEO_Async_Handler {
 				array( '%d', '%s', '%d', '%s', '%d' )
 			);
 		}
+		self::kick_queue();
 	}
 
 	/**
@@ -433,27 +513,31 @@ class Digispot_SEO_Async_Handler {
 			$ids = $wpdb->get_col( $wpdb->prepare( "SELECT post_id FROM {$table} WHERE status = 'pending' AND updated_at = %s", $now ) );
 			foreach ( $ids as $id ) {
 				delete_transient( 'digispot_seo_' . (int) $id );
-				delete_transient( 'digispot_rendered_' . (int) $id );
+				Digispot_Page_Fetcher::cache_forget( (int) $id );
 			}
 		} else {
+			// Prefix LIKE uses the option_name index; REGEXP scanned every option row.
 			foreach ( array( 'digispot_seo_', 'digispot_rendered_' ) as $prefix ) {
 				$wpdb->query(
 					$wpdb->prepare(
-						"DELETE FROM {$wpdb->options} WHERE option_name REGEXP %s OR option_name REGEXP %s",
-						'^_transient_' . $prefix . '[0-9]+$',
-						'^_transient_timeout_' . $prefix . '[0-9]+$'
+						"DELETE FROM {$wpdb->options} WHERE option_name LIKE %s OR option_name LIKE %s",
+						$wpdb->esc_like( '_transient_' . $prefix ) . '%',
+						$wpdb->esc_like( '_transient_timeout_' . $prefix ) . '%'
 					)
 				);
 			}
 		}
 		// phpcs:enable
+		if ( $count > 0 ) {
+			self::kick_queue();
+		}
 		return $count;
 	}
 
 	/**
 	 * Process queue (called by WP-Cron)
 	 */
-	public function process_queue() {
+	public function process_queue( $trigger = '' ) {
 		global $wpdb;
 
 		$table      = $wpdb->prefix . 'digispot_seo_queue';
@@ -542,7 +626,20 @@ class Digispot_SEO_Async_Handler {
 				$item->attempts = (int) $item->attempts + 1;
 			}
 
-			$this->process_item( $item );
+			// Queue renders stay in memory and go once the item is analysed.
+			Digispot_Page_Fetcher::bulk( true );
+			try {
+				$this->process_item( $item );
+			} finally {
+				Digispot_Page_Fetcher::bulk( false );
+				Digispot_Page_Fetcher::cache_forget( (int) $item->post_id );
+			}
+		}
+
+		// More waiting: run again shortly instead of waiting for the sweep.
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table.
+		if ( $wpdb->get_var( "SELECT 1 FROM {$table} WHERE status = 'pending' LIMIT 1" ) ) {
+			self::kick_queue( MINUTE_IN_SECONDS );
 		}
 	}
 
@@ -818,7 +915,13 @@ class Digispot_SEO_Async_Handler {
 				}
 
 				// Process and collect result.
-				$result = $this->process_item_with_result( $item );
+				Digispot_Page_Fetcher::bulk( true );
+				try {
+					$result = $this->process_item_with_result( $item );
+				} finally {
+					Digispot_Page_Fetcher::bulk( false );
+					Digispot_Page_Fetcher::cache_forget( (int) $item->post_id );
+				}
 				$processed[] = $result;
 			}
 		}
@@ -1024,7 +1127,7 @@ class Digispot_SEO_Async_Handler {
 			// Trigger with high priority (8) as it is a manual request
 			$this->queue_analysis( $post_id, 8 );
 			delete_transient( "digispot_seo_{$post_id}" );
-			delete_transient( "digispot_rendered_{$post_id}" );
+			Digispot_Page_Fetcher::cache_forget( (int) $post_id );
 		}
 	}
 

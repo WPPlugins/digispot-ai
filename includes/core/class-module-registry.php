@@ -40,10 +40,16 @@ class Digispot_Module_Registry {
     private function __construct() {}
 
     /**
-     * Register a module. Last registration for a given id wins.
+     * Register a module. Last registration for a given id wins — that is how an
+     * add-on replaces the locked stub of a Pro module with the real one.
      */
     public function register_module( Digispot_Module $module ): void {
         $this->modules[ $module->id() ] = $module;
+    }
+
+    /** Remove a module from this request's registry (tests; an add-on going dormant). */
+    public function unregister_module( string $id ): void {
+        unset( $this->modules[ $id ] );
     }
 
     /** @return array<string, Digispot_Module> */
@@ -89,7 +95,7 @@ class Digispot_Module_Registry {
         }
 
         if ( $enabled && $this->is_locked( $module ) ) {
-            return Digispot_Access::error( 'needs_account' );
+            return Digispot_Access::error( Digispot_Access::PRO === $module->requires() ? 'needs_pro' : 'needs_account' );
         }
 
         if ( $enabled ) {
@@ -185,13 +191,21 @@ class Digispot_Module_Registry {
                 'dependencies'    => $module->dependencies(),
                 'requires'        => $module->requires(),
                 'locked'          => $this->is_locked( $module ),
+                // '' for built-in modules; the add-on slug (e.g. digispot-ai-pro) otherwise.
+                'addon'           => $module instanceof Digispot_Module_Base ? $module->addon() : '',
+                'path'            => $module instanceof Digispot_Module_Base ? $module->path() : '',
             );
         }
         return $out;
     }
 
-    /** Whether a module needs a Digispot AI account this site does not have yet. */
+    /** Whether a module needs a Digispot AI account, or the Pro add-on, this site does not have yet. */
     public function is_locked( Digispot_Module $module ): bool {
+        // A catalog stub is only a placeholder: it stays locked even with the add-on active
+        // until the add-on registers the real module under the same id.
+        if ( $module instanceof Digispot_Pro_Module_Stub ) {
+            return true;
+        }
         return ! Digispot_Access::available( $module->requires() );
     }
 

@@ -40,7 +40,7 @@ import {
   type ExactKeyword,
 } from '../../api/cloudKeywordsApi'
 import { CrownIcon } from '../ui/premium-mark'
-import { __, _x, sprintf } from '@wordpress/i18n';
+import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { invalidateAccess } from '../../api/accessApi';
 import { useAccess } from '../../hooks/useAccess';
 import { interpolate } from '../../lib/i18n';
@@ -144,7 +144,7 @@ export const PageSearchDemand: React.FC<PageSearchDemandProps> = ({ postId, onFo
               {state.data.market_label}
               {state.data.market_guessed && (
                 <>
-                  {interpolate(__('(a guess — <link>set your market</link>)', 'digispot-ai'), { link: (c) => <Link to="/content/keywords" className="text-brand-600 hover:underline">{c}</Link> })}
+                  {interpolate(__('(a guess — <link>set your market</link>)', 'digispot-ai'), { link: (c) => <Link to="/search-ai/keywords?tab=check" className="text-brand-600 hover:underline">{c}</Link> })}
                 </>
               )}
             </span>
@@ -216,7 +216,7 @@ function DemandBody({
   if (data.status === 'unsupported') {
     return (
       <p className="text-xs text-gray-600">
-        {interpolate(sprintf(_x('Search demand covers Australia, Canada, India, Ireland, New Zealand, Singapore, the UK and the US. This site points at %s — <link>choose a market</link> if you also target one of these.', '%s: this site\'s market', 'digispot-ai'), data.unsupported || __('another country', 'digispot-ai')), { link: (c) => <Link to="/content/keywords" className="text-brand-600 hover:underline">{c}</Link> })}
+        {interpolate(sprintf(_x('Search demand covers Australia, Canada, India, Ireland, New Zealand, Singapore, the UK and the US. This site points at %s — <link>choose a market</link> if you also target one of these.', '%s: this site\'s market', 'digispot-ai'), data.unsupported || __('another country', 'digispot-ai')), { link: (c) => <Link to="/search-ai/keywords?tab=check" className="text-brand-600 hover:underline">{c}</Link> })}
       </p>
     )
   }
@@ -343,7 +343,7 @@ function ExactPanel({ keyword }: { keyword: string }) {
           <CrownIcon size={10} /> {__('Keyword research · premium, latest data', 'digispot-ai')}
         </div>
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-x-4 gap-y-1 text-2xs">
-          <Fact label="Searches/mo" value={formatTermVolume(x.volume)} />
+          <Fact label={__('Searches/mo', 'digispot-ai')} value={formatTermVolume(x.volume)} />
           <Fact label={__('Difficulty', 'digispot-ai')} value={x.difficulty !== null ? `${Math.round(x.difficulty)} · ${kd?.label}` : '—'} className={tone} />
           <Fact label={__('CPC range', 'digispot-ai')} value={formatCpcRange(x)} />
           <Fact label={__('Trend y/y', 'digispot-ai')} value={formatTrend(x.trend_yearly)} />
@@ -364,7 +364,7 @@ function ExactPanel({ keyword }: { keyword: string }) {
           title={__('Premium: exact volume, keyword difficulty, CPC range, trend and intent', 'digispot-ai')}
         >
           <CrownIcon size={11} />
-          {p.buying === keyword ? __('Getting exact data…', 'digispot-ai') : __('Exact data', 'digispot-ai')}
+          {p.buying === keyword ? __('Getting exact data…', 'digispot-ai') : sprintf(_n('Exact data · %d credit', 'Exact data · %d credits', p.credits.costs.exact, 'digispot-ai'), p.credits.costs.exact)}
         </button>
       ) : (
         <span className="inline-flex items-center gap-1 text-gray-500">
@@ -434,7 +434,7 @@ function TermTable({
           <thead className="text-2xs text-gray-500 border-b border-gray-100">
             <tr>
               <th className="text-left px-3 py-1.5 font-semibold">{__('Keyword', 'digispot-ai')}</th>
-              <th className="text-right px-3 py-1.5 font-semibold whitespace-nowrap">Searches/mo</th>
+              <th className="text-right px-3 py-1.5 font-semibold whitespace-nowrap">{__('Searches/mo', 'digispot-ai')}</th>
               <th className="text-left px-3 py-1.5 font-semibold whitespace-nowrap">{__('On page', 'digispot-ai')}</th>
               <th className="text-left px-3 py-1.5 font-semibold">{__('From', 'digispot-ai')}</th>
               {showGsc && <th className="text-right px-3 py-1.5 font-semibold whitespace-nowrap">{__('Google (impr · pos)', 'digispot-ai')}</th>}

@@ -74,6 +74,8 @@ export interface CreditsResponse {
   data_credits?: { used: number; limit: number; remaining: number } | null
   can_spend: boolean
   costs: { research: number; exact: number }
+  /** Markets paid research covers; absent on older servers (then every market is offered). */
+  markets?: string[]
 }
 
 export const BILLING_URL = digispotAppUrl('/settings/billing', 'keyword_research')
@@ -105,6 +107,7 @@ export function creditsFromAccess(access: AccessSummary | null): CreditsResponse
     data_credits: access.pools.data,
     can_spend: access.account && !!access.keyword_research?.can_spend,
     costs: access.keyword_research?.costs ?? { research: 11, exact: 1 },
+    markets: access.keyword_research?.markets,
   }
 }
 

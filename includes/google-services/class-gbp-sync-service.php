@@ -950,6 +950,18 @@ class Digispot_GBP_Sync_Service {
     }
 
     /**
+     * Window sync for the Intelligent Sync Manager. GBP data is
+     * business-level, so there are no pages to sync and no URL list to build.
+     */
+    public function sync_window($window = '7d') {
+        return [
+            'pages_synced' => 0,
+            'rows_received' => 0,
+            'partial' => '',
+        ];
+    }
+
+    /**
      * BATCH SYNC: For Intelligent Sync Manager
      * GBP is business-level, not page-level, so batch sync doesn't apply
      */

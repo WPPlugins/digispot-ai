@@ -14,6 +14,8 @@ if ( ! defined( 'WPINC' ) ) {
     die;
 }
 
+require_once DIGISPOT_AI_PLUGIN_DIR . 'includes/audit/lib/class-page-fetcher.php';
+
 require_once __DIR__ . '/class-fixplan.php';
 
 class Digispot_Fix_Executor {
@@ -82,7 +84,7 @@ class Digispot_Fix_Executor {
                 $results = $this->purge_and_verify( $results, $unique_touched, $meta_keys );
             } catch ( \Throwable $e ) {
                 foreach ( $unique_touched as $post_id ) {
-                    delete_transient( 'digispot_rendered_' . $post_id );
+                    Digispot_Page_Fetcher::cache_forget( (int) $post_id );
                 }
             }
 
@@ -229,7 +231,7 @@ class Digispot_Fix_Executor {
                 );
                 if ( $site_unreachable ) {
                     // Skip the checker's own fetch during the analyze_post() pass below.
-                    set_transient( 'digispot_rendered_' . $post_id, '', 5 * MINUTE_IN_SECONDS );
+                    Digispot_Page_Fetcher::cache_set( (int) $post_id, '', 5 * MINUTE_IN_SECONDS );
                 }
                 continue;
             }

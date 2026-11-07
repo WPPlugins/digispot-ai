@@ -90,13 +90,13 @@ final class Digispot_Live_Verifier {
 				// Shorter than the 1-hour verified-render TTL below: an outage is
 				// usually transient (host hiccup, WAF blip), so the next check
 				// should retry soon rather than treat it as settled for an hour.
-				set_transient( 'digispot_rendered_' . $post_id, '', 5 * MINUTE_IN_SECONDS );
+				Digispot_Page_Fetcher::cache_set( (int) $post_id, '', 5 * MINUTE_IN_SECONDS );
 				return self::result( self::UNREACHABLE, $url, self::fields( $expected, array() ), __( 'Digispot couldn\'t load this page from your server to check it. Your change is saved.', 'digispot-ai' ), $vendors );
 			}
 
 			$fields = self::fields( $expected, self::actual( $first['html'] ) );
 			if ( self::all_ok( $fields ) ) {
-				set_transient( 'digispot_rendered_' . $post_id, $first['html'], HOUR_IN_SECONDS );
+				Digispot_Page_Fetcher::cache_set( (int) $post_id, $first['html'], HOUR_IN_SECONDS );
 				return self::result( self::VERIFIED, $url, $fields, '', $vendors );
 			}
 
@@ -109,7 +109,7 @@ final class Digispot_Live_Verifier {
 						$again   = Digispot_Cache_Purger::purge_post( $post_id );
 						$vendors = array_values( array_unique( array_merge( $vendors, $again['vendors'] ) ) );
 					}
-					set_transient( 'digispot_rendered_' . $post_id, $fresh['html'], HOUR_IN_SECONDS );
+					Digispot_Page_Fetcher::cache_set( (int) $post_id, $fresh['html'], HOUR_IN_SECONDS );
 					return self::result( self::STALE_CACHE, $url, $fields, self::stale_hint( $vendors ), $vendors );
 				}
 				$fields = $fresh_fields;
@@ -120,7 +120,7 @@ final class Digispot_Live_Verifier {
 			// otherwise fetches the very same page again a moment later.
 			$seed_html = '' !== $fresh['html'] ? $fresh['html'] : $first['html'];
 			if ( '' !== $seed_html ) {
-				set_transient( 'digispot_rendered_' . $post_id, $seed_html, HOUR_IN_SECONDS );
+				Digispot_Page_Fetcher::cache_set( (int) $post_id, $seed_html, HOUR_IN_SECONDS );
 			}
 
 			$result = self::result( self::MISMATCH, $url, $fields, self::mismatch_hint( $fields ), $vendors );

@@ -1,7 +1,9 @@
 /**
  * Main image priority (LCP). Server: includes/performance/init.php.
- * Responses carry data only; every label lives in the components.
+ * Responses carry data only; labels live in the components (testLcp's
+ * timeout and failure messages are the exception).
  */
+import { __ } from '@wordpress/i18n'
 import { apiCall, apiResponse, apiSend } from './getApi'
 
 export interface LcpElement {
@@ -64,8 +66,37 @@ export async function setLcp(
   return { ok: false, message: res.data?.message ?? '' }
 }
 
-export function testLcp(postId: number): Promise<{ before: number | null; after: number | null; element: LcpElement | null }> {
-  return apiSend(`/performance/lcp/${postId}/test`)
+export interface LcpTestResult {
+  before: number | null
+  after: number | null
+  element: LcpElement | null
+}
+
+type LcpTestState =
+  | ({ status: 'done' } & LcpTestResult)
+  | { status: 'queued' | 'running' | 'none' }
+  | { status: 'failed'; message?: string }
+
+const POLL_MS = 4000
+const POLL_LIMIT_MS = 3 * 60 * 1000
+
+/**
+ * PageSpeed takes 15-40 s, so the server runs the test in the background
+ * and this polls until it finishes (or gives up after three minutes).
+ */
+export async function testLcp(postId: number): Promise<LcpTestResult> {
+  const path = `/performance/lcp/${postId}/test`
+  await apiSend<LcpTestState>(path, { background: true })
+  const started = Date.now()
+  while (Date.now() - started < POLL_LIMIT_MS) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_MS))
+    const state = await apiCall<LcpTestState>(path)
+    if (state.status === 'done') return { before: state.before, after: state.after, element: state.element }
+    if (state.status === 'failed' || state.status === 'none') {
+      throw new Error(('message' in state && state.message) || __('PageSpeed could not test the page. Try again in a minute.', 'digispot-ai'))
+    }
+  }
+  throw new Error(__('PageSpeed is taking longer than usual. Try again in a few minutes.', 'digispot-ai'))
 }
 
 export function getLcpRules(): Promise<LcpRules> {

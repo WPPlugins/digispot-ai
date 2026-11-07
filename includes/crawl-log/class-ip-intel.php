@@ -20,7 +20,7 @@
  * `isp`. "Claims Googlebot, comes from AS14061 DigitalOcean" is the finding.
  *
  * Same contract as the rest of the module: NEVER on the visitor request path.
- * Rows resolve in the every-minute cron (resolve_pending) or on an explicit
+ * Rows resolve in the verify cron (resolve_pending) or on an explicit
  * admin lookup; reads (annotate) only touch the cache table. Only crawler IPs
  * are resolved — human visitor IPs never reach the crawl tables.
  *

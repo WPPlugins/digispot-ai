@@ -41,6 +41,22 @@ export interface IpOrigin {
   hosting: string | null
   source: 'dns' | 'rdap' | 'none'
   resolved_at: string
+  /** What this IP did here: only on the single-IP lookup (getIpIntel). */
+  insight?: IpInsight
+}
+
+/** One IP's activity on this site. Mirrors digispot_crawl_ip_insight(). */
+export interface IpInsight {
+  crawl: {
+    hits: number
+    /** Crawlers this IP claimed to be, with the verdict, over the ~7-day detail window. */
+    bots: Array<{ bot_id: string; name: string; verification: string; hits: number; first_seen: string; last_seen: string }>
+    paths: Array<{ path: string; hits: number }>
+  }
+  /** AI-agent calls from this IP; null when the viewer is not an administrator. */
+  agents: Array<{ key: string; name: string; user: string; calls: number; blocked: number; last_seen: string }> | null
+  /** The block-list entry covering this IP. */
+  blocked: { value: string; note: string; expires_at: number } | null
 }
 
 export interface SpoofedNetwork {
@@ -52,6 +68,8 @@ export interface SpoofedNetwork {
   hits: number
   ips: number
   bots: string[]
+  /** Announced ranges the fake hits came from: what "Block network" blocks. */
+  prefixes: string[]
 }
 
 export interface IpRangeSource {
@@ -113,6 +131,8 @@ export interface CrawlStats {
   redirects_enabled?: boolean
   totals: { hits: number; verified: number; spoofed: number; ai_hits: number }
   by_bot: Array<{ bot_id: string; category: string; hits: number; verified: number; spoofed: number }>
+  /** Display name per bot id (e.g. gptbot → GPTBot). */
+  bot_names?: Record<string, string>
   funnel?: ReferralFunnel
   ranges_fetched_at: string | null
   /** Networks sending the most spoofed crawler hits (7d). */
@@ -182,8 +202,25 @@ export interface ReferralTrendPoint {
   hits: number
 }
 
+/** Fake crawler protection. Mirrors Digispot_Crawl_Protect::payload(). */
+export interface CrawlProtect {
+  mode: 'off' | 'block'
+  /** IPs or CIDR ranges that are never blocked. */
+  allow: string[]
+  /** Blocking runs only while ok; otherwise why it is paused. */
+  health: { ok: boolean; reason: '' | 'no_ranges' | 'stale_ranges' | 'proxy' | 'unconfirmed' }
+  /** Fake requests from checkable crawlers in the last 7 days (what blocking turns away). */
+  preview_7d: number
+}
+
 export interface CrawlSettings {
   trust_proxy: boolean
+  protect: CrawlProtect
+}
+
+export interface CrawlSettingsUpdate {
+  trust_proxy?: boolean
+  protect?: Partial<Pick<CrawlProtect, 'mode' | 'allow'>>
 }
 
 export async function getCrawlLog(params: {
@@ -240,7 +277,7 @@ export async function getReferrals(params: { page?: number; per_page?: number; p
   return apiJson(`/crawl-log/referrals?${q.toString()}`)
 }
 
-export async function getReferralTrends(days = 30): Promise<{ series: ReferralTrendPoint[] }> {
+export async function getReferralTrends(days = 30): Promise<{ series: ReferralTrendPoint[]; platforms?: Record<string, { label: string; color: string }> }> {
   return apiJson(`/crawl-log/referrals/trends?days=${days}`)
 }
 
@@ -252,7 +289,7 @@ export async function getCrawlSettings(): Promise<CrawlSettings> {
   return apiJson(`/crawl-log/settings`)
 }
 
-export async function updateCrawlSettings(s: CrawlSettings): Promise<CrawlSettings> {
+export async function updateCrawlSettings(s: CrawlSettingsUpdate): Promise<CrawlSettings> {
   return apiJson(`/crawl-log/settings`, { method: 'POST', body: JSON.stringify(s) })
 }
 

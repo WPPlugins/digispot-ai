@@ -82,7 +82,7 @@ const IssuesSummary: React.FC = () => {
   };
 
   const handleViewPages = (issue: Issue) => {
-    window.location.href = `/wp-admin/admin.php?page=digispot-ai#/ai-seo?issue=${encodeURIComponent(issue.checker_id)}`;
+    window.location.href = `/wp-admin/admin.php?page=digispot-ai#/seo-audit/issues?issue=${encodeURIComponent(issue.checker_id)}`;
   };
 
   const handleBulkFix = (issue: Issue) => {

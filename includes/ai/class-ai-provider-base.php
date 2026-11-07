@@ -11,7 +11,7 @@ if ( ! defined( 'WPINC' ) ) {
 
 abstract class Digispot_AI_Provider_Base implements Digispot_AI_Provider {
 
-    const TIMEOUT = 45;
+    const TIMEOUT = 90; // Long AI briefs; the desktop app allows the same.
     const MAX_ATTEMPTS = 2;
 
     public function requires_key(): bool {

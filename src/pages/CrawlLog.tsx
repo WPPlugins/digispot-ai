@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react"
 import { useSearchParams } from "react-router-dom"
-import { Activity, ShieldCheck, ShieldAlert, Bot, RefreshCw, Trash2, Info, Sparkles, ArrowRight, Search, ListFilter, Clock, CornerUpRight, Check, Globe, ChevronDown, ExternalLink } from "lucide-react"
+import { Activity, ShieldCheck, ShieldAlert, Bot, RefreshCw, Trash2, Info, Sparkles, ArrowRight, Search, ListFilter, Clock, CornerUpRight, Check, Globe, ChevronDown, ExternalLink, Ban } from "lucide-react"
 import { PageHeader } from "../components/ui/page-header"
 import { Card, CardContent } from "../components/ui/card"
 import { Button } from "../components/ui/button"
@@ -11,6 +11,7 @@ import { EmptyState } from "../components/ui/empty-state"
 import { SearchInput } from "../components/ui/search-input"
 import AppNotice from "../components/ui/app-notice"
 import { AppSelect } from "../components/ui/app-select"
+import { InfoTooltip } from "../components/ui/info-tooltip"
 import {
   getCrawlLog,
   getCrawlStats,
@@ -21,19 +22,22 @@ import {
   getReferrals,
   getReferralTrends,
   getCrawlEvents,
-  getIpIntel,
   getIpRanges,
-  type IpOrigin,
   type IpRangesResponse,
   type CrawlHit,
   type CrawlStats,
   type TrendPoint,
-  type Verification,
   type ReferralHit,
   type ReferralTrendPoint,
   type CrawlEvent,
   type CrawlBudgetSummary,
+  type CrawlProtect,
 } from "../api/crawlLogAPI"
+import { FakeCrawlerProtection } from "../components/crawl-log/FakeCrawlerProtection"
+import { IpInsightPanel } from "../components/ip-insight/IpInsightPanel"
+import { BlockedIpsCard } from "../components/ip-insight/BlockedIpsCard"
+import { IpButton, asnLabel, countryFlag, verificationBadge } from "../components/ip-insight/ipDisplay"
+import { blockIps, getIpBlocklist } from "../api/ipBlocklistApi"
 import { redirectsApi } from "../api/handleRedirects"
 import { toUserApiMessage } from "../api/apiErrors"
 import { __, _x, _nx, sprintf } from '@wordpress/i18n';
@@ -49,23 +53,6 @@ import { interpolate } from '../lib/i18n';
  *      Perplexity, Gemini, Copilot, Google AI Mode) — closing the funnel
  *      "AI crawled you → a person clicked through from an AI answer".
  */
-
-const verificationBadge = (v: Verification) => {
-  switch (v) {
-    case "verified_google":
-    case "verified_bing":
-    case "verified_ip":
-    case "verified_asn":
-    case "verified_dns":
-      return <Badge className="bg-green-100 text-green-800">{__('Verified', 'digispot-ai')}</Badge>
-    case "spoofed":
-      return <Badge className="bg-red-100 text-red-800">{__('Spoofed', 'digispot-ai')}</Badge>
-    case "pending":
-      return <Badge className="bg-gray-100 text-gray-600">{__('Verifying…', 'digispot-ai')}</Badge>
-    default:
-      return <Badge className="bg-gray-100 text-gray-600">{__('Claimed', 'digispot-ai')}</Badge>
-  }
-}
 
 /** Colour-code the response the crawler actually received. */
 const statusBadge = (code: number) => {
@@ -87,7 +74,7 @@ interface CrawlLogProps {
 }
 
 export default function CrawlLog({ initialMode = "crawls", hideModeToggle = false }: CrawlLogProps = {}) {
-  const [searchParams] = useSearchParams()
+  const [searchParams, setSearchParams] = useSearchParams()
   const viewParam = searchParams.get("view")
   const resolvedInitial: "crawls" | "referrals" =
     viewParam === "referrals" || viewParam === "crawls" ? viewParam : initialMode
@@ -96,10 +83,12 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
   const [trends, setTrends] = useState<TrendPoint[]>([])
   const [referrals, setReferrals] = useState<ReferralHit[]>([])
   const [refTrends, setRefTrends] = useState<ReferralTrendPoint[]>([])
+  const [refPlatforms, setRefPlatforms] = useState<Record<string, { label: string; color: string }>>({})
   const [loading, setLoading] = useState(true)
   const [filter, setFilter] = useState<string>("")
   const [platformFilter, setPlatformFilter] = useState<string>("")
   const [trustProxy, setTrustProxy] = useState(false)
+  const [protect, setProtect] = useState<CrawlProtect | null>(null)
   const [view, setView] = useState<"live" | "detail" | "trend">("live")
   const [events, setEvents] = useState<CrawlEvent[]>([])
   const [eventsTotal, setEventsTotal] = useState(0)
@@ -119,7 +108,42 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
   const [fixBusy, setFixBusy] = useState(false)
   const [fixed, setFixed] = useState<Record<string, boolean>>({})
   const [fixError, setFixError] = useState<string | null>(null)
-  const [mode, setMode] = useState<"crawls" | "referrals">(resolvedInitial)
+  const [mode, setModeState] = useState<"crawls" | "referrals">(resolvedInitial)
+  // The IP panel (origin, activity, block) and the block list it changes.
+  const [panelIp, setPanelIp] = useState<string | null>(null)
+  const [blockVersion, setBlockVersion] = useState(0)
+  const [blocked, setBlocked] = useState<string[]>([])
+  const [networkBusy, setNetworkBusy] = useState<number | null>(null)
+  const [networkMsg, setNetworkMsg] = useState<{ asn: number; text: string } | null>(null)
+  useEffect(() => {
+    getIpBlocklist().then((l) => setBlocked(l.items.map((e) => e.value))).catch(() => setBlocked([]))
+  }, [blockVersion])
+  const blockNetwork = async (asn: number, prefixes: string[], note: string) => {
+    setNetworkBusy(asn)
+    setNetworkMsg(null)
+    try {
+      const res = await blockIps(prefixes, { source: 'crawl', note })
+      if (res.skipped.length) setNetworkMsg({ asn, text: res.skipped.map((x) => `${x.value}: ${x.message}`).join(' ') })
+      setBlockVersion((v) => v + 1)
+    } catch (e) {
+      setNetworkMsg({ asn, text: e instanceof Error ? e.message : __('Could not block the address.', 'digispot-ai') })
+    } finally {
+      setNetworkBusy(null)
+    }
+  }
+  // The view lives in the URL (?view=referrals), so a link within the SPA, Back and a reload all land on it.
+  useEffect(() => {
+    if (viewParam === "referrals" || viewParam === "crawls") setModeState(viewParam)
+  }, [viewParam])
+  const setMode = (next: "crawls" | "referrals") => {
+    setModeState(next)
+    if (!hideModeToggle) {
+      const params = new URLSearchParams(searchParams)
+      params.set("view", next)
+      setSearchParams(params, { replace: true })
+    }
+  }
+  const botName = (id: string) => stats?.bot_names?.[id] || id
   // A failed read must not look like "no crawler visits": zeros are only shown for real data.
   const [loadError, setLoadError] = useState<string | null>(null)
   const [eventsError, setEventsError] = useState<string | null>(null)
@@ -139,8 +163,10 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         setHits(list.items)
         setTrends(t.series)
         setTrustProxy(set.trust_proxy)
+        setProtect(set.protect)
         setReferrals(refList.items)
         setRefTrends(refT.series)
+        setRefPlatforms(refT.platforms || {})
         setLoadError(null)
       })
       .catch((e: unknown) => setLoadError(toUserApiMessage(e)))
@@ -224,7 +250,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
   const toggleProxy = async () => {
     const next = !trustProxy
     setTrustProxy(next)
-    await updateCrawlSettings({ trust_proxy: next })
+    setProtect((await updateCrawlSettings({ trust_proxy: next })).protect)
   }
 
   // Aggregate the trend series into per-bot daily totals for a compact view.
@@ -321,6 +347,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
           stats={stats}
           referrals={referrals}
           refTrendByPlatform={refTrendByPlatform}
+          platforms={refPlatforms}
           maxRefTrend={maxRefTrend}
           loading={loading}
           platformFilter={platformFilter}
@@ -355,8 +382,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         <StatCard label={__('AI crawler hits', 'digispot-ai')} value={stats?.totals.ai_hits ?? 0} icon={Activity} tone="brand" />
       </div>
 
-      {/* Spoofed callout */}
-      {stats && stats.totals.spoofed > 0 && (
+      {/* Spoofed callout: only while the "Block fake crawlers" card (which carries the
+          same count and the fix) is not on the page, so the number is not shown three times. */}
+      {stats && stats.totals.spoofed > 0 && !protect && (
         <AppNotice
           variant="error"
           title={sprintf(_nx('%s spoofed request', '%s spoofed requests', stats.totals.spoofed, '%s: spoofed', 'digispot-ai'), stats.totals.spoofed)}
@@ -366,27 +394,60 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
       {stats?.spoofed_networks && stats.spoofed_networks.length > 0 && (
         <Card>
           <CardContent className="py-3 space-y-2">
-            <div className="text-sm font-medium text-gray-900">{__('Where the fake crawlers come from', 'digispot-ai')}</div>
-            <p className="text-xs text-gray-500">{__('Networks sending requests with a crawler user agent that failed verification. Datacenter networks here are scrapers renting servers — block them at your firewall or CDN, not in robots.txt.', 'digispot-ai')}</p>
-            <ul className="divide-y text-sm">
-              {stats.spoofed_networks.map((n) => (
-                <li key={n.asn} className="flex items-center gap-3 py-1.5">
+            <h3 className="flex items-center gap-1.5 text-sm font-medium text-gray-900">
+              <ShieldAlert size={15} className="text-red-500" />
+              {__('Where the fake crawlers come from', 'digispot-ai')}
+              <InfoTooltip content={__('Networks that sent a crawler user agent which failed verification. Datacenter networks are scrapers renting servers: block their ranges here, or at your firewall or CDN. robots.txt does not stop them.', 'digispot-ai')} />
+            </h3>
+            <ul className="divide-y divide-gray-100 text-sm">
+              {stats.spoofed_networks.map((n) => {
+                const prefixes = n.prefixes ?? []
+                const done = prefixes.length > 0 && prefixes.every((p) => blocked.includes(p))
+                const bots = n.bots.map(botName).join(', ')
+                return (
+                <li key={n.asn} className="py-1.5">
+                 <div className="flex items-center gap-3">
                   <span className="w-5 text-center">{countryFlag(n.country)}</span>
-                  <span className="font-mono text-xs text-gray-500 w-20">{asnLabel(n.asn)}</span>
-                  <span className="flex-1 min-w-0 truncate">
-                    {n.org || __('Unknown network', 'digispot-ai')}
-                    {n.hosting && <Badge className="ml-2 bg-amber-100 text-amber-800">{__('Datacenter', 'digispot-ai')}</Badge>}
+                  <span className="w-20 font-mono text-2xs text-gray-500">{asnLabel(n.asn)}</span>
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="truncate text-gray-900">{n.org || __('Unknown network', 'digispot-ai')}</span>
+                    {n.hosting && <Badge size="xs" variant="warning" className="shrink-0">{__('Datacenter', 'digispot-ai')}</Badge>}
                   </span>
-                  <span className="text-xs text-gray-500 truncate max-w-[160px]" title={n.bots.join(', ')}>{n.bots.join(', ')}</span>
-                  <span className="text-xs tabular-nums text-gray-700 w-24 text-right">
+                  <span className="max-w-[200px] truncate text-xs text-gray-500" title={bots}>{bots}</span>
+                  <span className="w-20 text-right text-xs tabular-nums text-gray-700">
                     {sprintf(_nx('%s hit', '%s hits', n.hits, '%s: hits', 'digispot-ai'), n.hits.toLocaleString())}
                   </span>
+                  <span className="flex w-36 justify-end">
+                    {done ? (
+                      <Badge size="xs" variant="error">{__('Blocked', 'digispot-ai')}</Badge>
+                    ) : prefixes.length > 0 ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        className="h-8"
+                        disabled={networkBusy === n.asn}
+                        title={prefixes.join(', ')}
+                        onClick={() => blockNetwork(n.asn, prefixes, [n.hosting || n.org, asnLabel(n.asn), n.country].filter(Boolean).join(', '))}
+                      >
+                        <Ban />
+                        {sprintf(_nx('Block %d range', 'Block %d ranges', prefixes.length, '%d: number of IP ranges', 'digispot-ai'), prefixes.length)}
+                      </Button>
+                    ) : null}
+                  </span>
+                 </div>
+                  {networkMsg?.asn === n.asn && <p className="mt-1 text-xs text-red-700">{networkMsg.text}</p>}
                 </li>
-              ))}
+                )
+              })}
             </ul>
           </CardContent>
         </Card>
       )}
+
+      {protect && <FakeCrawlerProtection protect={protect} onSaved={setProtect} />}
+
+      <BlockedIpsCard source="crawl" refreshKey={blockVersion} onOpenIp={setPanelIp} onChanged={() => setBlockVersion((v) => v + 1)} />
+      <IpInsightPanel ip={panelIp} source="crawl" onClose={() => setPanelIp(null)} onChanged={() => setBlockVersion((v) => v + 1)} />
 
       {/* Coverage caveat */}
       <p className="flex items-start gap-1.5 text-xs text-gray-500">
@@ -506,7 +567,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                   { value: '', label: __('All bots', 'digispot-ai') },
                   ...botFacets.map((b) => ({
                     value: String(b.bot_id),
-                    label: `${b.bot_id} (${b.hits})`,
+                    label: `${botName(b.bot_id)} (${b.hits})`,
                   })),
                 ]}
               />
@@ -554,19 +615,19 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
                         <button
                           className="font-medium text-brand-600 hover:underline"
                           onClick={() => { setBotFilter(e.bot_id); setEventsPage(1) }}
-                          title={sprintf(_x('Filter to %s', '%s: bot id', 'digispot-ai'), e.bot_id)}
+                          title={sprintf(_x('Filter to %s', '%s: crawler name', 'digispot-ai'), botName(e.bot_id))}
                         >
-                          {e.bot_id}
+                          {botName(e.bot_id)}
                         </button>
                       </td>
                       <td className="px-4 py-2 text-gray-600 max-w-[260px] truncate" title={e.path}>{e.path}</td>
                       <td className="px-4 py-2">{statusBadge(e.status_code)}</td>
-                      <td className="px-4 py-2"><IpCell ip={e.ip} origin={e.origin} /></td>
+                      <td className="whitespace-nowrap px-4 py-2"><IpButton ip={e.ip} origin={e.origin} onOpen={setPanelIp} /></td>
                       <td className="px-4 py-2 text-gray-400 text-xs max-w-[240px] truncate" title={e.user_agent || ""}>
                         {e.user_agent}
                       </td>
                       <td className="px-4 py-2 text-right whitespace-nowrap">
-                        {e.status_code >= 400 && e.status_code < 500 && stats?.redirects_enabled !== false && (
+                        {(e.status_code === 404 || e.status_code === 410) && stats?.redirects_enabled !== false && (
                           fixed[e.path] ? (
                             <span className="inline-flex items-center gap-1 text-xs text-green-700">
                               <Check className="w-3.5 h-3.5" /> {__('Redirected', 'digispot-ai')}
@@ -714,9 +775,9 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
               <tbody>
                 {hits.map((h) => (
                   <tr key={h.id} className="border-t hover:bg-gray-50">
-                    <td className="px-4 py-2 font-medium">{h.bot_id}</td>
+                    <td className="px-4 py-2 font-medium">{botName(h.bot_id)}</td>
                     <td className="px-4 py-2 text-gray-600 max-w-[220px] truncate">{h.path}</td>
-                    <td className="px-4 py-2"><IpCell ip={h.ip} origin={h.origin} /></td>
+                    <td className="whitespace-nowrap px-4 py-2"><IpButton ip={h.ip} origin={h.origin} onOpen={setPanelIp} /></td>
                     <td className="px-4 py-2">{h.hits}</td>
                     <td className="px-4 py-2">{verificationBadge(h.verification)}</td>
                     <td className="px-4 py-2 text-gray-400 text-xs">{h.last_seen}</td>
@@ -762,7 +823,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
             )}
             {trendByBot.map((b) => (
               <div key={b.bot} className="flex items-center gap-3">
-                <div className="w-28 text-sm font-medium truncate">{b.bot}</div>
+                <div className="w-28 text-sm font-medium truncate" title={botName(b.bot)}>{botName(b.bot)}</div>
                 <div className="flex-1 flex items-end gap-px h-8">
                   {b.days.map((d) => (
                     <div
@@ -780,7 +841,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
         </Card>
       )}
 
-      <IpRangesCard />
+      <IpRangesCard onLookup={setPanelIp} />
 
       {/* Proxy setting */}
       <Card>
@@ -788,7 +849,7 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
           <div>
             <div className="text-sm font-medium">{__('Trust proxy headers for client IP', 'digispot-ai')}</div>
             <div className="text-xs text-gray-500">
-              {__('Enable only behind a trusted reverse proxy/CDN (Cloudflare). Reads X-Forwarded-For / CF-Connecting-IP. Off by default — these headers are spoofable if trusted blindly.', 'digispot-ai')}
+              {__('Turn on behind Cloudflare or a proxy on your own network. Reads CF-Connecting-IP from Cloudflare, and X-Forwarded-For only when the request comes from a private address. Any other proxy: name it under AI Agent → Guardrails → Privacy & network.', 'digispot-ai')}
             </div>
           </div>
           <button
@@ -854,6 +915,7 @@ function ReferralsView({
   loading,
   platformFilter,
   setPlatformFilter,
+  platforms,
 }: {
   stats: CrawlStats | null
   referrals: ReferralHit[]
@@ -862,6 +924,7 @@ function ReferralsView({
   loading: boolean
   platformFilter: string
   setPlatformFilter: (p: string) => void
+  platforms: Record<string, { label: string; color: string }>
 }) {
   const funnel = stats?.funnel
   const byPlatform = funnel?.by_platform ?? []
@@ -870,6 +933,7 @@ function ReferralsView({
   const colorOf = (platform: string) =>
     referrals.find((r) => r.platform === platform)?.platform_color ||
     byPlatform.find((p) => p.platform === platform)?.color ||
+    platforms[platform]?.color ||
     "#6B7280"
 
   return (
@@ -1046,7 +1110,7 @@ function ReferralsView({
                     className="h-2.5 w-2.5 shrink-0 rounded-full"
                     style={{ backgroundColor: colorOf(b.platform) }}
                   />
-                  {byPlatform.find((p) => p.platform === b.platform)?.label || b.platform}
+                  {platforms[b.platform]?.label || byPlatform.find((p) => p.platform === b.platform)?.label || b.platform}
                 </div>
                 <div className="flex h-8 flex-1 items-end gap-px">
                   {b.days.map((d) => (
@@ -1072,59 +1136,15 @@ function ReferralsView({
   )
 }
 
-/** Autonomous-system label, e.g. AS15169. */
-const asnLabel = (n: number) => sprintf(_x('AS%s', '%s: autonomous system number', 'digispot-ai'), n)
-
-/** Regional-indicator flag for an ISO-3166 alpha-2 code ('' when unknown). */
-function countryFlag(cc: string): string {
-  if (!/^[A-Z]{2}$/.test(cc || '')) return ''
-  return String.fromCodePoint(...[...cc].map((c) => 0x1f1a5 + c.charCodeAt(0)))
-}
-
-/** One-line origin under an IP: official crawler range, or who owns the network. */
-function OriginLine({ origin }: { origin: IpOrigin }) {
-  const owner = origin.hosting || origin.org
-  return (
-    <span className="flex flex-wrap items-center gap-1 text-2xs text-gray-500">
-      {countryFlag(origin.country) && <span>{countryFlag(origin.country)}</span>}
-      {origin.published_range ? (
-        <span className="text-green-700">{sprintf(_x('%s range', '%s: crawler list, e.g. Googlebot', 'digispot-ai'), origin.published_range.label)}</span>
-      ) : origin.network_type === 'cloud' ? (
-        <span className="text-amber-700">{sprintf(_x('Datacenter · %s', '%s: hosting provider', 'digispot-ai'), owner)}</span>
-      ) : origin.network_type === 'private' ? (
-        <span>{__('Private network', 'digispot-ai')}</span>
-      ) : (
-        owner && <span className="truncate max-w-[180px]">{owner}</span>
-      )}
-      {origin.asn && <span className="font-mono text-gray-400">{asnLabel(origin.asn)}</span>}
-    </span>
-  )
-}
-
-function IpCell({ ip, origin }: { ip: string | null; origin?: IpOrigin | null }) {
-  const title = origin
-    ? [origin.org, origin.asn ? asnLabel(origin.asn) : '', origin.network, origin.country, origin.rdns].filter(Boolean).join(' · ')
-    : undefined
-  return (
-    <div className="space-y-0.5" title={title}>
-      <div className="text-gray-500 font-mono text-xs">{ip}</div>
-      {ip && (origin ? <OriginLine origin={origin} /> : <span className="text-2xs text-gray-400">{__('Looking up origin…', 'digispot-ai')}</span>)}
-    </div>
-  )
-}
-
 /**
  * The documented crawler IP ranges + a lookup box. Explains *what* the verifier
  * checks against (every vendor list, bots covered, prefixes cached) and lets an
  * admin check any IP from a server log by hand.
  */
-function IpRangesCard() {
+function IpRangesCard({ onLookup }: { onLookup: (ip: string) => void }) {
   const [open, setOpen] = useState(false)
   const [data, setData] = useState<IpRangesResponse | null>(null)
   const [ip, setIp] = useState('')
-  const [result, setResult] = useState<IpOrigin | null>(null)
-  const [busy, setBusy] = useState(false)
-  const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (open && !data) getIpRanges().then(setData).catch(() => setData(null))
@@ -1132,13 +1152,7 @@ function IpRangesCard() {
 
   const lookup = (ev: React.FormEvent) => {
     ev.preventDefault()
-    if (!ip.trim()) return
-    setBusy(true)
-    setError(null)
-    getIpIntel(ip.trim())
-      .then(setResult)
-      .catch((e: unknown) => { setResult(null); setError(e instanceof Error ? e.message : __('Lookup failed.', 'digispot-ai')) })
-      .finally(() => setBusy(false))
+    if (ip.trim()) onLookup(ip.trim())
   }
 
   return (
@@ -1164,25 +1178,10 @@ function IpRangesCard() {
                 placeholder={__('IP address, e.g. 66.249.66.1', 'digispot-ai')}
                 className="flex-1 rounded-md border border-gray-300 px-3 py-1.5 text-sm font-mono"
               />
-              <Button type="submit" size="sm" disabled={busy}>
-                {busy ? __('Looking up…', 'digispot-ai') : __('Look up', 'digispot-ai')}
+              <Button type="submit" size="sm" disabled={!ip.trim()}>
+                {__('Look up', 'digispot-ai')}
               </Button>
             </form>
-            {error && <p className="text-xs text-red-600">{error}</p>}
-            {result && (
-              <dl className="grid grid-cols-[120px_1fr] gap-x-3 gap-y-1 rounded-lg bg-gray-50 p-3 text-xs">
-                <dt className="text-gray-500">{__('Crawler list', 'digispot-ai')}</dt>
-                <dd>{result.published_range ? <span className="text-green-700">{`${result.published_range.operator} — ${result.published_range.label}`}</span> : __('Not in any published crawler range', 'digispot-ai')}</dd>
-                <dt className="text-gray-500">{__('Network', 'digispot-ai')}</dt>
-                <dd>{result.org ? [result.org, result.asn ? asnLabel(result.asn) : ''].filter(Boolean).join(' · ') : '—'}{result.hosting && <Badge className="ml-2 bg-amber-100 text-amber-800">{sprintf(_x('Datacenter · %s', '%s: hosting provider', 'digispot-ai'), result.hosting)}</Badge>}</dd>
-                <dt className="text-gray-500">{__('Prefix', 'digispot-ai')}</dt>
-                <dd className="font-mono">{result.network || '—'}</dd>
-                <dt className="text-gray-500">{__('Country', 'digispot-ai')}</dt>
-                <dd>{result.country ? `${countryFlag(result.country)} ${result.country}` : '—'}</dd>
-                <dt className="text-gray-500">{__('Reverse DNS', 'digispot-ai')}</dt>
-                <dd className="font-mono">{result.rdns || __('none (or not forward-confirmed)', 'digispot-ai')}</dd>
-              </dl>
-            )}
 
             {data && (
               <div className="overflow-x-auto">

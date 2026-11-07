@@ -1,7 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import * as Icons from 'lucide-react';
-import { Blocks, AlertCircle, Loader2, ChevronRight, ShieldCheck, Settings2 } from 'lucide-react';
+import {
+  Activity, BarChart3, Blocks, Bot, Crown, FileCog, Filter, Heading, Languages, LayoutDashboard, LineChart, Link as LinkIcon,
+  Map as MapIcon, MapPin, Plug, Puzzle, Route, Search, SearchCheck, Sparkles, TrendingUp, Unlink, Users,
+  AlertCircle, Loader2, ChevronRight, ShieldCheck, Settings2, ExternalLink, type LucideIcon,
+} from 'lucide-react';
 import { fetchModules, toggleModule, type ModuleInfo } from '../api/modulesApi';
 import { Switch } from '../components/ui/switch';
 import { PageHeader } from '../components/ui/page-header';
@@ -11,22 +14,31 @@ import PackToggles from '../components/audit/PackToggles';
 import AlertsSettings from '../components/audit/AlertsSettings';
 import ReportEmailSettings from '../components/audit/ReportEmailSettings';
 import { AccessBadge, AccessStrip } from '../components/ui/access-badge';
+import type { AccessSummary } from '../api/accessApi';
 import { useAccess } from '../hooks/useAccess';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { interpolate, valueLabel } from '../lib/i18n';
 
-/** Resolve a lucide icon by its kebab-case name (e.g. 'map-pin' → MapPin). */
-function lucide(name: string = 'bot'): React.ComponentType<{ size?: number; className?: string }> {
-  if (!name) name = 'bot';
-  const pascal = name
-    .split('-')
-    .map((p) => p.charAt(0).toUpperCase() + p.slice(1))
-    .join('');
-  return (Icons as any)[pascal] ?? Icons.Bot;
+type IconComponent = LucideIcon;
+
+/**
+ * Module icons by their kebab-case name (the PHP modules' icon()). A named
+ * map, not the whole icon library: importing every icon put ~1,400 of them
+ * in the admin app's startup download. Unknown names show the bot icon.
+ */
+const MODULE_ICONS: Record<string, IconComponent> = {
+  activity: Activity, 'bar-chart-3': BarChart3, blocks: Blocks, bot: Bot, crown: Crown, 'file-cog': FileCog,
+  filter: Filter, heading: Heading, languages: Languages, 'layout-dashboard': LayoutDashboard, 'line-chart': LineChart,
+  link: LinkIcon, map: MapIcon, 'map-pin': MapPin, plug: Plug, puzzle: Puzzle, route: Route, search: Search,
+  'search-check': SearchCheck, sparkles: Sparkles, 'trending-up': TrendingUp, unlink: Unlink, users: Users,
+};
+
+function lucide(name: string = 'bot'): IconComponent {
+  return MODULE_ICONS[name || 'bot'] ?? Bot;
 }
 
 // Small groups first, the large Technical group last, so the two columns on wide screens balance.
-const CATEGORY_ORDER = ['Analysis', 'Google', 'Content', 'Local', 'Other', 'Technical'];
+const CATEGORY_ORDER = ['Analysis', 'Google', 'Content', 'Local', 'Other', 'Pro', 'Technical'];
 
 /** Where each module is configured, so a row can jump straight to its screen. */
 const SETTINGS_PATH: Record<string, string> = {
@@ -35,18 +47,18 @@ const SETTINGS_PATH: Record<string, string> = {
   redirects: '/technical/redirects',
   sitemap: '/technical',
   robots: '/technical/robots',
-  llms_txt: '/ai-seo/llms',
+  llms_txt: '/appearance/llms',
   crawl_log: '/crawl-log',
   crawl_cleanup: '/technical/crawl-cleanup',
-  titles_meta: '/technical/titles-meta',
-  auto_links: '/technical/auto-links',
-  link_health: '/technical/broken-links',
+  titles_meta: '/appearance',
+  auto_links: '/seo-audit/links/auto',
+  link_health: '/seo-audit/links',
   analytics_tag: '/settings/connections',
-  local_seo: '/content/local-seo',
+  local_seo: '/appearance/local-seo',
   ai_agents: '/ai-agent',
 };
 
-type Filter = 'all' | 'on' | 'off' | 'free' | 'account';
+type Filter = 'all' | 'on' | 'off' | 'free' | 'account' | 'pro';
 
 const Modules: React.FC = () => {
   const [modules, setModules] = useState<ModuleInfo[]>([]);
@@ -90,7 +102,7 @@ const Modules: React.FC = () => {
     try {
       const res = await toggleModule(mod.id, next);
       setModules((ms) => ms.map((m) => (m.id === mod.id ? { ...m, enabled: res.enabled } : m)));
-      setToast({ type: 'success', msg: `${mod.name} ${res.enabled ? 'enabled' : 'disabled'}.` });
+      setToast({ type: 'success', msg: sprintf(res.enabled ? __('%s is on.', 'digispot-ai') : __('%s is off.', 'digispot-ai'), mod.name) });
     } catch (e: any) {
       setModules(prev); // rollback
       setToast({ type: 'error', msg: e.message || __('Could not update module.', 'digispot-ai') });
@@ -109,7 +121,8 @@ const Modules: React.FC = () => {
       if (filter === 'on' && !m.enabled) return false;
       if (filter === 'off' && m.enabled) return false;
       if (filter === 'free' && m.requires !== '') return false;
-      if (filter === 'account' && m.requires === '') return false;
+      if (filter === 'account' && (m.requires === '' || m.requires === 'pro')) return false;
+      if (filter === 'pro' && m.requires !== 'pro') return false;
       return !q || m.name.toLowerCase().includes(q) || m.description.toLowerCase().includes(q);
     });
   }, [toggleable, query, filter]);
@@ -128,8 +141,11 @@ const Modules: React.FC = () => {
     ...(hasGated
       ? [
           { id: 'free' as Filter, label: __('Free', 'digispot-ai'), count: toggleable.filter((m) => m.requires === '').length },
-          { id: 'account' as Filter, label: __('With account', 'digispot-ai'), count: toggleable.filter((m) => m.requires !== '').length },
+          { id: 'account' as Filter, label: __('With account', 'digispot-ai'), count: toggleable.filter((m) => m.requires !== '' && m.requires !== 'pro').length },
         ]
+      : []),
+    ...(toggleable.some((m) => m.requires === 'pro')
+      ? [{ id: 'pro' as Filter, label: valueLabel('Pro'), count: toggleable.filter((m) => m.requires === 'pro').length }]
       : []),
   ];
 
@@ -225,6 +241,7 @@ const Modules: React.FC = () => {
                     <ModuleRow
                       key={m.id}
                       mod={m}
+                      access={access}
                       byId={byId}
                       pending={!!pending[m.id]}
                       onToggle={handleToggle}
@@ -257,17 +274,19 @@ const Modules: React.FC = () => {
 
 interface ModuleRowProps {
   mod: ModuleInfo;
+  access: AccessSummary | null;
   byId: Record<string, ModuleInfo>;
   pending: boolean;
   onToggle: (mod: ModuleInfo, next: boolean) => void;
 }
 
-const ModuleRow: React.FC<ModuleRowProps> = ({ mod: m, byId, pending, onToggle }) => {
+const ModuleRow: React.FC<ModuleRowProps> = ({ mod: m, access, byId, pending, onToggle }) => {
   const Icon = lucide(m.icon);
   // Dependencies not yet enabled block enabling.
   const missingDeps = m.dependencies.filter((d) => byId[d]?.enabled === false);
   const blocked = !m.enabled && missingDeps.length > 0;
-  const settingsPath = SETTINGS_PATH[m.id];
+  const settingsPath = SETTINGS_PATH[m.id] ?? (m.path || undefined);
+  const proUrl = access?.pro_url ?? window.digispotAiData?.proUrl ?? '';
   const active = m.enabled && !m.locked;
 
   return (
@@ -297,7 +316,23 @@ const ModuleRow: React.FC<ModuleRowProps> = ({ mod: m, byId, pending, onToggle }
         </p>
       </div>
 
-      {m.locked ? (
+      {m.locked && m.requires === 'pro' && window.digispotAiData?.proInstalled ? (
+        // Pro is on this site but not active or not registered: its fix is in Settings → Pro (GATE-7).
+        <Link to="/settings/pro" className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700">
+          {__('Activate Pro', 'digispot-ai')}
+        </Link>
+      ) : m.locked && m.requires === 'pro' && proUrl ? (
+        <a
+          href={proUrl}
+          target="_blank"
+          rel="noreferrer"
+          className="shrink-0 inline-flex items-center gap-1 text-xs font-medium text-brand-600 hover:text-brand-700"
+        >
+          {__('In paid plans', 'digispot-ai')} <ExternalLink size={12} />
+        </a>
+      ) : m.locked && m.requires === 'pro' ? (
+        <span className="shrink-0 text-xs text-gray-500">{__('In paid plans', 'digispot-ai')}</span>
+      ) : m.locked ? (
         <Link
           to="/settings/cloud"
           className="shrink-0 inline-flex items-center gap-0.5 text-xs font-medium text-brand-600 hover:text-brand-700"

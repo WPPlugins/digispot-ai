@@ -1,6 +1,7 @@
 "use client"
 
 import { useState, useEffect, useCallback, useRef } from "react"
+import { useSearchParams } from "react-router-dom"
 import { viewTabClass, viewTabListClass } from '../components/ui/tabs'
 import { RedirectsHeader } from "../components/redirects-management/redirects-header"
 import { RedirectsTable } from "../components/redirects-management/redirects-table"
@@ -22,7 +23,9 @@ import { __, _x, sprintf } from '@wordpress/i18n';
 export type Redirect = RedirectData;
 
 export default function RedirectsManagement() {
-  const [activeTab, setActiveTab] = useState<'redirects' | '404'>('redirects')
+  // `?view=404` opens the 404 log (the Overview's "Unresolved 404s" links here).
+  const [searchParams] = useSearchParams()
+  const [activeTab, setActiveTab] = useState<'redirects' | '404'>(searchParams.get('view') === '404' ? '404' : 'redirects')
   const [redirects, setRedirects] = useState<Redirect[]>([])
   const [stats404, setStats404] = useState<Monitor404Stats | null>(null)
   const [unresolved404s, setUnresolved404s] = useState<number>(0)

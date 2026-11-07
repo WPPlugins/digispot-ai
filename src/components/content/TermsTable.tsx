@@ -52,7 +52,7 @@ function Rows({ rows, n, showOverlap, trackable = false }: { rows: TermRow[]; n:
         {rows.map((r) => (
           <tr key={r.term}>
             <td className="py-1.5 pr-3">
-              <Link to={`/content/pages?term=${encodeURIComponent(r.term)}&n=${n}`} className="text-gray-800 hover:text-brand-600 hover:underline">
+              <Link to={`/seo-audit/content/pages?term=${encodeURIComponent(r.term)}&n=${n}`} className="text-gray-800 hover:text-brand-600 hover:underline">
                 {r.term}
               </Link>
               {trackable && <TrackKeywordButton keyword={r.term} source="suggested" className="ml-2" />}

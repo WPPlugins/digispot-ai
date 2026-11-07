@@ -199,7 +199,7 @@ const GoogleServices: React.FC = () => {
   return (
     <div className="space-y-4">
       <PageHeader
-        title={__('Performance', 'digispot-ai')}
+        title={__('Google Insights', 'digispot-ai')}
         description={__('Search Console & Analytics traffic, clicks, rankings, and PageSpeed', 'digispot-ai')}
         icon={<BarChart3 size={16} />}
         actions={
