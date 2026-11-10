@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Digispot AI
  * Description: SEO optimization powered by Digispot AI
- * Version: 1.0.3
+ * Version: 1.0.4
  * Requires at least: 6.2
  * Requires PHP: 7.4
  * Author: Digispot AI
@@ -18,7 +18,7 @@ if (!defined('WPINC')) {
     die;
 }
 
-define('DIGISPOT_AI_VERSION', '1.0.3');
+define('DIGISPOT_AI_VERSION', '1.0.4');
 /**
  * Add-on API version (integer). An add-on such as Digispot AI Pro declares the version it
  * was built against when it registers (Digispot_Addons::register()); a different number

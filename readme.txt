@@ -3,7 +3,7 @@ Contributors: karthikeyanpr
 Tags: seo, ai seo, schema, local seo, mcp
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.0.3
+Stable tag: 1.0.4
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -22,7 +22,7 @@ Search now happens in Google **and** in ChatGPT, Perplexity, Gemini, Claude and 
 
 = ✔ Free, no account needed =
 
-* **AI agents (MCP)** that fix your SEO only after you approve, with one-click undo
+* **AI agents (MCP)** that propose SEO fixes for your approval, with one-click undo
 * **Bulk AI fixes** with your own OpenAI, Anthropic, Gemini or DeepSeek key
 * **Keyword tracking** from your own Search Console
 * **Broken link checker** and **internal link suggestions**
@@ -144,9 +144,9 @@ WordPress 6.2+, PHP 7.4+, block editor, Classic editor, WooCommerce and Elemento
 
 = Free vs. Digispot Cloud =
 
-Everything above is free and runs in your WordPress site. An optional Digispot AI account adds managed AI credits, unlimited full-site crawls, 24/7 Core Web Vitals monitoring and competitor tracking.
+Everything above is free and runs in your WordPress site, including the AI agent, its approvals and undo. A free Digispot AI account adds managed AI credits (no AI key needed) and cloud lookups: search demand, Core Web Vitals field data and domain age.
 
-Digispot AI Pro adds rank tracking, AI answer tracking, competitors and backlinks to Search & AI. Pro is a separate add-on, included in every paid Digispot AI plan with no separate purchase. You can hide its tabs in Settings → Pro.
+Digispot AI Pro adds rank tracking, AI answer tracking, competitors, backlinks and exact keyword data to Search & AI, and gives your AI agent read-only tools for that data. Pro is a separate add-on, included in every paid Digispot AI plan with no separate purchase. You can hide its tabs in Settings → Pro.
 
 = Trademarks =
 
@@ -382,10 +382,19 @@ No. Page content is sent to an AI provider only when you run an AI action, and o
 
 == Upgrade Notice ==
 
+= 1.0.4 =
+Clearer keyword actions: Save adds a keyword to your list, Track rank sends it to Rankings, now also from Potential.
+
 = 1.0.3 =
 New Overview of how your site is doing in search, a Search & AI section for keywords and AI visibility, a reorganised menu (old links still work), faster saves and admin screens, and a smaller database.
 
 == Changelog ==
+
+= 1.0.4 =
+* Clearer keyword actions: "Save" adds a search to Your keywords (free) and "Remove" takes it off the list, while "Track rank" always means checking its Google position in Rankings.
+* Keywords › Potential: each Search Console search can be sent to Rankings in one click, as in Google Insights and the Overview quick wins.
+* Keywords: Discover now sits with the other Keywords tabs, and links from Rankings open it with the keyword already filled in.
+* The Keywords page only mentions AI answers when Digispot AI Pro is installed.
 
 = 1.0.3 =
 * New: an Overview answers how the site is doing in search, what to fix next and where it is heading: a plain-language summary of risks and wins, clicks, searches, pages in Google, visits by channel, device and city, the next fixes ranked by impact, both health scores, quick-win searches and daily trends. It reads only data already on your site, so it opens instantly and works with whatever you have connected.

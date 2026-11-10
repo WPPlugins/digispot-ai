@@ -126,7 +126,7 @@ function Movement({ row }: { row: TrackedKeyword }) {
 function addedMessage(res: TrackAddResult): string {
   const parts: string[] = []
   parts.push(sprintf(_n('%s keyword added.', '%s keywords added.', res.added, 'digispot-ai'), res.added))
-  if (res.existing) parts.push(sprintf(_n('%s was already tracked.', '%s were already tracked.', res.existing, 'digispot-ai'), res.existing))
+  if (res.existing) parts.push(sprintf(_n('%s was already in Your keywords.', '%s were already in Your keywords.', res.existing, 'digispot-ai'), res.existing))
   if (res.over_cap) parts.push(sprintf(_n('%1$s was left out: a site can track up to %2$s keywords.', '%1$s were left out: a site can track up to %2$s keywords.', res.over_cap, 'digispot-ai'), res.over_cap, res.cap))
   return parts.join(' ')
 }
@@ -209,7 +209,7 @@ export default function TrackedKeywordsView({
       setData(next)
       if (!standing && !lane && !search.trim()) setStateCounts(next.state_counts)
     } catch (e) {
-      setError(e instanceof Error ? e.message : __('Could not load your tracked keywords.', 'digispot-ai'))
+      setError(e instanceof Error ? e.message : __('Could not load your keywords.', 'digispot-ai'))
     } finally {
       setLoading(false)
     }
@@ -328,7 +328,7 @@ export default function TrackedKeywordsView({
       setNotice({
         variant: 'success',
         message: res.kept
-          ? sprintf(_n('%1$s removed. %2$s kept because you tracked, watched or researched it.', '%1$s removed. %2$s kept because you tracked, watched or researched them.', res.kept, 'digispot-ai'), res.removed, res.kept)
+          ? sprintf(_n('%1$s removed. %2$s kept because its Google rank is tracked, it is watched in AI answers or you researched it.', '%1$s removed. %2$s kept because their Google rank is tracked, they are watched in AI answers or you researched them.', res.kept, 'digispot-ai'), res.removed, res.kept)
           : sprintf(_n('%s auto-suggested keyword removed.', '%s auto-suggested keywords removed.', res.removed, 'digispot-ai'), res.removed),
       })
       onLane?.(null)
@@ -378,7 +378,7 @@ export default function TrackedKeywordsView({
   }
 
   if (error && !data) {
-    return <AppNotice variant="error" title={__('Could not load tracked keywords', 'digispot-ai')} message={error} action={{ label: __('Retry', 'digispot-ai'), onClick: load }} />
+    return <AppNotice variant="error" title={__('Could not load your keywords', 'digispot-ai')} message={error} action={{ label: __('Retry', 'digispot-ai'), onClick: load }} />
   }
 
   if (!data) return null
@@ -443,7 +443,7 @@ export default function TrackedKeywordsView({
       }}
     >
       <label htmlFor="digispot-track-draft" className="block text-xs font-semibold text-gray-700">
-        {__('Keywords to track, one per line or separated by commas', 'digispot-ai')}
+        {__('Keywords to save, one per line or separated by commas', 'digispot-ai')}
       </label>
       <textarea
         id="digispot-track-draft"
@@ -468,7 +468,7 @@ export default function TrackedKeywordsView({
           {__('Cancel', 'digispot-ai')}
         </Button>
         <span className="ml-auto text-2xs text-gray-500">
-          {sprintf(_x('%1$s of %2$s tracked', '%1$s: tracked count, %2$s: limit', 'digispot-ai'), data.tracked, data.cap)}
+          {sprintf(_x('%1$s of %2$s saved', '%1$s: saved keyword count, %2$s: limit', 'digispot-ai'), data.tracked, data.cap)}
         </span>
       </div>
     </form>
@@ -533,7 +533,7 @@ export default function TrackedKeywordsView({
                 ? __('Picking free keyword ideas from your site’s topics…', 'digispot-ai')
                 : canEdit
                   ? __('Add keywords you check, or start with the focus keywords already set on your pages. Each keyword shows where you rank and how many people see you.', 'digispot-ai')
-                  : __('No keywords are tracked yet. Someone with SEO access can add them.', 'digispot-ai')
+                  : __('No keywords are saved yet. Someone with SEO access can add them.', 'digispot-ai')
             }
             action={!canEdit ? undefined : 
               <div className="flex flex-col items-center gap-2">
@@ -645,7 +645,7 @@ export default function TrackedKeywordsView({
 
           {data.items.length === 0 ? (
             <p className="rounded-xl border border-dashed border-gray-200 px-4 py-8 text-center text-sm text-gray-500">
-              {__('No tracked keyword matches this filter.', 'digispot-ai')}
+              {__('No saved keyword matches this filter.', 'digispot-ai')}
             </p>
           ) : (
             <div className={`relative overflow-x-auto rounded-xl border border-gray-200 bg-white ${loading ? 'opacity-60' : ''}`}>
@@ -784,7 +784,7 @@ export default function TrackedKeywordsView({
                         {!canEdit ? null : confirmId === row.id ? (
                           <span className="inline-flex items-center gap-1.5 text-2xs">
                             <button type="button" onClick={() => remove(row.id)} className="font-semibold text-red-700 hover:underline">
-                              {__('Stop tracking', 'digispot-ai')}
+                              {__('Remove', 'digispot-ai')}
                             </button>
                             <button type="button" onClick={() => setConfirmId(null)} className="text-gray-500 hover:underline">
                               {__('Keep', 'digispot-ai')}
@@ -795,8 +795,8 @@ export default function TrackedKeywordsView({
                             type="button"
                             onClick={() => setConfirmId(row.id)}
                             className="rounded p-1 text-gray-400 hover:bg-gray-100 hover:text-gray-700"
-                            aria-label={sprintf(_x('Stop tracking %s', '%s: keyword', 'digispot-ai'), row.keyword)}
-                            title={__('Stop tracking (its history is deleted)', 'digispot-ai')}
+                            aria-label={sprintf(_x('Remove %s from Your keywords', '%s: keyword', 'digispot-ai'), row.keyword)}
+                            title={__('Remove from Your keywords (its saved history is deleted)', 'digispot-ai')}
                           >
                             <X size={13} />
                           </button>
@@ -847,7 +847,7 @@ export default function TrackedKeywordsView({
               starterConfirm
                 ? {
                     title: __('Remove all auto-suggested keywords', 'digispot-ai'),
-                    message: __('Auto-suggested keywords you haven’t tracked, researched or watched are removed. Keywords you’ve tracked, researched or watched are kept.', 'digispot-ai'),
+                    message: __('Auto-suggested keywords are removed unless their Google rank is tracked, they are watched in AI answers or you researched them; those are kept.', 'digispot-ai'),
                     confirmText: __('Remove', 'digispot-ai'),
                     danger: true,
                   }

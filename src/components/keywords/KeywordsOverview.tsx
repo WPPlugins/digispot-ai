@@ -195,7 +195,7 @@ function TopPages({ pages, data }: { pages: OverviewTopPage[]; data: OverviewDat
       <Section title={__('Pages carrying the most demand', 'digispot-ai')}>
         <p className="text-sm text-gray-500">
           {data.site_indexed || data.search_data
-            ? __('None of your keywords are matched to a page yet. Set focus keywords on your pages or pick a target page when you track a keyword.', 'digispot-ai')
+            ? __('None of your keywords are matched to a page yet. Set focus keywords on your pages or pick a target page when you save a keyword.', 'digispot-ai')
             : __('Run the site audit so we can match your keywords to your pages.', 'digispot-ai')}
         </p>
       </Section>

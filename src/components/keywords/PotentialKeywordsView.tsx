@@ -13,6 +13,7 @@ import { getRivalKeywords, normalizeTracked, trackKeywords, type RivalKeyword, t
 import { CrownIcon } from '../ui/premium-mark'
 import { decodeEntities } from '../../lib/utils'
 import { refreshTrackedSet, useTrackedSet } from './useTrackedSet'
+import { TrackRankLink } from '../pro/TrackInRankings'
 import { useKeywordVolumes } from './useKeywordVolumes'
 
 /** Search Console gives query-level rows for the last 7 days only; 100 is the endpoint's cap. */
@@ -261,7 +262,7 @@ export default function PotentialKeywordsView({
             <th className="px-3 py-2 text-right font-semibold">{__('Clicks', 'digispot-ai')}</th>
             {canAdd && (
               <th className="px-3 py-2">
-                <span className="sr-only">{__('Add', 'digispot-ai')}</span>
+                <span className="sr-only">{__('Save', 'digispot-ai')}</span>
               </th>
             )}
           </tr>
@@ -272,7 +273,7 @@ export default function PotentialKeywordsView({
             const page = r.pages?.[0]
             const adding = busy.has(r.query)
             return (
-              <tr key={r.query} className="hover:bg-gray-50">
+              <tr key={r.query} className="group hover:bg-gray-50">
                 {canAdd && (
                   <td className="px-3 py-2">
                     <input type="checkbox" aria-label={sprintf(_x('Select %s', '%s: keyword', 'digispot-ai'), r.query)} checked={selected.has(r.query)} onChange={() => toggle(r.query)} />
@@ -313,16 +314,17 @@ export default function PotentialKeywordsView({
                 <td className="px-3 py-2 text-right tabular-nums text-gray-800">{r.clicks.toLocaleString()}</td>
                 {canAdd && (
                   <td className="whitespace-nowrap px-3 py-2 text-right">
+                    <TrackRankLink keywords={[r.query]} className="mr-1.5 opacity-0 transition-opacity focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100" />
                     <button
                       type="button"
                       onClick={() => void add([r.query])}
                       disabled={adding}
-                      title={__('Adds it to Your keywords. Free.', 'digispot-ai')}
-                      aria-label={sprintf(_x('Add %s', '%s: keyword', 'digispot-ai'), r.query)}
-                      className="inline-flex items-center gap-0.5 rounded border border-gray-200 px-1.5 py-px text-2xs font-semibold text-gray-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-60"
+                      title={__('Saves it to Your keywords. Free.', 'digispot-ai')}
+                      aria-label={sprintf(_x('Save %s', '%s: keyword', 'digispot-ai'), r.query)}
+                      className="inline-flex items-center gap-0.5 rounded border border-gray-200 px-1.5 py-px text-2xs font-semibold text-gray-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
                     >
                       {adding ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <Plus size={11} aria-hidden />}
-                      {__('Add', 'digispot-ai')}
+                      {__('Save', 'digispot-ai')}
                     </button>
                   </td>
                 )}
@@ -354,9 +356,9 @@ export default function PotentialKeywordsView({
           <h3 className="text-sm font-semibold text-gray-900">{__('Potential keywords', 'digispot-ai')}</h3>
           <p className="text-xs text-gray-500">
             {source === 'gsc'
-              ? __('Google already shows your site for these searches. Add the relevant ones to Your keywords to track them — adding is free.', 'digispot-ai')
+              ? __('Google already shows your site for these searches. Save the relevant ones to Your keywords — it is free.', 'digispot-ai')
               : source === 'rivals'
-                ? __('Searches your tracked competitors rank for that are not in your list yet. Add the relevant ones to Your keywords — adding is free.', 'digispot-ai')
+                ? __('Searches your tracked competitors rank for that are not in your list yet. Save the relevant ones to Your keywords — it is free.', 'digispot-ai')
               : source === 'phrases'
                 ? __('The phrases your pages repeat most, read by the SEO audit. Overlap: several pages lead with the same phrase and may compete for one search.', 'digispot-ai')
                 : __('Estimated monthly searches and cost per click for the main phrase of each page. Free with a Digispot account.', 'digispot-ai')}
@@ -366,11 +368,14 @@ export default function PotentialKeywordsView({
           <div className="ml-auto flex items-center gap-2">
             <Button size="sm" variant="outline" disabled={selectedKeywords.length === 0 || busy.size > 0} onClick={() => void add(selectedKeywords)}>
               {selectedKeywords.length > 0
-                ? sprintf(_x('Add selected (%s)', '%s: number selected', 'digispot-ai'), selectedKeywords.length)
-                : __('Add selected', 'digispot-ai')}
+                ? sprintf(_x('Save selected (%s)', '%s: number selected', 'digispot-ai'), selectedKeywords.length)
+                : __('Save selected', 'digispot-ai')}
             </Button>
+            {selectedKeywords.length > 0 && (
+              <TrackRankLink keywords={selectedKeywords} variant="button" label={sprintf(_x('Track rank (%s)', '%s: number selected', 'digispot-ai'), selectedKeywords.length)} />
+            )}
             <Button size="sm" variant="outline" disabled={topByClicks.length === 0 || busy.size > 0} onClick={() => void add(topByClicks)}>
-              {sprintf(_x('Add top %s by clicks', '%s: number of keywords', 'digispot-ai'), TOP_BY_CLICKS)}
+              {sprintf(_x('Save top %s by clicks', '%s: number of keywords', 'digispot-ai'), TOP_BY_CLICKS)}
             </Button>
           </div>
         )}
@@ -463,7 +468,7 @@ function RivalKeywordsBody({
       {canAdd && (
         <div className="flex items-center gap-2 border-b border-gray-100 px-4 py-2">
           <Button size="sm" variant="outline" disabled={picked.length === 0 || busy.size > 0} onClick={() => { onAdd(picked); setSelected(new Set()) }}>
-            {picked.length > 0 ? sprintf(_x('Add selected (%s)', '%s: number selected', 'digispot-ai'), picked.length) : __('Add selected', 'digispot-ai')}
+            {picked.length > 0 ? sprintf(_x('Save selected (%s)', '%s: number selected', 'digispot-ai'), picked.length) : __('Save selected', 'digispot-ai')}
           </Button>
         </div>
       )}
@@ -492,7 +497,7 @@ function RivalKeywordsBody({
             <th className="px-3 py-2 text-left font-semibold">{__('Intent', 'digispot-ai')}</th>
             {canAdd && (
               <th className="px-3 py-2">
-                <span className="sr-only">{__('Add', 'digispot-ai')}</span>
+                <span className="sr-only">{__('Save', 'digispot-ai')}</span>
               </th>
             )}
           </tr>
@@ -544,12 +549,12 @@ function RivalKeywordsBody({
                       type="button"
                       onClick={() => onAdd([r.keyword])}
                       disabled={adding}
-                      title={__('Adds it to Your keywords. Free.', 'digispot-ai')}
-                      aria-label={sprintf(_x('Add %s', '%s: keyword', 'digispot-ai'), r.keyword)}
-                      className="inline-flex items-center gap-0.5 rounded border border-gray-200 px-1.5 py-px text-2xs font-semibold text-gray-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-60"
+                      title={__('Saves it to Your keywords. Free.', 'digispot-ai')}
+                      aria-label={sprintf(_x('Save %s', '%s: keyword', 'digispot-ai'), r.keyword)}
+                      className="inline-flex items-center gap-0.5 rounded border border-gray-200 px-1.5 py-px text-2xs font-semibold text-gray-600 hover:border-brand-300 hover:text-brand-700 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500/40"
                     >
                       {adding ? <Loader2 size={11} className="animate-spin" aria-hidden /> : <Plus size={11} aria-hidden />}
-                      {__('Add', 'digispot-ai')}
+                      {__('Save', 'digispot-ai')}
                     </button>
                   </td>
                 )}

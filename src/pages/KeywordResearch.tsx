@@ -179,7 +179,12 @@ export default function KeywordResearch() {
   const lane: KeywordLane | null = laneParam === 'rivals' || laneParam === 'starter' ? laneParam : null
 
   // Keyword carried from Check a keyword's "Get exact data" into Discover (shown from stored results only).
-  const [cloudKeyword, setCloudKeyword] = useState<string | undefined>(undefined)
+  const keywordParam = searchParams.get('keyword')?.trim() || undefined
+  const [cloudKeyword, setCloudKeyword] = useState<string | undefined>(keywordParam)
+  // A later ?keyword= (link while Keywords is already open) replaces the carried keyword.
+  useEffect(() => {
+    if (keywordParam) setCloudKeyword(keywordParam)
+  }, [keywordParam])
   const [query, setQuery] = useState('')
   const [recent, setRecent] = useState<string[]>(() => readRecent())
   const [loading, setLoading] = useState(false)
@@ -245,32 +250,28 @@ export default function KeywordResearch() {
   const needsMarket = tab === 'check' || tab === 'discover' || (tab === 'potential' && source === 'pages')
   const cost = tab ? COST_LINE[tab] : undefined
   const savedCount = summary ? summary.keywords : summaryFailed ? undefined : null
-  const tabs: Array<{ id: KeywordTab; label: string; count?: number | null }> = [
+  const tabs: Array<{ id: KeywordTab; label: string; count?: number | null; premium?: boolean }> = [
     { id: 'overview', label: __('Overview', 'digispot-ai') },
     { id: 'saved', label: __('Your keywords', 'digispot-ai'), count: savedCount },
     { id: 'potential', label: __('Potential', 'digispot-ai'), count: potential.loading ? null : potential.gscConnected ? potential.rows.length : undefined },
     { id: 'check', label: __('Check a keyword', 'digispot-ai') },
+    { id: 'discover', label: __('Discover', 'digispot-ai'), premium: true },
   ]
-  const showSteps = !!(window.digispotAiData?.proTeasers || window.digispotAiData?.addons?.['digispot-ai-pro'])
+  const proActive = !!window.digispotAiData?.addons?.['digispot-ai-pro']
+  const showSteps = !!(window.digispotAiData?.proTeasers || proActive)
 
   return (
     <div className="space-y-4">
       <PageHeader
         title={__('Keywords', 'digispot-ai')}
-        description={__('How many people search each keyword, where you rank, and whether AI mentions you.', 'digispot-ai')}
+        description={
+          proActive
+            ? __('How many people search each keyword, where you rank, and whether AI answers mention you.', 'digispot-ai')
+            : __('How many people search each keyword and where your pages rank in Google, from your Search Console.', 'digispot-ai')
+        }
         icon={<KeyRound size={16} />}
         actions={
           <div className="flex items-center gap-2">
-            <Button
-              type="button"
-              size="sm"
-              variant={tab === 'discover' ? 'default' : 'outline'}
-              onClick={() => go('discover')}
-              title={__('Premium · uses data credits. Discover finds related keywords with exact data.', 'digispot-ai')}
-            >
-              <CrownIcon size={12} />
-              {__('Discover', 'digispot-ai')}
-            </Button>
             <Button
               type="button"
               size="sm"
@@ -291,8 +292,13 @@ export default function KeywordResearch() {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className={viewTabListClass} role="tablist" aria-label={__('Keyword views', 'digispot-ai')}>
           {tabs.map((t) => (
-            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)} className={viewTabClass(tab === t.id)}>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => go(t.id)} className={viewTabClass(tab === t.id)} title={t.premium ? __('Premium · uses data credits. Discover finds related keywords with exact data.', 'digispot-ai') : undefined}>
               {t.label}
+              {t.premium && (
+                <span title={__('Premium · uses data credits', 'digispot-ai')} aria-label={__('Premium · uses data credits', 'digispot-ai')} className="inline-flex">
+                  <CrownIcon size={12} />
+                </span>
+              )}
               {t.count === null ? (
                 <Skeleton className="h-4 w-6 rounded-full" />
               ) : t.count !== undefined ? (
@@ -348,7 +354,11 @@ export default function KeywordResearch() {
       ) : connected === false ? (
         <ConnectTeaser premium={tab === 'discover'} onSwitch={(t) => go(t)} />
       ) : tab === 'discover' ? (
-        <CloudResearchView market={market} marketLabel={MARKET_NAMES[market] ?? market} initialKeyword={cloudKeyword} />
+        marketInfo ? (
+          <CloudResearchView market={market} marketLabel={MARKET_NAMES[market] ?? market} initialKeyword={cloudKeyword} />
+        ) : (
+          <Skeleton className="h-40 w-full rounded-card" />
+        )
       ) : (
         <>
           <Card>
