@@ -68,7 +68,7 @@ export const AppNotice: React.FC<AppNoticeProps> = ({
   return (
     <div
       role={styles.role}
-      aria-live="polite"
+      aria-live={styles.role === 'alert' ? 'assertive' : 'polite'}
       className={cn('border-l-4 p-4 rounded-r-md shadow-sm', styles.container, className)}
     >
       <div className="flex gap-3">

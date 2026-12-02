@@ -312,10 +312,12 @@ class Digispot_Builder_Adapter_Beaver extends Digispot_Builder_Adapter_Base {
 		if ( $has_draft ) {
 			self::deep_clone_settings( $draft );
 			if ( 'beaver_heading_inserted' === $target ) {
-				// Same node id on both layouts (§4.3) — if the draft can't
-				// take it, write neither (a half-inserted heading would be
-				// undone by the very next Publish anyway).
-				if ( ! self::insert_h1_module( $draft, $text, $node_id ) ) {
+				// A diverged draft may already contain an H1 even though the
+				// published layout does not. Reuse that draft heading instead
+				// of inserting a second H1 that would ship on the next Publish.
+				$draft_has_h1 = self::patch_first_h1_module( $draft, $text, $draft_before );
+				if ( ! $draft_has_h1 && ! self::insert_h1_module( $draft, $text, $node_id ) ) {
+					// If the draft cannot take the new node, write neither layout.
 					return $no_module;
 				}
 			} else {

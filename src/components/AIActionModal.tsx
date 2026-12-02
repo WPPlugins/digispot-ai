@@ -118,7 +118,10 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
     }
   }, [isOpen]);
 
-  // Initialize results
+  // Initialize results when the modal opens or the set of items changes. Callers rebuild the
+  // items array on every render, so key on the ids, not the array, or a parent re-render
+  // (e.g. a toast after a failed apply) would wipe the suggestions back to pending.
+  const itemIdsKey = items.map((item) => String(item.id)).join('|');
   useEffect(() => {
     if (isOpen && items.length > 0) {
       const initialResults = new Map<number | string, ItemResult>();
@@ -130,7 +133,8 @@ const AIActionModal: React.FC<AIActionModalProps> = ({
       });
       setResults(initialResults);
     }
-  }, [isOpen, items]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- itemIdsKey stands for items.
+  }, [isOpen, itemIdsKey]);
 
   /** Only "nothing configured" switches the modal to the guided connect-a-provider state. */
   const isProviderError = (msg?: string, kind?: string): boolean => {

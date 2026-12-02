@@ -20,6 +20,9 @@ if ( ! defined( 'WPINC' ) ) {
 require_once dirname( __DIR__, 2 ) . '/cloud/class-digispot-cloud-client.php';
 
 class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
+    /** Action codes digispot-server runs VERBATIM (AIActionType, PromptMode.VERBATIM). */
+    const VERBATIM_ACTIONS = array( 'meta_title', 'meta_description', 'focus_keyword', 'h1', 'og_title', 'twitter_title', 'content_analyze', 'custom' );
+
 
     /** Relative to Digispot_Cloud_Client::base_url() (honours DIGISPOT_CLOUD_BASE_URL). */
     const ACTION_PATH = '/api/v1/extension/ai/action';
@@ -63,11 +66,20 @@ class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
         $content = '' !== $system && '' !== $user
             ? "{$system}\n\n---\n\n{$user}"
             : ( '' !== $user ? $user : $system );
-        $body = array(
-            'actionType' => $request['action_type'] ?? 'analyze',
+        // Only VERBATIM codes reach the model unchanged; any other code is wrapped in a generic
+        // server template that buries these instructions (page_schema_fields, the old `analyze`
+        // default). Send those as `custom` and keep the real name in `feature` for usage. Pro's
+        // competitor-* tasks keep their codes: the desktop app relays them the same way.
+        $action = (string) ( $request['action_type'] ?? '' );
+        $keep   = in_array( $action, self::VERBATIM_ACTIONS, true ) || 0 === strpos( $action, 'competitor-' );
+        $body   = array(
+            'actionType' => $keep ? $action : 'custom',
             'content'    => $content,
             'context'    => '',
         );
+        if ( '' !== $action && $body['actionType'] !== $action ) {
+            $body['feature'] = $action;
+        }
         if ( isset( $request['temperature'] ) ) {
             $body['temperature'] = (float) $request['temperature'];
         }
@@ -85,7 +97,11 @@ class Digispot_Managed_Provider extends Digispot_AI_Provider_Base {
                 case 'transport_error':
                     return new WP_Error( 'digispot_http_error', sprintf( /* translators: %s: error detail */ __( 'Network error reaching Digispot AI: %s', 'digispot-ai' ), $res['error'] ) );
                 case 'rate_limited':
-                    // 429 is "too many at once", not an empty balance (that is 402).
+                    // The server answers a spent monthly allowance with 429 + success:false too.
+                    if ( is_array( $res['data'] ?? null ) && array_key_exists( 'aiActionsRemaining', $res['data'] ) && (int) $res['data']['aiActionsRemaining'] <= 0 ) {
+                        return new WP_Error( 'digispot_credits', __( 'Digispot AI credits are exhausted. Upgrade your plan or switch to a configured provider in Settings → AI Provider.', 'digispot-ai' ), array( 'status' => 402 ) );
+                    }
+                    // Otherwise 429 is "too many at once", not an empty balance.
                     return new WP_Error( 'digispot_rate_limited', __( 'Digispot AI is busy right now (too many requests at once). Wait a minute and try again.', 'digispot-ai' ), array( 'status' => 429 ) );
                 case 'unauthorized':
                     return new WP_Error( 'digispot_invalid_key', __( 'Digispot AI key is no longer valid. Reconnect your account in Settings → AI Provider.', 'digispot-ai' ) );

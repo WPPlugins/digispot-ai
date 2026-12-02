@@ -101,6 +101,8 @@ function FieldDataPanel() {
         setError(
           res.error === 'NOT_FOUND'
             ? { variant: 'info', title: __('Not enough Chrome traffic yet', 'digispot-ai'), message: u ? __('Google publishes field data only for pages with enough real Chrome visits. Try the whole site instead.', 'digispot-ai') : __('Google publishes field data only for sites with enough real Chrome visits over the last 28 days.', 'digispot-ai') }
+            : res.error === 'UNAUTHORIZED'
+              ? { variant: 'warning', title: __('Reconnect your Digispot AI account', 'digispot-ai'), message: __('The saved account key was not accepted. Connect the account again under Settings → Connections, then check again.', 'digispot-ai') }
             : res.error === 'QUOTA_EXCEEDED'
               ? { variant: 'warning', title: __('Daily lookup limit reached', 'digispot-ai'), message: res.message || __('Try again tomorrow.', 'digispot-ai') }
               : { variant: 'error', title: __('Could not load field data', 'digispot-ai'), message: res.message || __('Try again in a minute.', 'digispot-ai') }
@@ -167,8 +169,8 @@ function FieldDataPanel() {
                 type="url"
                 value={url}
                 onChange={(e) => setUrl(e.target.value)}
-                placeholder={__('Whole site — or paste a page URL on this site', 'digispot-ai')}
-                aria-label={__('Page URL', 'digispot-ai')}
+                placeholder={__('Optional: https://example.com/page/', 'digispot-ai')}
+                aria-label={__('Optional page URL', 'digispot-ai')}
                 className="digispot-icon-input w-full rounded-md border border-gray-300 pl-9 pr-3 py-2 text-sm focus:border-brand-500 focus:outline-none focus:ring-1 focus:ring-brand-500"
               />
             </div>
@@ -189,6 +191,9 @@ function FieldDataPanel() {
               </Button>
             )}
           </form>
+          <p className="mt-2 text-xs text-gray-500">
+            {__('Leave blank to check the whole site connected to this WordPress installation. Enter a full public URL to check one page on this site.', 'digispot-ai')}
+          </p>
         </CardContent>
       </Card>
 
@@ -247,7 +252,13 @@ function FieldDataPanel() {
           </p>
         </>
       ) : null}
-      <MainImageRules />
+      <section aria-labelledby="web-vitals-image-settings" className="space-y-2 border-t border-gray-200 pt-5">
+        <div>
+          <h2 id="web-vitals-image-settings" className="text-sm font-semibold text-gray-900">{__('Image loading settings', 'digispot-ai')}</h2>
+          <p className="text-xs text-gray-500">{__('These settings affect how WordPress loads featured images; they are separate from the field data report above.', 'digispot-ai')}</p>
+        </div>
+        <MainImageRules />
+      </section>
     </div>
   )
 }

@@ -457,7 +457,10 @@ class Digispot_Fix_Executor {
     private function op_set_post_meta( Digispot_Fix $fix, bool $dry_run ): array {
         // The validator already restricts meta_key to ^_digispot_[a-z_]+$.
         $meta_key = (string) $fix->param( 'meta_key' );
-        $value    = sanitize_textarea_field( (string) $fix->param( 'value' ) );
+        // Titles and descriptions may hold %variables%, which sanitize_textarea_field() mangles.
+        $value = in_array( $meta_key, array( '_digispot_meta_title', '_digispot_meta_description' ), true )
+            ? Digispot_Template_Store::clean_text( (string) $fix->param( 'value' ) )
+            : sanitize_textarea_field( (string) $fix->param( 'value' ) );
         return $this->op_set_meta_value( $fix, $meta_key, $value, $dry_run );
     }
 

@@ -113,14 +113,15 @@ final class Digispot_Variable_Resolver {
 			case 'pagetotal':
 				return (string) max( 1, (int) ( $ctx['pages'] ?? 1 ) );
 			case 'excerpt':
-				if ( ! $post ) {
+				// Body text of a password-protected post never reaches the head.
+				if ( ! $post || '' !== (string) $post->post_password ) {
 					return '';
 				}
 				return '' !== trim( $post->post_excerpt ) ? self::plain( $post->post_excerpt ) : self::plain( $post->post_content, 30 );
 			case 'excerpt_only':
-				return $post ? self::plain( $post->post_excerpt ) : '';
+				return $post && '' === (string) $post->post_password ? self::plain( $post->post_excerpt ) : '';
 			case 'post_content':
-				return $post ? self::plain( $post->post_content, 30 ) : '';
+				return $post && '' === (string) $post->post_password ? self::plain( $post->post_content, 30 ) : '';
 			case 'category':
 				$main = $post && class_exists( 'Digispot_Primary_Term' ) ? Digispot_Primary_Term::main_term( (int) $post->ID, 'category' ) : null;
 				return $main ? $main->name : ( $term ? $term->name : '' );

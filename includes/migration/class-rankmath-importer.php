@@ -141,7 +141,10 @@ class Digispot_RankMath_Importer extends Digispot_Importer_Base {
 				$decoded = json_decode( $decoded, true );
 			}
 			if ( is_array( $decoded ) && ! empty( $decoded ) ) {
-				$schemas[] = $decoded;
+				$decoded = self::clean_schema( $decoded, (int) $post_id );
+				if ( ! empty( $decoded ) ) {
+					$schemas[] = $decoded;
+				}
 			}
 		}
 		$this->write_schema( $post_id, $schemas, $stats );
@@ -315,6 +318,85 @@ class Digispot_RankMath_Importer extends Digispot_Importer_Base {
 		$value = (string) preg_replace( '/%[a-z0-9_()]+%/i', '', $value );
 
 		return self::trim_separators( $value, $sep );
+	}
+
+	/**
+	 * Rank Math stores a schema as an editor document: an internal "metadata" key plus
+	 * %variables% it fills in at render time. Print-ready JSON-LD needs both gone, so
+	 * resolve the variables against the post now and drop what stays empty.
+	 *
+	 * @param array $node    Schema node (nested arrays allowed).
+	 * @param int   $post_id Post ID.
+	 * @return array
+	 */
+	public static function clean_schema( array $node, int $post_id ): array {
+		unset( $node['metadata'] );
+		$out = array();
+		foreach ( $node as $key => $value ) {
+			if ( is_array( $value ) ) {
+				$value = self::clean_schema( $value, $post_id );
+				// A node left with only its type (an image with no featured image) says nothing.
+				if ( empty( $value ) || array() === array_diff( array_keys( $value ), array( '@type', '@context' ) ) ) {
+					continue;
+				}
+			} elseif ( is_string( $value ) && false !== strpos( $value, '%' ) ) {
+				$value = self::schema_variables( $value, $post_id );
+				if ( '' === $value ) {
+					continue;
+				}
+			}
+			$out[ $key ] = $value;
+		}
+		return $out;
+	}
+
+	/** Fill Rank Math's schema %variables% for one post; unknown ones are removed. */
+	private static function schema_variables( string $value, int $post_id ): string {
+		$post      = $post_id ? get_post( $post_id ) : null;
+		$protected = $post && '' !== (string) $post->post_password;
+		$excerpt   = '';
+		if ( $post && ! $protected ) {
+			$excerpt = '' !== trim( (string) $post->post_excerpt )
+				? wp_strip_all_tags( (string) $post->post_excerpt )
+				: wp_trim_words( wp_strip_all_tags( strip_shortcodes( (string) $post->post_content ) ), 30, '...' );
+		}
+		$title       = (string) get_post_meta( $post_id, 'rank_math_title', true );
+		$description = (string) get_post_meta( $post_id, 'rank_math_description', true );
+		$replace     = array(
+			'%seo_title%'       => '' !== $title ? self::convert_variables( $title, $post_id ) : ( $post ? get_the_title( $post ) : '' ),
+			'%seo_description%' => '' !== $description ? self::convert_variables( $description, $post_id ) : $excerpt,
+			'%excerpt%'         => $excerpt,
+			'%title%'           => $post ? get_the_title( $post ) : '',
+			'%url%'             => $post ? (string) get_permalink( $post ) : '',
+			'%post_thumbnail%'  => $post ? (string) get_the_post_thumbnail_url( $post, 'full' ) : '',
+			'%name%'            => $post ? (string) get_the_author_meta( 'display_name', (int) $post->post_author ) : '',
+			'%sitename%'        => get_bloginfo( 'name' ),
+			'%sitedesc%'        => get_bloginfo( 'description' ),
+		);
+		// One pass over the stored text, so filled-in values are never scanned again.
+		// Only %name% / %name(args)% tokens match; %XX URL encoding (caf%C3%A9) and
+		// plain percent signs (20%-30%) are left alone. In a value that carries URL
+		// encoding (m%C3%BCller-gr%C3%BCn) an unknown "token" may be encoded bytes,
+		// so it is kept as is rather than stripped.
+		$encoded = (bool) preg_match( '/%[0-9a-f]{2}/i', $value );
+		$value   = (string) preg_replace_callback(
+			'/%(?![0-9a-f]{2}%)([a-z_][a-z0-9_\-]*)(\([^)%]*\))?%/i',
+			static function ( $m ) use ( $post, $replace, $encoded ) {
+				// Dates in schema are ISO 8601 whatever display format Rank Math was given.
+				if ( 'date' === $m[1] || 'modified' === $m[1] ) {
+					if ( ! $post ) {
+						return '';
+					}
+					return 'modified' === $m[1] ? (string) get_post_modified_time( 'c', false, $post ) : (string) get_post_time( 'c', false, $post );
+				}
+				if ( empty( $m[2] ) && isset( $replace[ '%' . $m[1] . '%' ] ) ) {
+					return $replace[ '%' . $m[1] . '%' ];
+				}
+				return $encoded ? $m[0] : '';
+			},
+			$value
+		);
+		return trim( $value );
 	}
 
 	/** Rank Math's title separator as printed ('-' when unset). */

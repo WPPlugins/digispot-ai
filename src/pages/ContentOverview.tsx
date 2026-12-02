@@ -204,11 +204,11 @@ export default function ContentOverview() {
               <p className="mt-0.5 text-xs leading-relaxed text-gray-600">
                 {typeof t.healthy === 'number'
                   ? sprintf(
-                      _x('%1$s of %2$s pages have no content problems.', '%1$s: healthy pages, %2$s: all pages', 'digispot-ai'),
+                      _x('%1$s of %2$s pages pass the content checks shown here.', '%1$s: pages passing these content checks, %2$s: all published pages', 'digispot-ai'),
                       t.healthy.toLocaleString(),
                       t.pages.toLocaleString(),
                     )
-                  : __('Share of pages with no content problems.', 'digispot-ai')}
+                  : __('Share of published pages passing these content checks.', 'digispot-ai')}
               </p>
               {data.last_audit_at && (
                 <p className="mt-1 flex items-center gap-1 text-2xs text-gray-400">

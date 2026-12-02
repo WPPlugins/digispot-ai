@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ChevronDown, Coins, ExternalLink, RefreshCw, UserRound } from 'lucide-react';
+import { ChevronDown, Coins, Crown, ExternalLink, RefreshCw, UserRound } from 'lucide-react';
 import { __, _x, sprintf } from '@wordpress/i18n';
 import { POOL_LABEL, isPoolLow, type CreditPool } from '../api/accessApi';
 import { invalidateAccess, useAccess } from '../hooks/useAccess';
@@ -18,8 +18,8 @@ function planName(code: string | null): string {
 
 /**
  * Digispot AI account in the header, on every screen: plan and live credit
- * balances when connected, and one honest line on what a free account adds
- * when not. Balances are display only — the cloud decides every spend.
+ * balances when connected, and a clear connection prompt when not. Balances
+ * are display only — the cloud decides every spend.
  */
 export default function AccountPill() {
   const { access, loading } = useAccess();
@@ -51,6 +51,7 @@ export default function AccountPill() {
   const pools = POOLS.filter((p) => access.pools[p]);
   const ai = access.pools.ai;
   const anyLow = pools.some((p) => isPoolLow(access.pools[p]!));
+  const proActive = access.pro === true;
 
   return (
     <div ref={ref} className="relative shrink-0">
@@ -74,10 +75,15 @@ export default function AccountPill() {
               </span>
             )}
           </>
+        ) : proActive ? (
+          <>
+            <Crown size={12} className="text-brand-600" />
+            <span>{__('Digispot AI Pro · Connect account', 'digispot-ai')}</span>
+          </>
         ) : (
           <>
             <UserRound size={12} className="text-brand-500" />
-            <span>{__('Digispot AI: free account', 'digispot-ai')}</span>
+            <span>{__('Connect Digispot AI account', 'digispot-ai')}</span>
           </>
         )}
         <ChevronDown size={12} className="text-gray-400" />
@@ -142,18 +148,25 @@ export default function AccountPill() {
             </>
           ) : (
             <>
-              <p className="font-semibold text-gray-900">{__('Everything free stays free', 'digispot-ai')}</p>
+              <p className="font-semibold text-gray-900">
+                {proActive ? __('Digispot AI Pro is active', 'digispot-ai') : __('No Digispot AI account connected', 'digispot-ai')}
+              </p>
+              {proActive && (
+                <p className="mt-1 text-gray-600">
+                  {__('Pro is installed and active. Connect your Digispot AI account to check your plan and unlock the cloud features included with it.', 'digispot-ai')}
+                </p>
+              )}
               <ul className="mt-2 space-y-1.5 text-gray-600">
                 <li>
                   <span className="font-medium text-gray-800">{__('Community', 'digispot-ai')}</span>
                   {' — '}
                   {__('no login: the SEO audit, on-page tools, sitemaps, redirects, Google Search Console and Analytics, and Google Search status.', 'digispot-ai')}
                 </li>
-                <li>
+                {!proActive && <li>
                   <span className="font-medium text-gray-800">{__('Free account', 'digispot-ai')}</span>
                   {' — '}
                   {__('cloud lookups like keyword demand, Core Web Vitals and domain age. Signing up keeps usage fair and stops abuse.', 'digispot-ai')}
-                </li>
+                </li>}
                 <li>
                   <span className="font-medium text-gray-800">{__('Premium', 'digispot-ai')}</span>
                   {' — '}
@@ -165,7 +178,7 @@ export default function AccountPill() {
                 onClick={() => setOpen(false)}
                 className="mt-3 inline-flex w-full items-center justify-center rounded-md bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-brand-700"
               >
-                {__('Connect free account', 'digispot-ai')}
+                {proActive ? __('Connect Digispot AI account', 'digispot-ai') : __('Connect free account', 'digispot-ai')}
               </Link>
             </>
           )}

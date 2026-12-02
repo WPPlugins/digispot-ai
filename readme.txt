@@ -3,7 +3,7 @@ Contributors: karthikeyanpr
 Tags: seo, ai seo, schema, local seo, mcp
 Requires at least: 6.2
 Tested up to: 7.1
-Stable tag: 1.0.4
+Stable tag: 1.0.5
 Requires PHP: 7.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
@@ -382,6 +382,9 @@ No. Page content is sent to an AI provider only when you run an AI action, and o
 
 == Upgrade Notice ==
 
+= 1.0.5 =
+Security hardening and fixes that keep your SEO titles, descriptions, imports and redirects intact. Recommended for all sites.
+
 = 1.0.4 =
 Clearer keyword actions: Save adds a keyword to your list, Track rank sends it to Rankings, now also from Potential.
 
@@ -389,6 +392,19 @@ Clearer keyword actions: Save adds a keyword to your list, Track rank sends it t
 New Overview of how your site is doing in search, a Search & AI section for keywords and AI visibility, a reorganised menu (old links still work), faster saves and admin screens, and a smaller database.
 
 == Changelog ==
+
+= 1.0.5 =
+* Security hardening: text from password-protected posts never appears in meta or social descriptions, and the page report, AI actions and AI agent access check permissions more strictly.
+* Approving an AI app again keeps the access level of an agent that is already connected.
+* SEO CSV import keeps %variables% and backslashes in titles and descriptions, and schema imported from another SEO plugin fills in its variables.
+* Publishing a post pauses an old redirect that sends that same address elsewhere, so the new page opens.
+* robots.txt points to the sitemap your site actually serves.
+* Core Web Vitals keeps a page's last result when a background check skips it, and asks you to reconnect when the account key is rejected.
+* Unsaved edits are no longer lost in Quick edit (Cmd/Ctrl+S), Titles & meta and Social cards, and the page report and audit progress stay on the page you opened.
+* When Digispot AI credits run out, the message says so instead of reporting the service as busy.
+* Deleting the plugin with full data removal no longer removes Digispot AI Pro settings.
+* Improved consistency and accessibility across the admin interface.
+* Fixed Beaver Builder H1 updates so an existing H1 in an unsaved draft is updated instead of duplicated.
 
 = 1.0.4 =
 * Clearer keyword actions: "Save" adds a search to Your keywords (free) and "Remove" takes it off the list, while "Track rank" always means checking its Google position in Rankings.

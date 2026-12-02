@@ -140,10 +140,12 @@ class Digispot_SEO_CSV {
                 if ( ! isset( $row[ $idx[ $col ] ] ) ) {
                     continue;
                 }
-                $value = trim( $row[ $idx[ $col ] ] );
+                // Undo the export's spreadsheet-formula guard before sanitising.
+                $value = self::unguard( trim( $row[ $idx[ $col ] ] ) );
 
                 $value = $this->sanitize_for( $meta_key, $value );
-                update_post_meta( $post_id, $meta_key, $value );
+                // update_post_meta() unslashes; re-slash so a literal backslash survives.
+                update_post_meta( $post_id, $meta_key, wp_slash( $value ) );
                 $changed = true;
             }
 
@@ -160,8 +162,10 @@ class Digispot_SEO_CSV {
         switch ( $meta_key ) {
             case '_digispot_canonical_url':
                 return esc_url_raw( $value );
+            case '_digispot_meta_title':
             case '_digispot_meta_description':
-                return sanitize_textarea_field( $value );
+                // Keeps %variables% (sanitize_text_field() would turn %category% into "tegory%").
+                return Digispot_Template_Store::clean_text( $value );
             case '_digispot_secondary_keywords':
                 $parts = array_filter( array_map( 'trim', preg_split( '/\s*,\s*/', $value ) ) );
                 $clean = array();

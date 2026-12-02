@@ -87,10 +87,27 @@ class Digispot_Robots_Manager {
      * @param array $config User configuration
      * @return string Generated robots.txt content
      */
+    /**
+     * The sitemap this site really serves: Digispot's (pretty /sitemap.xml at a root
+     * install, the generated file elsewhere), else WordPress core's, else none.
+     */
+    public static function sitemap_url() {
+        if (function_exists('digispot_module_enabled') && digispot_module_enabled('sitemap')) {
+            $home_path = (string) wp_parse_url(home_url('/'), PHP_URL_PATH);
+            return ('' === trim($home_path, '/') || !function_exists('digispot_ai_sitemap_url'))
+                ? home_url('/sitemap.xml')
+                : digispot_ai_sitemap_url() . 'sitemap.xml';
+        }
+        if (function_exists('wp_sitemaps_get_server') && wp_sitemaps_get_server()->sitemaps_enabled()) {
+            return (string) get_sitemap_url('index');
+        }
+        return '';
+    }
+
     private function build_robots_from_config($config) {
         $content = '';
         $site_url = home_url();
-        $sitemap_url = trailingslashit($site_url) . 'sitemap.xml';
+        $sitemap_url = self::sitemap_url();
 
         $crawlers = $config['crawlers'] ?? array();
         $mode = $config['mode'] ?? 'permissive'; // Default to permissive mode
@@ -173,8 +190,10 @@ class Digispot_Robots_Manager {
             $content .= $this->get_standard_disallow_rules() . "\n";
         }
 
-        // Add sitemap
-        $content .= "Sitemap: {$sitemap_url}\n";
+        // Add sitemap (none when no sitemap is served).
+        if ('' !== $sitemap_url) {
+            $content .= "Sitemap: {$sitemap_url}\n";
+        }
 
         return trim($content);
     }
@@ -226,13 +245,14 @@ class Digispot_Robots_Manager {
      * @return string Default robots.txt content
      */
     private function get_default_robots_content() {
-        $site_url = home_url();
-        $sitemap_url = trailingslashit($site_url) . 'sitemap.xml';
+        $sitemap_url = self::sitemap_url();
 
         $content = "User-agent: *\n";
         $content .= "Allow: /\n";
         $content .= $this->get_standard_disallow_rules() . "\n";
-        $content .= "Sitemap: {$sitemap_url}\n";
+        if ('' !== $sitemap_url) {
+            $content .= "Sitemap: {$sitemap_url}\n";
+        }
 
         return $content;
     }
@@ -782,7 +802,7 @@ class Digispot_Robots_Manager {
             'physical_file_exists' => $this->physical_robots_file_exists(),
             'virtual_content' => $this->generate_dynamic_robots_content(),
             'current_url' => home_url('/robots.txt'),
-            'sitemap_url' => home_url('/sitemap.xml'),
+            'sitemap_url' => self::sitemap_url(),
             'saved_config' => $this->get_robots_config(),
             'default_config' => $this->get_default_config()
         );

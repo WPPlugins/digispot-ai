@@ -92,7 +92,6 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
     <div>
       {visibleTabs.length > 0 && (
         <nav
-          role="tablist"
           aria-label={__('Section views', 'digispot-ai')}
           className="mb-5 flex flex-wrap gap-x-1 border-b border-gray-200"
         >
@@ -107,8 +106,6 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
               return (
                 <span
                   key={tab.path}
-                  role="tab"
-                  aria-selected={false}
                   aria-disabled="true"
                   title={tab.disabledHint}
                   className={`${tabBaseClass} cursor-not-allowed border-transparent font-medium text-gray-400`}
@@ -124,8 +121,7 @@ const SectionShell: React.FC<SectionShellProps> = ({ tabs }) => {
               <NavLink
                 key={tab.path}
                 to={tab.path}
-                role="tab"
-                aria-selected={isActive ? 'true' : 'false'}
+                aria-current={isActive ? 'page' : undefined}
                 className={`
                   ${tabBaseClass}
                   ${isActive

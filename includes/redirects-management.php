@@ -75,6 +75,7 @@ class Digispot_Redirects_Manager {
         
         // Hook into post updates to auto-create redirects when URLs change
         add_action('post_updated', array($this, 'maybe_create_redirect_on_slug_change'), 10, 3);
+        add_action('transition_post_status', array($this, 'release_path_for_published_post'), 10, 3);
     }
 
     /**
@@ -1339,6 +1340,45 @@ class Digispot_Redirects_Manager {
     /**
      * Auto-create redirect when post/page slug changes
      */
+    /**
+     * A published post owns its address: pause (never delete) an active exact
+     * redirect whose source is that address, or it would send the new page away
+     * forever (e.g. /pricing renamed to /plans, then a new /pricing published).
+     * The owner can switch the rule back on from the Redirects screen.
+     * Only on first publish: an update of a live post (publish → publish) keeps
+     * rules the owner set on purpose; an address change there is handled by
+     * maybe_create_redirect_on_slug_change().
+     */
+    public function release_path_for_published_post($new_status, $old_status, $post) {
+        if ('publish' !== $new_status || 'publish' === $old_status || !$post instanceof WP_Post || !is_post_type_viewable($post->post_type)) {
+            return;
+        }
+        if (wp_is_post_revision($post) || wp_is_post_autosave($post)) {
+            return;
+        }
+        $this->pause_rules_for_post_path($post);
+    }
+
+    /** Pause active exact rules whose source is this post's current address. */
+    private function pause_rules_for_post_path(WP_Post $post) {
+        $permalink = get_permalink($post);
+        $path      = $permalink ? wp_parse_url($permalink, PHP_URL_PATH) : '';
+        $path      = $path ? rtrim($this->sanitize_url_path($path), '/') : '';
+        if ('' === $path || '/' === $path) {
+            return;
+        }
+        global $wpdb;
+        // phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- prefixed plugin table; the write clears the request-path mirror.
+        $wpdb->query($wpdb->prepare(
+            "UPDATE {$this->table_name} SET status = 'inactive' WHERE (old_url = %s OR old_url = %s) AND status = 'active' AND match_type = 'exact'",
+            $path,
+            $path . '/'
+        ));
+        if ($wpdb->rows_affected > 0) {
+            Digispot_Logger::info('Paused redirect: a published post now uses its source address', array('path' => $path, 'post_id' => $post->ID));
+        }
+    }
+
     public function maybe_create_redirect_on_slug_change($post_id, $post_after, $post_before) {
         /**
          * Post types whose slug changes get an automatic 301 from the old URL.
@@ -1383,7 +1423,12 @@ class Digispot_Redirects_Manager {
 
         $old_path = $this->sanitize_url_path($old_path);
         $new_path = $this->sanitize_url_path($new_path);
-        
+
+        // The live post moved to a new address: it owns that address now.
+        if (is_post_type_viewable($post_after->post_type)) {
+            $this->pause_rules_for_post_path($post_after);
+        }
+
         if (empty($old_path) || '/' === $old_path) {
             return;
         }

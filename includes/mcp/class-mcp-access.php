@@ -729,8 +729,14 @@ class Digispot_Mcp_Access {
 			$params    = is_array( $msg['params'] ?? null ) ? $msg['params'] : array();
 			$methods[] = $m;
 			if ( 'tools/call' === $m ) {
-				$args    = is_array( $params['arguments'] ?? null ) ? $params['arguments'] : array();
-				$tools[] = (string) ( $args['ability_name'] ?? $params['name'] ?? '' ); // Adapter's execute-ability tool names the real ability.
+				$args = is_array( $params['arguments'] ?? null ) ? $params['arguments'] : array();
+				$name = (string) ( $params['name'] ?? '' );
+				// Only the adapter's own execute tool names the real ability in its arguments; any
+				// other tool is judged by its own name, so an extra argument cannot rename it.
+				if ( 0 === strpos( $name, 'mcp-adapter' ) && isset( $args['ability_name'] ) && is_string( $args['ability_name'] ) ) {
+					$name = $args['ability_name'];
+				}
+				$tools[] = $name;
 			}
 			if ( 'initialize' === $m && is_array( $params['clientInfo'] ?? null ) ) {
 				$client = trim( ( $params['clientInfo']['name'] ?? '' ) . ' ' . ( $params['clientInfo']['version'] ?? '' ) );

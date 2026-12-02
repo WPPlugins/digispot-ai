@@ -503,8 +503,11 @@ class Digispot_Mcp_OAuth {
 		echo '</fieldset>';
 
 		echo '<fieldset><legend>' . esc_html__( 'Account access', 'digispot-ai' ) . self::consent_tip( __( 'Change it later under AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ) ) . '</legend>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
-		echo self::consent_option( 'account_access', 'seo', __( 'SEO auditor', 'digispot-ai' ), __( 'Page SEO and content through Digispot tools. No redirects or Digispot settings.', 'digispot-ai' ), true, true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
-		echo self::consent_option( 'account_access', 'admin', __( 'Full access', 'digispot-ai' ), __( 'Also redirects, sitemap and Digispot settings. Still only Digispot agent tools, under your guardrails.', 'digispot-ai' ), false ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		// Reconnecting keeps the account's current level unless the owner changes it here.
+		$prev_user  = $previous ? get_userdata( $previous ) : false;
+		$prev_admin = $prev_user && in_array( 'administrator', (array) $prev_user->roles, true );
+		echo self::consent_option( 'account_access', 'seo', __( 'SEO auditor', 'digispot-ai' ), __( 'Page SEO and content through Digispot tools. No redirects or Digispot settings.', 'digispot-ai' ), ! $prev_admin, true ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
+		echo self::consent_option( 'account_access', 'admin', __( 'Full access', 'digispot-ai' ), __( 'Also redirects, sitemap and Digispot settings. Still only Digispot agent tools, under your guardrails.', 'digispot-ai' ), $prev_admin ); // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- escaped inside.
 		echo '</fieldset>';
 
 		echo '<fieldset><legend>' . esc_html__( 'It may', 'digispot-ai' ) . self::consent_tip( __( 'Every change stays within your limits and protected pages, and can be undone. Change this later under AI Agent (MCP) → Activity → Connections.', 'digispot-ai' ) ) . '</legend>'; // phpcs:ignore WordPress.Security.EscapeOutput.OutputNotEscaped -- consent_tip() escapes its text.
@@ -553,6 +556,10 @@ class Digispot_Mcp_OAuth {
 		$run_as         = isset( $_POST['run_as'] ) ? sanitize_key( wp_unslash( $_POST['run_as'] ) ) : 'new';
 		$account_access = isset( $_POST['account_access'] ) ? sanitize_key( wp_unslash( $_POST['account_access'] ) ) : 'seo';
 		if ( ! isset( Digispot_Mcp_Access::AGENT_ACCESS[ $account_access ] ) ) {
+			$account_access = 'seo';
+		}
+		// Full access makes an Administrator account; the REST route for agent accounts needs create_users too.
+		if ( 'admin' === $account_access && ! current_user_can( 'create_users' ) ) {
 			$account_access = 'seo';
 		}
 		if ( 'new' === $run_as ) {

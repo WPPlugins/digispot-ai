@@ -28,6 +28,7 @@ import { useAccess } from '../../hooks/useAccess';
 import { ConfirmDialog } from '../../sdk/AddonColumns';
 const RECENT_KEY = 'digispot_cloud_kw_recent'
 const RECENT_MAX = 8
+const RELATED_KEYWORD_PLANS = new Set(['STARTER', 'PROFESSIONAL', 'AGENCY'])
 
 function readRecent(): string[] {
   try {
@@ -119,6 +120,7 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
 
   const canSpend = !!credits?.can_spend
   const outOfCredits = !!credits?.data_credits && credits.data_credits.remaining <= 0
+  const hasRelatedKeywordPlan = RELATED_KEYWORD_PLANS.has((credits?.plan ?? '').trim().toUpperCase())
   // Paid data covers fewer markets than the free estimates; say so before Research (KW-19).
   const marketCovered = !credits?.markets || credits.markets.includes(market.toUpperCase())
 
@@ -252,6 +254,7 @@ export default function CloudResearchView({ market, marketLabel, initialKeyword 
           cached={!!result.cached}
           fetchedAt={result.fetched_at}
           canRefresh={canSpend && !outOfCredits}
+          hasRelatedKeywordPlan={hasRelatedKeywordPlan}
           onRefresh={() => askToBuy(result.data!.seed.keyword, true)}
         />
       )}
@@ -301,12 +304,14 @@ function ResultView({
   cached,
   fetchedAt,
   canRefresh,
+  hasRelatedKeywordPlan,
   onRefresh,
 }: {
   data: NonNullable<ResearchResponse['data']>
   cached: boolean
   fetchedAt?: string
   canRefresh: boolean
+  hasRelatedKeywordPlan: boolean
   onRefresh: () => void
 }) {
   const s = data.seed
@@ -349,7 +354,7 @@ function ResultView({
         </div>
       )}
 
-      {data.seed_only ? (
+      {data.seed_only && !hasRelatedKeywordPlan ? (
         <div className="rounded-card border border-amber-200 bg-gradient-to-r from-amber-50 to-white px-5 py-4 shadow-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <h4 className="text-sm font-bold text-amber-900 flex items-center gap-1.5"><CrownIcon size={14} /> {__('Unlock Related Keywords', 'digispot-ai')}</h4>
@@ -360,6 +365,20 @@ function ResultView({
           <a href={BILLING_URL} target="_blank" rel="noopener noreferrer" className="inline-flex shrink-0 items-center gap-1.5 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold rounded-md shadow-sm transition-colors hover:shadow-md">
             {__('See plans', 'digispot-ai')} <ArrowRight size={14} />
           </a>
+        </div>
+      ) : data.seed_only ? (
+        <div className="rounded-card border border-blue-200 bg-blue-50/60 px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <h4 className="text-sm font-semibold text-blue-950">{__('No related suggestions returned', 'digispot-ai')}</h4>
+            <p className="text-xs text-blue-900/80">
+              {__('Your connected plan includes related keyword research, but this result contains seed data only. Refresh to try again. If this keeps happening, check that this site is connected to the Digispot account with your paid plan.', 'digispot-ai')}
+            </p>
+          </div>
+          {canRefresh && (
+            <Button type="button" variant="outline" className="shrink-0" onClick={onRefresh}>
+              <RefreshCw size={13} className="mr-1.5" /> {__('Refresh research', 'digispot-ai')}
+            </Button>
+          )}
         </div>
       ) : (
         // Rows the cloud has not measured yet carry no volume or difficulty: nothing to act on.

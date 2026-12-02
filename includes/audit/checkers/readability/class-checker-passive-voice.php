@@ -46,30 +46,33 @@ class Digispot_Checker_Passive_Voice extends Digispot_Checker_Base {
 
 		if ( $ratio > 0.20 ) {
 			return $this->finding( array(
-				'severity'   => 'info',
-				'score'      => 50,
-				'confidence' => 'medium',
+				'severity'           => 'info',
+				'score'              => 50,
+				'exclude_from_score' => true,
+				'confidence'         => 'medium',
 				'message'    => sprintf( /* translators: %s: percent */ __( '%s%% of sentences use passive voice', 'digispot-ai' ), $percent ),
-				'recommendation' => __( 'Rewrite passive sentences ("was written by") as active ("wrote") — active voice reads clearer and more direct.', 'digispot-ai' ),
+				'recommendation' => __( 'Optional: consider active phrasing where it makes a sentence clearer. Passive voice is appropriate in some contexts.', 'digispot-ai' ),
 				'evidence'   => array( 'passive_ratio' => $ratio, 'percent' => $percent, 'sentence_count' => count( $sentences ) ),
 			) );
 		}
 
 		if ( $ratio > 0.10 ) {
 			return $this->finding( array(
-				'severity'   => 'info',
-				'score'      => 70,
-				'confidence' => 'medium',
+				'severity'           => 'info',
+				'score'              => 70,
+				'exclude_from_score' => true,
+				'confidence'         => 'medium',
 				'message'    => sprintf( /* translators: %s: percent */ __( '%s%% of sentences use passive voice', 'digispot-ai' ), $percent ),
-				'recommendation' => __( 'Consider rewriting a few passive sentences as active voice.', 'digispot-ai' ),
+				'recommendation' => __( 'Optional: consider active phrasing where it makes a sentence clearer. Passive voice is appropriate in some contexts.', 'digispot-ai' ),
 				'evidence'   => array( 'passive_ratio' => $ratio, 'percent' => $percent, 'sentence_count' => count( $sentences ) ),
 			) );
 		}
 
 		return $this->finding( array(
-			'severity'   => 'success',
-			'score'      => 100,
-			'confidence' => 'medium',
+			'severity'           => 'success',
+			'score'              => 100,
+			'exclude_from_score' => true,
+			'confidence'         => 'medium',
 			'message'    => sprintf( /* translators: %s: percent */ __( 'Passive voice is used sparingly (%s%%)', 'digispot-ai' ), $percent ),
 			'evidence'   => array( 'passive_ratio' => $ratio, 'percent' => $percent ),
 		) );

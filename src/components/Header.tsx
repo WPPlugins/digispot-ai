@@ -1,8 +1,9 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Menu, X } from 'lucide-react';
-import { __, _x, sprintf } from '@wordpress/i18n';
+import { __, _n, _x, sprintf } from '@wordpress/i18n';
 import { NAV_SECTIONS, isSectionActive, visibleSections } from '../constants/navigation';
+import { getMcpApprovalCount } from '../api/mcpApi';
 import { useApp } from '../context/AppContext';
 import GoogleConnectionPills from './GoogleConnectionPills';
 import AccountPill from './AccountPill';
@@ -16,31 +17,113 @@ const Header: React.FC = () => {
   const location = useLocation();
   const { siteScore } = useApp();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   const { status: servicesStatus, loading: servicesLoading, connectedCount } = useGoogleConnectionStatus();
   const menuLeft = useWpAdminMenuOffset();
   const { activity, showBar, showNote } = useLoadActivity();
   const isNew = useNewFeatureDots(location.pathname);
+  const hasAiAgentNav = visibleSections().some((section) => section.id === 'ai-agent');
+  const [pendingApprovals, setPendingApprovals] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!hasAiAgentNav) {
+      setPendingApprovals(null);
+      return;
+    }
+    let active = true;
+    const refreshApprovals = () => {
+      if (document.visibilityState === 'hidden') return;
+      getMcpApprovalCount()
+        .then((result) => { if (active) setPendingApprovals(Math.max(0, result.pending || 0)); })
+        .catch(() => undefined);
+    };
+    refreshApprovals();
+    const interval = window.setInterval(refreshApprovals, 60_000);
+    document.addEventListener('visibilitychange', refreshApprovals);
+    window.addEventListener('digispot:mcp-approvals-changed', refreshApprovals);
+    return () => {
+      active = false;
+      window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', refreshApprovals);
+      window.removeEventListener('digispot:mcp-approvals-changed', refreshApprovals);
+    };
+  }, [hasAiAgentNav]);
+
+  const approvalNotice = pendingApprovals !== null && pendingApprovals > 0
+    ? sprintf(_n('%d agent change waiting for your approval', '%d agent changes waiting for your approval', pendingApprovals, 'digispot-ai'), pendingApprovals)
+    : '';
 
   const isNavActive = (section: (typeof NAV_SECTIONS)[number]) =>
     isSectionActive(section, location.pathname);
 
+  useEffect(() => {
+    if (!sidebarOpen) return;
+
+    const previouslyFocused = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null;
+    const focusDrawer = window.requestAnimationFrame(() => closeButtonRef.current?.focus());
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        setSidebarOpen(false);
+        return;
+      }
+      if (event.key !== 'Tab' || !drawerRef.current) return;
+
+      const focusable = Array.from(drawerRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      )).filter((element) => element.getClientRects().length > 0);
+      if (focusable.length === 0) {
+        event.preventDefault();
+        drawerRef.current.focus();
+        return;
+      }
+
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === drawerRef.current)) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      window.cancelAnimationFrame(focusDrawer);
+      document.removeEventListener('keydown', handleKeyDown);
+      if (previouslyFocused?.isConnected) previouslyFocused.focus();
+    };
+  }, [sidebarOpen]);
+
   return (
     <>
       <div
-        className={`${sidebarOpen ? 'fixed' : 'hidden'} md:hidden z-20 inset-0 bg-gray-600/50`}
+        className={`${sidebarOpen ? 'fixed' : 'hidden'} md:hidden z-20 inset-0 bg-gray-900/40`}
         onClick={() => setSidebarOpen(false)}
         aria-hidden={!sidebarOpen}
       />
 
       <div
+        id="digispot-mobile-navigation"
+        ref={drawerRef}
+        role="dialog"
+        aria-modal="true"
+        aria-label={__('Digispot AI navigation', 'digispot-ai')}
+        tabIndex={-1}
         className={`${
           sidebarOpen ? 'fixed' : 'hidden'
-        } md:hidden z-30 inset-y-0 left-0 w-72 flex flex-col bg-white border-r border-gray-200 shadow-xl`}
+        } md:hidden z-30 inset-y-0 left-0 w-[min(18rem,calc(100vw-2rem))] flex flex-col overscroll-contain bg-white border-r border-gray-200 shadow-xl`}
       >
         <div className="flex items-center justify-between px-4 py-4 border-b border-gray-100">
           <h1 className="text-lg font-bold text-gray-900">Digispot AI</h1>
           <button
             type="button"
+            ref={closeButtonRef}
             className="text-gray-500 hover:text-gray-900 p-1"
             onClick={() => setSidebarOpen(false)}
             aria-label={__('Close menu', 'digispot-ai')}
@@ -77,10 +160,12 @@ const Header: React.FC = () => {
           {visibleSections().map((item) => {
             const Icon = item.icon;
             const isActive = isNavActive(item);
+            const hasPendingApprovals = item.id === 'ai-agent' && !!approvalNotice;
             return (
               <Link
                 key={item.id}
-                to={item.path}
+                to={hasPendingApprovals ? '/ai-agent/activity' : item.path}
+                aria-label={hasPendingApprovals ? `${item.label}, ${approvalNotice}` : undefined}
                 className={`flex items-center gap-3 px-3 py-2.5 text-sm font-medium rounded-lg mb-0.5 ${
                   isActive
                     ? 'bg-blue-600 text-white'
@@ -90,6 +175,7 @@ const Header: React.FC = () => {
               >
                 <Icon size={18} className={isActive ? 'text-white' : 'text-gray-500'} />
                 {item.label}
+                {hasPendingApprovals && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-2 ring-white" title={approvalNotice} aria-hidden="true" />}
                 {isNew(item.id) && <NewFeatureDot />}
               </Link>
             );
@@ -140,10 +226,12 @@ const Header: React.FC = () => {
           {visibleSections().map((item) => {
             const Icon = item.icon;
             const isActive = isNavActive(item);
+            const hasPendingApprovals = item.id === 'ai-agent' && !!approvalNotice;
             return (
               <Link
                 key={item.id}
-                to={item.path}
+                to={hasPendingApprovals ? '/ai-agent/activity' : item.path}
+                aria-label={hasPendingApprovals ? `${item.label}, ${approvalNotice}` : undefined}
                 className={`flex items-center gap-1.5 px-2 py-2 text-[13px] font-medium whitespace-nowrap rounded-md shrink-0 2xl:px-3 2xl:text-sm ${
                   isActive
                     ? 'text-blue-700 bg-blue-50'
@@ -152,6 +240,7 @@ const Header: React.FC = () => {
               >
                 <Icon size={15} className={`hidden 2xl:block ${isActive ? 'text-blue-600' : 'text-gray-400'}`} />
                 {item.label}
+                {hasPendingApprovals && <span className="h-2 w-2 shrink-0 rounded-full bg-amber-500 ring-2 ring-white" title={approvalNotice} aria-hidden="true" />}
                 {isNew(item.id) && <NewFeatureDot />}
               </Link>
             );
@@ -168,6 +257,8 @@ const Header: React.FC = () => {
           className="p-2 text-gray-600 hover:bg-gray-100 rounded-md"
           onClick={() => setSidebarOpen(true)}
           aria-label={__('Open menu', 'digispot-ai')}
+          aria-expanded={sidebarOpen}
+          aria-controls="digispot-mobile-navigation"
         >
           <Menu size={22} />
         </button>

@@ -22,8 +22,8 @@ export const PageHeader: React.FC<PageHeaderProps> = ({ title, description, icon
             {icon}
           </span>
         )}
-        <div className="min-w-0 flex items-center gap-2">
-          <h1 className="text-lg font-semibold text-gray-900 tracking-tight truncate">{title}</h1>
+        <div className="flex min-w-0 items-center gap-2">
+          <h1 className="min-w-0 break-words text-lg font-semibold tracking-tight text-gray-900">{title}</h1>
           {description && <InfoTooltip content={description} />}
         </div>
       </div>

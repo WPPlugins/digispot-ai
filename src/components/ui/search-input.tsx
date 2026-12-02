@@ -52,7 +52,7 @@ export function SearchInput({
         placeholder={placeholder}
         onChange={(e) => onChange(e.target.value)}
         className={cn(
-          'digispot-search-input w-full rounded-lg border border-gray-300 bg-white py-2 text-xs text-gray-800 placeholder:text-gray-400 transition-all focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:opacity-50',
+          'digispot-search-input h-10 w-full rounded-md border border-gray-300 bg-white py-2 text-sm text-gray-800 placeholder:text-gray-500 transition-colors duration-150 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:cursor-not-allowed disabled:opacity-50',
           showClear && 'digispot-search-input--clearable',
           className
         )}

@@ -31,6 +31,7 @@ export function filterTabClass(active: boolean): string {
 interface TabsContextValue {
   value?: string
   onValueChange?: (value: string) => void
+  id: string
 }
 
 const TabsContext = React.createContext<TabsContextValue | null>(null)
@@ -57,6 +58,7 @@ interface TabsProps {
 const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
   ({ value, defaultValue, onValueChange, children, className, ...props }, ref) => {
     const [internalValue, setInternalValue] = React.useState(defaultValue || '')
+    const id = React.useId()
     const isControlled = value !== undefined
     const currentValue = isControlled ? value : internalValue
 
@@ -70,7 +72,8 @@ const Tabs = React.forwardRef<HTMLDivElement, TabsProps>(
     const contextValue = React.useMemo(() => ({
       value: currentValue,
       onValueChange: handleValueChange,
-    }), [currentValue, handleValueChange])
+      id,
+    }), [currentValue, handleValueChange, id])
 
     return (
       <TabsContext.Provider value={contextValue}>
@@ -119,8 +122,9 @@ interface TabsTriggerProps {
 
 const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
   ({ className, value, children, disabled, ...props }, ref) => {
-    const { value: selectedValue, onValueChange } = useTabsContext()
+    const { value: selectedValue, onValueChange, id } = useTabsContext()
     const isActive = selectedValue === value
+    const safeValue = encodeURIComponent(value)
 
     const handleClick = () => {
       if (!disabled && onValueChange) {
@@ -129,17 +133,37 @@ const TabsTrigger = React.forwardRef<HTMLButtonElement, TabsTriggerProps>(
     }
 
     const handleKeyDown = (event: React.KeyboardEvent) => {
-      if (event.key === 'Enter' || event.key === ' ') {
+      const tabs = Array.from(
+        event.currentTarget.closest('[role="tablist"]')?.querySelectorAll<HTMLButtonElement>('[role="tab"]:not(:disabled)') ?? [],
+      )
+      const currentIndex = tabs.indexOf(event.currentTarget as HTMLButtonElement)
+      let nextIndex = currentIndex
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        nextIndex = (currentIndex + 1) % tabs.length
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        nextIndex = (currentIndex - 1 + tabs.length) % tabs.length
+      } else if (event.key === 'Home') {
+        nextIndex = 0
+      } else if (event.key === 'End') {
+        nextIndex = tabs.length - 1
+      } else {
+        return
+      }
+
+      if (tabs.length > 0) {
         event.preventDefault()
-        handleClick()
+        tabs[nextIndex]?.focus()
+        tabs[nextIndex]?.click()
       }
     }
 
     return (
       <button
         ref={ref}
+        id={`${id}-tab-${safeValue}`}
         role="tab"
         aria-selected={isActive}
+        aria-controls={`${id}-panel-${safeValue}`}
         data-state={isActive ? 'active' : 'inactive'}
         tabIndex={isActive ? 0 : -1}
         disabled={disabled}
@@ -170,8 +194,9 @@ interface TabsContentProps {
 
 const TabsContent = React.forwardRef<HTMLDivElement, TabsContentProps>(
   ({ className, value, children, forceMount, ...props }, ref) => {
-    const { value: selectedValue } = useTabsContext()
+    const { value: selectedValue, id } = useTabsContext()
     const isActive = selectedValue === value
+    const safeValue = encodeURIComponent(value)
 
     if (!forceMount && !isActive) {
       return null
@@ -180,7 +205,9 @@ const TabsContent = React.forwardRef<HTMLDivElement, TabsContentProps>(
     return (
       <div
         ref={ref}
+        id={`${id}-panel-${safeValue}`}
         role="tabpanel"
+        aria-labelledby={`${id}-tab-${safeValue}`}
         data-state={isActive ? 'active' : 'inactive'}
         hidden={!isActive}
         tabIndex={0}

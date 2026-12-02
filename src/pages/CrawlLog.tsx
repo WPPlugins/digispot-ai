@@ -253,22 +253,33 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
     setProtect((await updateCrawlSettings({ trust_proxy: next })).protect)
   }
 
-  // Aggregate the trend series into per-bot daily totals for a compact view.
+  // Aggregate the trend series into a complete 90-day calendar per bot. The
+  // API omits zero-hit days, so filling those gaps keeps the chart's timeline honest.
   const trendByBot = useMemo(() => {
-    const map = new Map<string, { day: string; hits: number }[]>()
+    const map = new Map<string, Map<string, number>>()
     for (const p of trends) {
-      const arr = map.get(p.bot_id) || []
-      arr.push({ day: p.day, hits: p.hits })
-      map.set(p.bot_id, arr)
+      const days = map.get(p.bot_id) || new Map<string, number>()
+      days.set(p.day, (days.get(p.day) || 0) + p.hits)
+      map.set(p.bot_id, days)
     }
-    return Array.from(map.entries()).map(([bot, days]) => ({
-      bot,
-      total: days.reduce((s, d) => s + d.hits, 0),
-      days,
-    })).sort((a, b) => b.total - a.total)
+    const today = new Date()
+    // The API cutoff is 90 days ago (inclusive), so it can contain 91 date keys.
+    const calendarDays = Array.from({ length: 91 }, (_, index) => {
+      const date = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (90 - index)))
+      return date.toISOString().slice(0, 10)
+    })
+    return Array.from(map.entries()).map(([bot, observedDays]) => {
+      const days = calendarDays.map((day) => ({ day, hits: observedDays.get(day) || 0 }))
+      return {
+        bot,
+        total: days.reduce((sum, day) => sum + day.hits, 0),
+        activeDays: days.filter((day) => day.hits > 0).length,
+        days,
+      }
+    }).filter((bot) => bot.total > 0).sort((a, b) => b.total - a.total)
   }, [trends])
 
-  const maxTrend = Math.max(1, ...trendByBot.flatMap((b) => b.days.map((d) => d.hits)))
+  const trendTotal = trendByBot.reduce((sum, bot) => sum + bot.total, 0)
 
   // Referral trend series → per-platform daily totals (same shape as trendByBot).
   const refTrendByPlatform = useMemo(() => {
@@ -817,26 +828,49 @@ export default function CrawlLog({ initialMode = "crawls", hideModeToggle = fals
       {/* Trend view (daily rollup) */}
       {view === "trend" && (
         <Card>
-          <CardContent className="space-y-3 py-4">
-            {trendByBot.length === 0 && (
-              <p className="text-center text-gray-400 py-6">{__('No trend data yet.', 'digispot-ai')}</p>
-            )}
-            {trendByBot.map((b) => (
-              <div key={b.bot} className="flex items-center gap-3">
-                <div className="w-28 text-sm font-medium truncate" title={botName(b.bot)}>{botName(b.bot)}</div>
-                <div className="flex-1 flex items-end gap-px h-8">
-                  {b.days.map((d) => (
-                    <div
-                      key={d.day}
-                      title={sprintf(_x('%1$s: %2$s hits', '%1$s: day, %2$s: hits', 'digispot-ai'), d.day, d.hits)}
-                      className="flex-1 bg-brand-500/70 rounded-sm"
-                      style={{ height: `${Math.max(4, (d.hits / maxTrend) * 100)}%` }}
-                    />
-                  ))}
+          <CardContent className="space-y-0 py-0">
+            {trendByBot.length > 0 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 py-4">
+                <div>
+                  <h3 className="text-sm font-semibold text-gray-900">{__('Crawler activity', 'digispot-ai')}</h3>
+                  <p className="mt-0.5 text-xs text-gray-500">{__('Daily requests over the last 90 days', 'digispot-ai')}</p>
                 </div>
-                <div className="w-16 text-right text-sm text-gray-500">{b.total}</div>
+                <div className="flex items-center gap-5 text-right">
+                  <div><div className="text-lg font-semibold tabular-nums text-gray-900">{trendTotal.toLocaleString()}</div><div className="text-xs text-gray-500">{__('requests', 'digispot-ai')}</div></div>
+                  <div><div className="text-lg font-semibold tabular-nums text-gray-900">{trendByBot.length}</div><div className="text-xs text-gray-500">{__('crawlers', 'digispot-ai')}</div></div>
+                </div>
               </div>
-            ))}
+            )}
+            {trendByBot.length === 0 && (
+              <div className="py-10 text-center">
+                <Activity className="mx-auto mb-2 h-8 w-8 text-gray-300" aria-hidden="true" />
+                <p className="text-sm font-medium text-gray-700">{__('No trend data yet', 'digispot-ai')}</p>
+                <p className="mt-1 text-xs text-gray-500">{__('Crawler activity will appear here when requests are recorded.', 'digispot-ai')}</p>
+              </div>
+            )}
+            {trendByBot.map((b) => {
+              const peak = Math.max(1, ...b.days.map((day) => day.hits))
+              const points = b.days.map((day, index) => `${(index / (b.days.length - 1)) * 200},${34 - (day.hits / peak) * 30}`).join(' ')
+              return (
+                <div key={b.bot} className="grid grid-cols-[minmax(0,1fr)_minmax(100px,2fr)_auto] items-center gap-4 border-b border-gray-100 py-3 last:border-0 sm:grid-cols-[minmax(150px,1fr)_minmax(160px,2fr)_72px]">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-gray-800" title={botName(b.bot)}>{botName(b.bot)}</div>
+                    <div className="mt-0.5 text-xs text-gray-500">{sprintf(__('%s active days', 'digispot-ai'), b.activeDays)}</div>
+                  </div>
+                  <div className="min-w-0">
+                    <svg viewBox="0 0 200 40" preserveAspectRatio="none" role="img" aria-label={sprintf(__('Daily requests from %s over the last 90 days', 'digispot-ai'), botName(b.bot))} className="h-9 w-full overflow-visible">
+                      <line x1="0" y1="38" x2="200" y2="38" stroke="currentColor" className="text-gray-200" strokeWidth="1" />
+                      <polyline points={points} fill="none" stroke="currentColor" className="text-brand-500" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+                    </svg>
+                  </div>
+                  <div className="text-right">
+                    <div className="text-sm font-semibold tabular-nums text-gray-900">{b.total.toLocaleString()}</div>
+                    <div className="text-xs text-gray-500">{__('requests', 'digispot-ai')}</div>
+                  </div>
+                </div>
+              )
+            })}
+            {trendByBot.length > 0 && <div className="flex justify-between py-2 text-[11px] text-gray-400"><span>{__('90 days ago', 'digispot-ai')}</span><span>{__('Today', 'digispot-ai')}</span></div>}
           </CardContent>
         </Card>
       )}

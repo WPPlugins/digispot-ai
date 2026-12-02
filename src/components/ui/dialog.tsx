@@ -1,6 +1,7 @@
 "use client"
 
 import * as React from "react"
+import { createPortal } from "react-dom"
 import { X } from "lucide-react"
 
 import { cn } from "../../lib/utils"
@@ -9,6 +10,8 @@ import { __ } from '@wordpress/i18n';
 interface DialogContextProps {
   open: boolean
   onOpenChange: (open: boolean) => void
+  titleId: string
+  triggerRef: React.MutableRefObject<HTMLButtonElement | null>
 }
 
 const DialogContext = React.createContext<DialogContextProps | undefined>(undefined)
@@ -30,18 +33,30 @@ interface DialogProps {
 
 const Dialog: React.FC<DialogProps> = ({ children, open = false, onOpenChange }) => {
   const [isOpen, setIsOpen] = React.useState(open)
+  const titleId = React.useId()
+  const triggerRef = React.useRef<HTMLButtonElement | null>(null)
+  const onOpenChangeRef = React.useRef(onOpenChange)
+  // Keep the callback current without changing the context handler on every render.
+  // DialogContent's focus setup depends on that handler and must not steal focus from
+  // a field whenever controlled dialog content updates (for example, while typing).
+  onOpenChangeRef.current = onOpenChange
 
   React.useEffect(() => {
     setIsOpen(open)
   }, [open])
 
-  const handleOpenChange = (newOpen: boolean) => {
+  const handleOpenChange = React.useCallback((newOpen: boolean) => {
     setIsOpen(newOpen)
-    onOpenChange?.(newOpen)
-  }
+    onOpenChangeRef.current?.(newOpen)
+  }, [])
+
+  const context = React.useMemo(
+    () => ({ open: isOpen, onOpenChange: handleOpenChange, titleId, triggerRef }),
+    [isOpen, handleOpenChange, titleId, triggerRef],
+  )
 
   return (
-    <DialogContext.Provider value={{ open: isOpen, onOpenChange: handleOpenChange }}>
+    <DialogContext.Provider value={context}>
       {children}
     </DialogContext.Provider>
   )
@@ -50,8 +65,8 @@ const Dialog: React.FC<DialogProps> = ({ children, open = false, onOpenChange })
 const DialogTrigger = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
->(({ className, onClick, ...props }, ref) => {
-  const { onOpenChange } = useDialog()
+>(({ className, onClick, type, ...props }, ref) => {
+  const { onOpenChange, triggerRef } = useDialog()
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
     onOpenChange(true)
@@ -60,7 +75,12 @@ const DialogTrigger = React.forwardRef<
 
   return (
     <button
-      ref={ref}
+      ref={(node) => {
+        triggerRef.current = node
+        if (typeof ref === 'function') ref(node)
+        else if (ref) ref.current = node
+      }}
+      type={type ?? 'button'}
       className={className}
       onClick={handleClick}
       {...props}
@@ -71,20 +91,16 @@ DialogTrigger.displayName = "DialogTrigger"
 
 const DialogPortal: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { open } = useDialog()
-  
-  if (!open) return null
-  
-  return (
-    <div className="fixed inset-0 z-50">
-      {children}
-    </div>
-  )
+
+  if (!open || typeof document === 'undefined') return null
+
+  return createPortal(<div className="fixed inset-0 z-50">{children}</div>, document.body)
 }
 
 const DialogClose = React.forwardRef<
   HTMLButtonElement,
   React.ButtonHTMLAttributes<HTMLButtonElement>
->(({ className, onClick, ...props }, ref) => {
+>(({ className, onClick, type, ...props }, ref) => {
   const { onOpenChange } = useDialog()
 
   const handleClick = (e: React.MouseEvent<HTMLButtonElement>) => {
@@ -95,6 +111,7 @@ const DialogClose = React.forwardRef<
   return (
     <button
       ref={ref}
+      type={type ?? 'button'}
       className={className}
       onClick={handleClick}
       {...props}
@@ -113,10 +130,11 @@ const DialogOverlay = React.forwardRef<
     <div
       ref={ref}
       className={cn(
-        "fixed inset-0 z-50 bg-black/80 backdrop-blur-sm animate-in fade-in-0",
+        "fixed inset-0 z-50 bg-gray-900/50",
         className
       )}
       onClick={() => onOpenChange(false)}
+      aria-hidden="true"
       {...props}
     />
   )
@@ -127,28 +145,74 @@ const DialogContent = React.forwardRef<
   HTMLDivElement,
   React.HTMLAttributes<HTMLDivElement>
 >(({ className, children, ...props }, ref) => {
-  const { onOpenChange } = useDialog()
+  const { open, onOpenChange, titleId } = useDialog()
+  const contentRef = React.useRef<HTMLDivElement | null>(null)
+
+  const assignRef = (node: HTMLDivElement | null) => {
+    contentRef.current = node
+    if (typeof ref === 'function') ref(node)
+    else if (ref) ref.current = node
+  }
 
   React.useEffect(() => {
+    if (!open) return
+
+    const previousFocus = document.activeElement instanceof HTMLElement
+      ? document.activeElement
+      : null
+    const dialog = contentRef.current
+    dialog?.focus()
+
     const handleEscape = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
         onOpenChange(false)
+        return
+      }
+
+      if (e.key === 'Tab' && dialog) {
+        const focusable = Array.from(dialog.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        )).filter((element) => element.getClientRects().length > 0)
+        if (focusable.length === 0) {
+          e.preventDefault()
+          dialog.focus()
+          return
+        }
+
+        const first = focusable[0]
+        const last = focusable[focusable.length - 1]
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+          e.preventDefault()
+          last.focus()
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault()
+          first.focus()
+        }
       }
     }
 
     document.addEventListener('keydown', handleEscape)
-    return () => document.removeEventListener('keydown', handleEscape)
-  }, [onOpenChange])
+    return () => {
+      document.removeEventListener('keydown', handleEscape)
+      if (previousFocus?.isConnected) previousFocus.focus()
+    }
+  }, [open, onOpenChange])
 
   return (
     <DialogPortal>
       <DialogOverlay />
       <div
-        ref={ref}
+        ref={assignRef}
         className={cn(
-          "fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200 animate-in fade-in-0 zoom-in-95 slide-in-from-left-1/2 slide-in-from-top-[48%] sm:rounded-lg",
+          "fixed left-1/2 top-1/2 z-50 grid max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 gap-4 overflow-y-auto rounded-md border border-gray-200 bg-background p-5 shadow-lg focus:outline-none sm:p-6",
           className
         )}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
         onClick={(e) => e.stopPropagation()}
         {...props}
       >
@@ -194,16 +258,20 @@ DialogFooter.displayName = "DialogFooter"
 const DialogTitle = React.forwardRef<
   HTMLHeadingElement,
   React.HTMLAttributes<HTMLHeadingElement>
->(({ className, ...props }, ref) => (
+>(({ className, id, ...props }, ref) => {
+  const { titleId } = useDialog()
+  return (
   <h2
     ref={ref}
+    id={id ?? titleId}
     className={cn(
       "text-base font-semibold leading-snug tracking-tight",
       className
     )}
     {...props}
   />
-))
+  )
+})
 DialogTitle.displayName = "DialogTitle"
 
 const DialogDescription = React.forwardRef<

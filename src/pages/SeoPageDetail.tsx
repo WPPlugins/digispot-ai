@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useMemo } from 'react';
+import React, { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { __, _x, _n, _nx, sprintf } from '@wordpress/i18n';
 import { MigrationBanner } from '../components/migration/MigrationBanner';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
@@ -247,25 +247,33 @@ const SeoPageDetail: React.FC = () => {
     return () => window.clearTimeout(t);
   }, [toast]);
 
+  // The page this screen shows now. Moving between reports reuses the component, so a
+  // response or poll that started for an earlier page must not land on this one.
+  const currentIdRef = useRef(id);
+
   const fetchData = async () => {
     if (!id) return;
+    const requestedId = id;
 
     setLoading(true);
     setError(null);
 
     try {
-      const data = await getSeoAnalysis(id);
+      const data = await getSeoAnalysis(requestedId);
+      if (currentIdRef.current !== requestedId) return;
       // post_title comes from get_the_title(), which HTML-encodes dashes and quotes.
       setAnalysis({ ...data, post_title: decodeEntities(data.post_title || '') });
     } catch (err) {
+      if (currentIdRef.current !== requestedId) return;
       setError(toUserApiMessage(err, 'seo-analysis'));
       console.error(err);
     } finally {
-      setLoading(false);
+      if (currentIdRef.current === requestedId) setLoading(false);
     }
   };
 
   useEffect(() => {
+    currentIdRef.current = id;
     fetchData();
   }, [id]);
 
@@ -279,6 +287,7 @@ const SeoPageDetail: React.FC = () => {
       await triggerPageAudit(Number(id));
       for (let i = 0; i < 20; i++) {
         await new Promise((r) => setTimeout(r, 3000));
+        if (currentIdRef.current !== id) return; // Moved to another report.
         const landed = await getSeoAnalysis(id).then(() => true, () => false);
         if (landed) {
           await fetchData();
@@ -324,6 +333,7 @@ const SeoPageDetail: React.FC = () => {
       let landed = false;
       for (let i = 0; i < 20 && !landed; i++) {
         await new Promise((r) => setTimeout(r, 3000));
+        if (currentIdRef.current !== id) return; // Moved to another report.
         const latest = await getSeoAnalysis<SeoAnalysis>(id).catch(() => null);
         landed = !!latest && latest.last_analyzed !== before;
       }
@@ -535,11 +545,12 @@ const SeoPageDetail: React.FC = () => {
     }
   };
 
-  // Separate issues into actionable issues (critical, warning, info) and passed checks (success / score >= 80)
-  const { actionableIssues, passedIssues } = useMemo(() => {
+  // Keep passive voice as optional editorial guidance rather than an SEO issue.
+  const { actionableIssues, passedIssues, optionalIssues } = useMemo(() => {
     const issues = Array.isArray(analysis?.issues) ? analysis.issues : [];
     const actionable: SeoIssue[] = [];
     const passed: SeoIssue[] = [];
+    const optional: SeoIssue[] = [];
 
     issues.forEach((issue) => {
       if (!issue) return;
@@ -550,6 +561,11 @@ const SeoPageDetail: React.FC = () => {
       const issuePack = packOfIssue(issue);
       const matchCategory = selectedCategory === 'all' || issuePack === selectedCategory;
       if (!matchCategory) return;
+
+      if (issue.checker_id === 'passive_voice' && issue.data?.skipped !== true) {
+        optional.push(issue);
+        return;
+      }
 
       const issueSev = (issue.severity || '').toLowerCase();
       const isPassed =
@@ -563,7 +579,7 @@ const SeoPageDetail: React.FC = () => {
       }
     });
 
-    return { actionableIssues: actionable, passedIssues: passed };
+    return { actionableIssues: actionable, passedIssues: passed, optionalIssues: optional };
   }, [analysis?.issues, selectedCategory]);
 
   // Filtered issues for the main display list
@@ -601,6 +617,7 @@ const SeoPageDetail: React.FC = () => {
 
   // Checks that don't apply to this page (data.skipped) collapse into one line.
   const [showSkipped, setShowSkipped] = useState(false);
+  const [showOptionalReadability, setShowOptionalReadability] = useState(false);
   const skippedIssues = useMemo(
     () => filteredIssues.filter((i) => i.data?.skipped === true),
     [filteredIssues],
@@ -1017,7 +1034,7 @@ const SeoPageDetail: React.FC = () => {
             </Select>
 
             <div className="inline-flex overflow-hidden rounded-lg border border-gray-200" role="radiogroup" aria-label={__('Status', 'digispot-ai')}>
-              {severityOptions.map((sev, idx) => {
+              {severityOptions.slice(0, 3).map((sev, idx) => {
                 const active = selectedSeverity === sev.id;
                 return (
                   <button
@@ -1039,6 +1056,29 @@ const SeoPageDetail: React.FC = () => {
                 );
               })}
             </div>
+
+            <Select
+              value={selectedSeverity === 'info' || selectedSeverity === 'success' ? selectedSeverity : ''}
+              onValueChange={setSelectedSeverity}
+            >
+              <SelectTrigger
+                className="h-8 w-auto min-w-[88px] gap-2 text-2xs font-semibold"
+                aria-label={__('More status filters', 'digispot-ai')}
+              >
+                <SelectValue placeholder={__('More', 'digispot-ai')} />
+              </SelectTrigger>
+              <SelectContent>
+                {severityOptions.slice(3).map((sev) => (
+                  <SelectItem key={sev.id} value={sev.id} className="text-xs">
+                    <span className="flex items-center gap-2">
+                      <span className={`h-2 w-2 rounded-full ${sev.dot}`} aria-hidden="true" />
+                      <span>{sev.label}</span>
+                      <span className="text-gray-400">{sev.count}</span>
+                    </span>
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
 
             <div className="ml-auto whitespace-nowrap text-2xs font-medium text-gray-500">
               {sprintf(__('Showing %1$d of %2$d', 'digispot-ai'), visibleIssues.length, categoryCounts[selectedCategory] ?? 0)}
@@ -1304,6 +1344,35 @@ const SeoPageDetail: React.FC = () => {
                           <IssueEvidencePanel data={issue.data} />
                         </div>
                       )}
+                    </div>
+                  ))}
+                </div>
+              </CollapsibleSection>
+            </div>
+          )}
+
+          {selectedSeverity === 'all' && optionalIssues.length > 0 && (
+            <div className="mt-4">
+              <CollapsibleSection
+                tone="default"
+                expanded={showOptionalReadability}
+                onToggle={() => setShowOptionalReadability((expanded) => !expanded)}
+                title={__('Optional readability suggestions', 'digispot-ai')}
+                count={optionalIssues.length}
+                badge={<Badge variant="outline" size="xs">{__('Optional', 'digispot-ai')}</Badge>}
+              >
+                <div className="divide-y divide-gray-100 bg-gray-50/50 px-4">
+                  <p className="py-2 text-xs text-gray-500">
+                    {__('Editorial guidance only. These suggestions do not affect your SEO or readability score.', 'digispot-ai')}
+                  </p>
+                  {optionalIssues.map((issue) => (
+                    <div key={issue.id} className="py-2.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-semibold text-gray-800">{issue.checker_name}</span>
+                        <span className="rounded bg-gray-100 px-1.5 py-0.5 text-3xs font-medium text-gray-600">{packLabel(packOfIssue(issue))}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-gray-600">{issue.message}</p>
+                      {issue.recommendation && <p className="mt-1 text-xs text-gray-500">{issue.recommendation}</p>}
                     </div>
                   ))}
                 </div>

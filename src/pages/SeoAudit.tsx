@@ -311,13 +311,17 @@ const SeoAudit: React.FC = () => {
     }
   }, []);
 
-  // Reload list from page 1 when filters change.
+  // Reload list from page 1 when filters change. A filter change must not stop the audit
+  // progress poll: it drives the queue on hosts with slow cron, and it only restarts when the
+  // queue counts change.
   useEffect(() => {
     setLoading(true);
     fetchData(1);
-    return () => stopBatchPolling();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterGrade, filterPostType, filterPack, debouncedSearch, checkerFilter, checkerSeverity]);
+
+  // Stop polling when the screen unmounts.
+  useEffect(() => () => stopBatchPolling(), [stopBatchPolling]);
 
   // When queueStats becomes available (from fetchData), start polling if active.
   useEffect(() => {

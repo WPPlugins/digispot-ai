@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { X, Save, AlertCircle, Check, ExternalLink, Wand2, RefreshCw, Info } from 'lucide-react';
 import { generateMetaTitle, generateMetaDescription, suggestFocusKeyword } from '../api/aiApi';
@@ -91,13 +91,15 @@ const QuickEditSEO: React.FC<QuickEditSEOProps> = ({ postId, postTitle, postUrl,
     return () => window.removeEventListener('keydown', handleEsc);
   }, [saving, hasChanges]);
 
-  // Cmd+S / Ctrl+S to save
+  // Cmd+S / Ctrl+S to save. The listener calls the latest handleSave through a ref, so it
+  // saves what is in the fields now, not what they held when the listener was attached.
+  const saveRef = useRef<() => void>(() => {});
   useEffect(() => {
     const handleSaveShortcut = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key === 's') {
         e.preventDefault();
         if (hasChanges && !saving) {
-          handleSave();
+          saveRef.current();
         }
       }
     };
@@ -178,6 +180,9 @@ const QuickEditSEO: React.FC<QuickEditSEOProps> = ({ postId, postTitle, postUrl,
       setSaving(false);
     }
   };
+  useEffect(() => {
+    saveRef.current = () => { void handleSave(); };
+  });
 
   const handleAiSuggest = async (field: AiField) => {
     if (aiGenerating) return;

@@ -709,6 +709,7 @@ function AiAgentScreen({ view }: { view: AgentView }) {
               onDecided={() => {
                 setChangesKey((n) => n + 1);
                 refreshStatus();
+                window.dispatchEvent(new Event('digispot:mcp-approvals-changed'));
               }}
             />
           )}

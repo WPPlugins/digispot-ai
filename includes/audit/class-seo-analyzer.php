@@ -840,7 +840,7 @@ class Digispot_SEO_Analyzer {
 		$overall = 0;
 		$active_weight = 0;
 		foreach ( $category_weights as $category => $weight ) {
-			if ( ! empty( $categories[ $category ] ) ) {
+			if ( null !== $scores[ $category ] ) {
 				$overall += ( $scores[ $category ] * $weight );
 				$active_weight += $weight;
 			}
@@ -868,7 +868,19 @@ class Digispot_SEO_Analyzer {
 			return null;
 		}
 
-		return Digispot_Audit_Scoring::weighted( $results, $this->checkers );
+		$scored_results = array_values(
+			array_filter(
+				$results,
+				static function ( $result ) {
+					return empty( $result['exclude_from_score'] );
+				}
+			)
+		);
+		if ( empty( $scored_results ) ) {
+			return null;
+		}
+
+		return Digispot_Audit_Scoring::weighted( $scored_results, $this->checkers );
 	}
 
 	/**

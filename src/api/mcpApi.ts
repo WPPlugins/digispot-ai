@@ -363,6 +363,9 @@ export const setMcpAgentAccess = (userId: number, access: McpAgentAccess) =>
 
 export const getMcpApprovals = () => request<{ items: McpApproval[]; pending: number }>('/mcp/approvals');
 
+/** Lightweight queue count for the persistent admin navigation indicator. */
+export const getMcpApprovalCount = () => request<{ pending: number }>('/mcp/approvals?count_only=1');
+
 export const decideMcpApproval = (id: number, decision: 'approve' | 'reject') =>
   request<McpApproval>(`/mcp/approvals/${id}`, { method: 'POST', body: JSON.stringify({ decision }) });
 

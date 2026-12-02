@@ -69,14 +69,20 @@ export default function SocialCardsUnified({ postId: _postId }: SocialCardsUnifi
 
     const toggleMode = () => {
         if (mode === 'default') {
-            // Switching to custom - populate current defaults as starting values
-            updateField('title', getDefaultTitle());
-            updateField('description', getDefaultDescription());
-            updateField('site_name', siteName);
-            updateField('og_type', postType === 'post' ? 'article' : 'website');
-            if (getDefaultImage()) {
-                updateField('image', getDefaultImage());
-            }
+            // Switching to custom - populate current defaults as starting values, in one write
+            // (separate updateField calls each spread the same stale meta, so only the last stuck).
+            const defaultImage = getDefaultImage();
+            setMeta({
+                ...meta,
+                _digispot_social_unified: {
+                    ...socialData,
+                    title: getDefaultTitle(),
+                    description: getDefaultDescription(),
+                    site_name: siteName,
+                    og_type: postType === 'post' ? 'article' : 'website',
+                    ...(defaultImage ? { image: defaultImage } : {}),
+                },
+            });
             setMode('custom');
         } else {
             // Switching to default - clear custom data

@@ -495,7 +495,7 @@ function App() {
           style={headerOffset !== null ? { paddingTop: headerOffset } : undefined}
         >
           <div className="pt-2 pb-8">
-            <div className="w-full px-6">
+            <div className="w-full px-3 sm:px-4 lg:px-6">
               <MenuMovedNotice />
               {appNotice && (
                 <AppNotice

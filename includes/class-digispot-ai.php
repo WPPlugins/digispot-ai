@@ -1647,8 +1647,11 @@ class Digispot_AI
         register_rest_route('digispot-ai/v1', '/pages/(?P<id>\d+)', array(
             'methods' => 'GET',
             'callback' => array($this, 'get_page_seo_analysis'),
-            'permission_callback' => function () {
-                return current_user_can('edit_posts');
+            // The report renders the post's content and schema, so the caller must be able to
+            // edit this post (edit_posts alone would expose other users' private pages).
+            'permission_callback' => function ($request) {
+                return current_user_can('edit_posts')
+                    && Digispot_Role_Manager::can_edit_post_seo((int) $request['id']);
             },
             'args' => array(
                 'id' => array(

@@ -156,9 +156,12 @@ function digispot_run_uninstall_cleanup( $clear_all = false ) {
 	delete_metadata( 'post', 0, '_digispot_videos', '', true );
 
 	if ( $clear_all ) {
-		$wpdb->query( "DELETE FROM `{$wpdb->options}` WHERE option_name LIKE 'digispot%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( "DELETE FROM `{$wpdb->options}` WHERE option_name LIKE '_digispot%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-		$wpdb->query( "DELETE FROM `{$wpdb->postmeta}` WHERE meta_key LIKE '_digispot%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		// Pro (digispot_pro_*) owns its rows and cleans them in its own uninstall; a free-plugin
+		// wipe must not strand an installed Pro without its version and readiness flags.
+		// "_" is escaped so it matches only a literal underscore.
+		$wpdb->query( "DELETE FROM `{$wpdb->options}` WHERE option_name LIKE 'digispot%' AND option_name NOT LIKE 'digispot\\_pro\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "DELETE FROM `{$wpdb->options}` WHERE option_name LIKE '\\_digispot%' AND option_name NOT LIKE '\\_digispot\\_pro\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$wpdb->query( "DELETE FROM `{$wpdb->postmeta}` WHERE meta_key LIKE '\\_digispot%' AND meta_key NOT LIKE '\\_digispot\\_pro\\_%'" ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 	} else {
 		// Secrets and crypto material — never leave after uninstall.
 		$secret_options = array(

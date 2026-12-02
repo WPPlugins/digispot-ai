@@ -216,6 +216,20 @@ class Digispot_AI_Endpoints
             $use_builder = false;
         }
 
+        // Non-admins never send their own prompts: a registered action always builds its prompt
+        // server-side, and only the legacy schema-markup template may still forward client text.
+        if (!current_user_can('manage_options')) {
+            if (Digispot_Prompt_Registry::has($action_id) && 'custom' !== $action_id) {
+                $use_builder = true;
+            } elseif ('schema-markup' !== $template_id && (!empty($system_prompt) || !empty($user_prompt))) {
+                return $this->fail(new WP_Error(
+                    'digispot_ai_forbidden_freeform',
+                    __('Freeform AI prompts require administrator capability.', 'digispot-ai'),
+                    array('status' => 403)
+                ));
+            }
+        }
+
         $built = null;
         if ($use_builder && Digispot_Prompt_Registry::has($action_id)) {
             $mode = $mode_param
@@ -308,6 +322,9 @@ class Digispot_AI_Endpoints
         }
         // The site owner's key (or Digispot credits) pays for output. Non-admins cannot raise a
         // registered action above its own limit, and nobody can request more than 16k tokens.
+        if (empty($ai_request['max_tokens']) && !current_user_can('manage_options')) {
+            $ai_request['max_tokens'] = !empty($built['max_tokens']) ? (int) $built['max_tokens'] : 2000;
+        }
         if (!empty($ai_request['max_tokens'])) {
             if (!current_user_can('manage_options')) {
                 // Registry actions own their limit; the one legacy freeform template left for

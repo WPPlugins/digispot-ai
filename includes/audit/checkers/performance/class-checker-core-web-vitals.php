@@ -77,9 +77,10 @@ class Digispot_Checker_Core_Web_Vitals extends Digispot_Checker_Base {
 		$status = is_array( $vitals ) && isset( $vitals['status'] ) ? $vitals['status'] : 'error';
 
 		if ( 'cron_skip' === $status ) {
-			// Omit this checker entirely for this run so it doesn't artificially
-			// penalize the page's score. It will be picked up in a future batch.
-			return null;
+			// Not measured in this batch: carry the page's last stored result forward, so the
+			// re-audit neither deletes it nor scores the page without it. With nothing stored
+			// yet the checker sits this run out.
+			return $this->previous_result( (int) $post_id );
 		}
 
 		if ( 'home_only' === $status ) {
@@ -416,6 +417,31 @@ class Digispot_Checker_Core_Web_Vitals extends Digispot_Checker_Base {
 	 * @param array $cached Cached data
 	 * @return array Result
 	 */
+	/**
+	 * The last stored result of this checker for a post, or null when there is none.
+	 *
+	 * @param int $post_id Post ID.
+	 * @return array|null
+	 */
+	private function previous_result( $post_id ) {
+		global $wpdb;
+		$table = $wpdb->prefix . 'digispot_seo_issues';
+		// phpcs:ignore WordPress.DB.DirectDatabaseQuery.DirectQuery, WordPress.DB.DirectDatabaseQuery.NoCaching, WordPress.DB.PreparedSQL.InterpolatedNotPrepared -- plugin table, one row.
+		$row = $wpdb->get_row( $wpdb->prepare( "SELECT score, severity, message, recommendation, data FROM `{$table}` WHERE post_id = %d AND checker_id = %s ORDER BY id DESC LIMIT 1", $post_id, $this->id ), ARRAY_A );
+		if ( ! is_array( $row ) ) {
+			return null;
+		}
+		$data    = maybe_unserialize( (string) $row['data'] );
+		$data    = is_array( $data ) ? $data : array();
+		$exclude = ! empty( $data['exclude_from_score'] );
+		unset( $data['confidence'], $data['exclude_from_score'], $data['fix_ops'] );
+		$result = $this->build_result( (int) $row['score'], (string) $row['severity'], (string) $row['message'], (string) $row['recommendation'], $data );
+		if ( $exclude ) {
+			$result['exclude_from_score'] = true;
+		}
+		return $result;
+	}
+
 	private function build_result_from_cached_data( $cached ) {
 		return $this->build_result(
 			$cached['score'],

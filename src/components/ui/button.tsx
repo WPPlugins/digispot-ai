@@ -5,21 +5,21 @@ import { cva, type VariantProps } from "class-variance-authority"
 import { cn } from "../../lib/utils"
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
+  "inline-flex items-center justify-center gap-2 whitespace-nowrap rounded-md text-sm font-medium ring-offset-background transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 disabled:pointer-events-none disabled:opacity-50 [&_svg]:pointer-events-none [&_svg]:size-4 [&_svg]:shrink-0",
   {
     variants: {
       variant: {
         default:
-          "bg-brand-500 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-brand-500/25 hover:ring-2 hover:ring-brand-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
+          "bg-brand-500 text-white shadow-xs hover:bg-brand-600 hover:text-white focus:text-white active:bg-brand-700 active:text-white",
         destructive:
-          "bg-red-600 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-red-600/25 hover:ring-2 hover:ring-red-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
+          "bg-red-600 text-white shadow-xs hover:bg-red-700 hover:text-white focus:text-white active:bg-red-800 active:text-white",
         success:
-          "bg-emerald-600 text-white hover:text-white focus:text-white active:text-white shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-md hover:shadow-emerald-600/25 hover:ring-2 hover:ring-emerald-400/35 hover:ring-offset-1 active:scale-[0.98] active:translate-y-0 active:shadow-xs transition-all duration-150 ease-out",
+          "bg-emerald-600 text-white shadow-xs hover:bg-emerald-700 hover:text-white focus:text-white active:bg-emerald-800 active:text-white",
         outline:
-          "border border-gray-300 bg-white text-gray-700 shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:shadow-sm hover:border-gray-400 hover:text-gray-900 active:scale-[0.98] active:translate-y-0 transition-all duration-150 ease-out",
+          "border border-gray-300 bg-white text-gray-700 shadow-xs hover:border-gray-400 hover:bg-gray-50 hover:text-gray-900 active:bg-gray-100",
         secondary:
-          "bg-gray-100 text-gray-800 shadow-xs hover:scale-[1.025] hover:-translate-y-0.5 hover:bg-gray-200 hover:shadow-sm active:scale-[0.98] active:translate-y-0 transition-all duration-150 ease-out",
-        ghost: "text-gray-600 hover:bg-gray-100 hover:text-gray-900 transition-all duration-150",
+          "bg-gray-100 text-gray-800 shadow-xs hover:bg-gray-200 hover:text-gray-900 active:bg-gray-300",
+        ghost: "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
         link: "text-brand-600 underline-offset-4 hover:underline",
       },
       size: {

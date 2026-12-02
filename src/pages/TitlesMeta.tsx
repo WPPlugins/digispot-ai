@@ -165,11 +165,15 @@ function Editor({
   const [target, setTarget] = useState<Field>('title');
   const focused = useRef<{ field: Field; el: FieldEl | null }>({ field: 'title', el: null });
 
+  // Reset the draft only when the type or its saved settings change. A separator save returns
+  // fresh objects with the same settings, and must not wipe edits in progress.
+  const savedKey = `${object.id}:${JSON.stringify(object.settings)}`;
   useEffect(() => {
     setDraft(object.settings);
     setNotice(null);
     setError(null);
-  }, [object]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- savedKey stands for object.id + object.settings.
+  }, [savedKey]);
 
   // Live preview on a real example, debounced.
   useEffect(() => {

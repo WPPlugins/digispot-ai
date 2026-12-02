@@ -1002,7 +1002,8 @@ class Digispot_SEO_Metabox {
 					// The default; nothing to record.
 					continue;
 				} else {
-					update_post_meta( $post_id, $meta_key, $value );
+					// update_post_meta() unslashes; re-slash so a literal backslash survives.
+					update_post_meta( $post_id, $meta_key, wp_slash( $value ) );
 				}
 			}
 		}

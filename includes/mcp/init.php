@@ -310,10 +310,11 @@ add_action(
 				'permission_callback' => $admin,
 				'callback'            => static function ( $request ) {
 					$post_id = (int) $request->get_param( 'post_id' );
+					$count_only = rest_sanitize_boolean( $request->get_param( 'count_only' ) );
 					return rest_ensure_response(
 						array(
 							// post_id: the editor panel's "AI suggestions waiting for you" (pending, this page only).
-							'items'   => $post_id ? Digispot_Agent_Approvals::pending_for_post( $post_id ) : Digispot_Agent_Approvals::items( (string) $request->get_param( 'status' ) ),
+							'items'   => $count_only ? array() : ( $post_id ? Digispot_Agent_Approvals::pending_for_post( $post_id ) : Digispot_Agent_Approvals::items( (string) $request->get_param( 'status' ) ) ),
 							'pending' => Digispot_Agent_Approvals::pending_count(),
 						)
 					);
@@ -321,6 +322,7 @@ add_action(
 				'args'                => array(
 					'status'  => array( 'type' => 'string', 'enum' => array_merge( array( '' ), Digispot_Agent_Approvals::STATUSES ), 'default' => '' ),
 					'post_id' => array( 'type' => 'integer', 'minimum' => 0, 'default' => 0 ),
+					'count_only' => array( 'type' => 'boolean', 'default' => false ),
 				),
 			)
 		);

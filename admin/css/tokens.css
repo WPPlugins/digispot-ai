@@ -37,6 +37,19 @@
   --ds-color-surface:        #ffffff;
   --ds-color-surface-subtle: #f6f7f7;
 
+  /* WordPress admin neutrals — keeps Tailwind gray utilities on the same UI scale. */
+  --ds-color-neutral-50:  #f6f7f7;
+  --ds-color-neutral-100: #f0f0f1;
+  --ds-color-neutral-200: #dcdcde;
+  --ds-color-neutral-300: #c3c4c7;
+  --ds-color-neutral-400: #8c8f94;
+  --ds-color-neutral-500: #646970;
+  --ds-color-neutral-600: #50575e;
+  --ds-color-neutral-700: #3c434a;
+  --ds-color-neutral-800: #2c3338;
+  --ds-color-neutral-900: #1d2327;
+  --ds-color-neutral-950: #101517;
+
   /* Type */
   --ds-font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
                   'Helvetica Neue', Arial, sans-serif;

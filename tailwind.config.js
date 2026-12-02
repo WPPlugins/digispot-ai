@@ -35,6 +35,21 @@ export default {
         },
       }),
       colors: {
+        // Neutral utilities map to WordPress admin's own palette so surfaces,
+        // borders and text share one consistent system across screens.
+        gray: {
+          50: 'var(--ds-color-neutral-50)',
+          100: 'var(--ds-color-neutral-100)',
+          200: 'var(--ds-color-neutral-200)',
+          300: 'var(--ds-color-neutral-300)',
+          400: 'var(--ds-color-neutral-400)',
+          500: 'var(--ds-color-neutral-500)',
+          600: 'var(--ds-color-neutral-600)',
+          700: 'var(--ds-color-neutral-700)',
+          800: 'var(--ds-color-neutral-800)',
+          900: 'var(--ds-color-neutral-900)',
+          950: 'var(--ds-color-neutral-950)',
+        },
         // WordPress-native blue. Values sourced from admin/css/tokens.css so the
         // SPA and PHP panels share one palette. 500 = primary, 600 = primary-hover.
         brand: {

@@ -176,13 +176,17 @@ final class Digispot_Content_Endpoint {
 					COALESCE(SUM(f.heading_count <= f.h1_count AND f.word_count >= %d),0) AS no_subheadings,
 					COALESCE(SUM(f.flesch_score IS NOT NULL AND f.flesch_score < %d),0) AS hard_to_read,
 					COALESCE(SUM(f.intent_mismatch),0) AS mismatch,
-					COALESCE(SUM(f.is_thin = 0 AND f.h1_count = 1 AND f.skipped_levels = 0 AND f.intent_mismatch = 0),0) AS healthy,
+					COALESCE(SUM(f.is_thin = 0 AND f.h1_count = 1 AND f.skipped_levels = 0 AND f.intent_mismatch = 0
+						AND NOT (f.heading_count <= f.h1_count AND f.word_count >= %d)
+						AND (f.flesch_score IS NULL OR f.flesch_score >= %d)),0) AS healthy,
 					COALESCE(SUM(f.word_count < 300),0) AS len_0,
 					COALESCE(SUM(f.word_count >= 300 AND f.word_count < 600),0) AS len_300,
 					COALESCE(SUM(f.word_count >= 600 AND f.word_count < 1000),0) AS len_600,
 					COALESCE(SUM(f.word_count >= 1000 AND f.word_count < 2000),0) AS len_1000,
 					COALESCE(SUM(f.word_count >= 2000),0) AS len_2000
 				 FROM {$facts} f INNER JOIN {$wpdb->posts} p ON p.ID = f.post_id AND p.post_status = 'publish'",
+				$thin,
+				self::HARD_TO_READ,
 				$thin,
 				self::HARD_TO_READ
 			),
